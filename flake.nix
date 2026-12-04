@@ -9,6 +9,11 @@
   # as nixpkgs; deploy-host moves it to the head of its release branch
   # (hostNixpkgs below), while the app keeps the Bun of nixpkgs.
   inputs.nixpkgs-host.url = "github:NixOS/nixpkgs/nixos-26.05";
+  # Tailscale 1.106.3 from nixpkgs master, for the post-quantum (ML-KEM-768) hybrid
+  # WireGuard handshake; the same pin as dots and beatsync.gg. The binary cache has it,
+  # so the x86_64 host needs no emulated Go build. Remove this input and its module in
+  # hostModules when nixos-26.05 has 1.106.3 or later.
+  inputs.nixpkgs-tailscale.url = "github:NixOS/nixpkgs/39ed3f560f09ea292ebab16e447c5d3b4ff3b8f5";
   # The disk layout for nixos-anywhere installs (nix/host/disk.nix).
   inputs.disko = {
     url = "github:nix-community/disko";
@@ -20,6 +25,7 @@
       self,
       nixpkgs,
       nixpkgs-host,
+      nixpkgs-tailscale,
       disko,
     }:
     let
@@ -47,6 +53,12 @@
         disko.nixosModules.disko
         agentsplitModule
         ./nix/host
+        (
+          { pkgs, ... }:
+          {
+            services.tailscale.package = nixpkgs-tailscale.legacyPackages.${pkgs.stdenv.hostPlatform.system}.tailscale;
+          }
+        )
       ];
       hostArgs = { inherit agentsplitRev; };
       # The host on one provider: its system and its hardware profile.
