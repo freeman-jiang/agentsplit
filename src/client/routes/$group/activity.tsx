@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '~/client/cn'
+import { EditLabel } from '~/client/components/log/edit-label'
 import { ActivityRevision } from '~/client/components/log/revision'
 import { formatMoment, WEEK_STARTS_ON } from '~/client/dates'
 import { editorLink } from '~/client/editor-link'
@@ -215,6 +216,7 @@ function LogItem({ group, groupId, activity, showDate }: { group: string; groupI
         {/* The connecting words are muted; names and titles stay in ink. */}
         <div className="leading-5 text-muted-foreground">
           <Summary activity={activity} />
+          <EditLabel activity={activity} />
         </div>
         <ActivityRevision activity={activity} groupId={groupId} />
       </div>

@@ -12,6 +12,7 @@ import { getSavedExpense, historicalLedger, listActivities, listSavedExpenses } 
 import { createExpense, deleteExpense, getExpense, updateExpense } from '~/server/ledger'
 import { RecordedTime } from '~/shared/api'
 import type { ExpenseDraft } from '~/shared/expense-rules'
+import { changedFields, editChange } from '~/client/components/log/revision-diff'
 import { describeRevision } from '~/shared/history'
 import { minor } from '~/shared/minor'
 import { insertImportedExpense, v1GroupSnapshot } from './history-fixtures'
@@ -464,6 +465,8 @@ describe('imported expenses and v1 snapshots', () => {
     expect(changed).toEqual(['splits'])
     expect(previous).toMatchObject({ title: 'Hardware store', vendor: 'Ikea', amount: '100.01 USD', date: '2025-03-04', payer: 'Ann', splitMode: 'By amount', category: 'Household Supplies', recurrence: 'None', attachments: 'https://receipts.example/a.jpg' })
     expect(current.attachments).toBe(previous.attachments)
+    // The Log row labels this past edit from the same diff.
+    expect(editChange(changedFields({ previous, current }))).toEqual({ kind: 'money', label: 'Split changed' })
   })
 
   it('reads imported and v2 revisions into one ledger', async () => {
