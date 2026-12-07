@@ -124,7 +124,7 @@ Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit
 4. Merge the change into `main` and push it.
 5. In a clean checkout of `main` on the dev box, run `direnv exec . deploy-host`.
 
-`deploy-host` refuses a tree with uncommitted changes and a commit that is not on GitHub: the host records the deployed commit, and the weekly update rebuilds it. It builds the host on the dev box with `nixpkgs-host` at the head of `nixos-26.05`, copies it over Tailscale SSH, and activates it without making it the boot default. The host fetches what it can from the NixOS binary cache. When `agentsplit.service` runs and `/api/health` answers, it makes the new system the boot default. If the health check fails, a reboot or this command returns to the previous system:
+`deploy-host` refuses a tree with uncommitted changes and a commit that is not on GitHub: the host records the deployed commit, and the weekly update rebuilds it. It builds the host on the dev box with `nixpkgs-host` at the head of `nixos-26.11`, copies it over Tailscale SSH, and activates it without making it the boot default. The host fetches what it can from the NixOS binary cache. When `agentsplit.service` runs and `/api/health` answers, it makes the new system the boot default. If the health check fails, a reboot or this command returns to the previous system:
 
 ```sh
 ssh root@agentsplit /nix/var/nix/profiles/system/bin/switch-to-configuration switch
@@ -159,17 +159,17 @@ The variable is read at start, so each change needs a restart.
 
 ## Weekly update
 
-The host's operating system follows `nixos-26.05`, a release branch that gets only backports and security fixes. The dev box updates it once a week:
+The host's operating system follows `nixos-26.11`, a release branch that gets only backports and security fixes. The dev box updates it once a week:
 
 ```sh
 direnv exec . deploy-host --update
 ```
 
-`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.05`. The app, its Bun and its dependencies come from the locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host (Freeman, 2026-11-18: a reboot is too high a cost). A new kernel becomes the boot default and waits for the next reboot, which a person starts; the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
+`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.11`. The app, its Bun and its dependencies come from the locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host (Freeman, 2026-11-18: a reboot is too high a cost). A new kernel becomes the boot default and waits for the next reboot, which a person starts; the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
 
 The dots side runs it from a systemd timer on the dev box, once a week at a quiet time (Tuesday 19:00 UTC, 03:00 in Shanghai), in `~/projects/agentsplit`, and reports a failure. The checkout's own state does not matter: `--update` builds from Git.
 
-NixOS 26.05 ends its support at the end of December 2026. Before then, move `hostNixpkgs` in `flake.nix` and the `nixpkgs-host` input to the next release, run the VM test, and deploy.
+NixOS 26.11 ends its support on 2027-06-30. Before then, move `hostNixpkgs` in `flake.nix` and the `nixpkgs-host` input to the next release, run the VM test, and deploy. The move is a deploy, not a weekly update: a release can remove options, so the deployed commit may not build on the next release. The move to 26.11 removed `services.journald.extraConfig`, so `--update` from a checkout with the move fails on an older deployed commit until the move is deployed.
 
 ## Backups
 
@@ -238,14 +238,14 @@ On GCE, the VM boots the host directly from an image of this flake, so nothing i
 6. The dots side removes the `tailscale-auth-key` attribute. If the key expired before the join, set a new one; the unit still polls.
 7. Check the access and record the host key once: `ssh -o StrictHostKeyChecking=accept-new root@agentsplit true`. Tailscale has already authenticated the machine, so the first key is safe to accept.
 8. Copy `agentsplit.env`, `cloudflared.env` and `root-password-hash` ("Secrets on the host"). Set `AGENTSPLIT_MAINTENANCE=1` until the data is in. Then run `ssh root@agentsplit systemctl reset-failed agentsplit` and `ssh root@agentsplit systemctl restart agentsplit agentsplit-tunnel`. Without the files, the server failed five times at boot and hit its start limit (ten starts in ten minutes). The limit stays on purpose: it stops a crash loop on a quarter of a core and leaves a failed unit for the backup's check to report.
-9. Run `direnv exec . deploy-host` ("Deploy"). It moves the host to the newest `nixos-26.05` and makes the commit the boot default.
+9. Run `direnv exec . deploy-host` ("Deploy"). It moves the host to the newest `nixos-26.11` and makes the commit the boot default.
 10. Check that no unit failed: `ssh root@agentsplit systemctl --failed`.
 
 If the join fails, read the boot on the serial port (`gcloud compute instances get-serial-port-output`). Before step 8 root has no password, so the interactive serial console does not log in; delete the VM and create it again from the image, because it holds no data yet. After step 8, the way in when Tailscale fails is the serial console, as root with the password in `secrets/agentsplit-host.yaml`.
 
 On EC2 (`nixosConfigurations.agentsplit-ec2`, aarch64):
 
-1. Create the instance from the official NixOS 26.05 aarch64 image, which writes the same labels, with no inbound rule, IMDSv2 only, and a 20 GB gp3 volume.
+1. Create the instance from the official NixOS 26.11 aarch64 image, which writes the same labels, with no inbound rule, IMDSv2 only, and a 20 GB gp3 volume.
 2. Join it to the tailnet as `agentsplit` with `--advertise-tags=tag:app --hostname=agentsplit --ssh --accept-dns=false`.
 3. Copy the files (above), and run `HOST_CONFIG=agentsplit-ec2 direnv exec . deploy-host`. The first deploy stops the image's sshd, SSM agent and user-data service. The EC2 serial console is then the way in when Tailscale fails. The security group allows the same egress as on GCE; DNS goes to the VPC resolver and time to `169.254.169.123` (`nix/host/ec2.nix`).
 
