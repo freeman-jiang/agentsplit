@@ -100,7 +100,7 @@ describe('settings', () => {
     expect(readSettings(env).app.baseUrl).toBe('https://a.example')
     expect(() => readSettings({ ...env, BETTER_AUTH_SECRET: 'short' })).toThrow('Set BETTER_AUTH_SECRET to at least 32 characters')
     expect(() => readSettings({ ...env, GOOGLE_CLIENT_ID: ' ' })).toThrow('Set GOOGLE_CLIENT_ID')
-    expect(() => readSettings({ ...env, SIGN_UP_DAILY_LIMIT: '10k' })).toThrow('Set SIGN_UP_DAILY_LIMIT to a whole number of accounts per day')
+    expect(() => readSettings({ ...env, DATABASE_POOL_SIZE: '10k' })).toThrow('Set DATABASE_POOL_SIZE to a whole number of connections')
     expect(() => readSettings({ ...env, RECEIPT_DOWNLOADS: 'presign' })).toThrow('Set RECEIPT_DOWNLOADS to stream or redirect')
   })
 

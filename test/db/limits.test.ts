@@ -1,12 +1,12 @@
 // The fair-use limits other than receipt storage, against a real database. A
-// broken write budget, sign-up cap, key cap or registration limit fails
+// broken write budget, key cap or registration limit fails
 // silently until someone abuses it, so each has a test.
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { user } from '../../db/schema/auth'
 import { createAuth } from '~/server/auth/auth'
 import { takeWrite } from '~/server/rate-limit'
-import { apiKeyLimitMessage, LIMITS, SIGN_UP_LIMIT_CODE, tooManyWritesMessage } from '~/shared/limits'
+import { apiKeyLimitMessage, LIMITS, tooManyWritesMessage } from '~/shared/limits'
 import { testSettings } from '../kit/config'
 import { BASE, startHarness, type Harness } from './harness'
 
@@ -45,19 +45,17 @@ describe('other limits', () => {
     expect(row?.name).toBe('ines')
   })
 
-  it('caps new accounts per 24 hours when Better Auth creates one, and older accounts do not count', async () => {
-    const recent = await h.withDb(async (db) => (await db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM "user" WHERE created_at > now() - interval '24 hours'`)).rows[0]?.n ?? 0)
-    /** A sign-up as Better Auth makes it, through its database hooks, with room for one more account than there is now. */
-    const signUp = (email: string) =>
-      h.withDb(async (db) => {
-        const auth = createAuth({ ...testSettings({ signUpDailyLimit: recent + 1 }), db })
-        return (await auth.$context).internalAdapter.createUser({ email, name: 'New', emailVerified: true }, { method: 'oauth' })
-      })
-    await expect(signUp('first-new@example.com')).resolves.toMatchObject({ email: 'first-new@example.com' })
-    await expect(signUp('second-new@example.com')).rejects.toMatchObject({ body: { code: SIGN_UP_LIMIT_CODE } })
-    // The first account, created two days ago instead, no longer counts.
-    await h.withDb((db) => db.update(user).set({ createdAt: new Date(Date.now() - 2 * 86_400_000) }).where(eq(user.email, 'first-new@example.com')))
-    await expect(signUp('second-new@example.com')).resolves.toMatchObject({ email: 'second-new@example.com' })
+  // Freeman removed the daily cap on new accounts (2026-12-07): a launch day must not turn strangers away.
+  it('creates an account however many were created in the last 24 hours', async () => {
+    const now = new Date()
+    const recent = Array.from({ length: 1000 }, (_, i) => ({ id: `burst-${i}`, name: 'Burst', email: `burst-${i}@example.com`, emailVerified: true, createdAt: now, updatedAt: now }))
+    await h.withDb((db) => db.insert(user).values(recent))
+    /** A sign-up as Better Auth makes it, through its database hooks. */
+    const created = await h.withDb(async (db) => {
+      const auth = createAuth({ ...testSettings(), db })
+      return (await auth.$context).internalAdapter.createUser({ email: 'after-burst@example.com', name: 'New', emailVerified: true }, { method: 'oauth' })
+    })
+    expect(created).toMatchObject({ email: 'after-burst@example.com' })
   })
 
   it('caps API keys per account, also for keys made by a server call', async () => {

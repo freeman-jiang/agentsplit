@@ -1,7 +1,6 @@
 // Every setting of the server process, read and checked once at start
 // (server.ts). A missing or malformed setting stops the server with its name.
 // DEPLOYMENT.md lists them.
-import { LIMITS } from '../../shared/limits'
 
 /** What sign-in and Better Auth need (auth/auth.ts). */
 export type AuthSettings = {
@@ -12,8 +11,6 @@ export type AuthSettings = {
   readonly googleClientSecret: string
   /** The verified email that may claim the groups created before accounts existed. */
   readonly bootstrapEmail: string | undefined
-  /** New accounts per 24 hours. */
-  readonly signUpDailyLimit: number
 }
 
 /** What the request handler uses (app.ts). */
@@ -78,7 +75,6 @@ export function readSettings(env: Env): ServerSettings {
       googleClientId: required('GOOGLE_CLIENT_ID'),
       googleClientSecret: required('GOOGLE_CLIENT_SECRET'),
       bootstrapEmail: optional('AUTH_BOOTSTRAP_EMAIL'),
-      signUpDailyLimit: whole('SIGN_UP_DAILY_LIMIT', LIMITS.signUpsPerDay, 'accounts per day'),
       // Off in every deployment; only performance runs set it, as in the current app.
       perfInstrumentation: flag('PERF_INSTRUMENTATION'),
       maintenance: flag('AGENTSPLIT_MAINTENANCE'),
