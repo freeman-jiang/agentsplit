@@ -120,7 +120,7 @@ Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit
 
 1. Get Freeman's approval for the deploy.
 2. Take a verified backup ("Backups" below).
-3. If the deploy adds migrations, rehearse them on the backup: restore its dump into a throwaway PostgreSQL 18 database on the dev box, run `DATABASE_URL=<throwaway database> bun db/migrate.ts`, check that it ends with `Migrations applied`, and drop the database. This is the only use of a production backup outside a restore.
+3. If the deploy adds migrations, rehearse them on the backup: restore its dump into a throwaway PostgreSQL 18 database on the dev box, run `DATABASE_URL=<throwaway database> bun db/migrate.ts`, check that it ends with `Migrations applied`, and drop the database. This is the only use of a production backup outside a restore. Restore and migrate as a role that is not a superuser, connected as that role: `createuser rehearse`, `createdb --owner=rehearse <throwaway database>`, then `pg_restore --username=rehearse --no-owner --no-acl --exit-on-error --dbname=<throwaway database> agentsplit.dump` ("Dumps are untrusted", below).
 4. Merge the change into `main` and push it.
 5. In a clean checkout of `main` on the dev box, run `direnv exec . deploy-host`.
 
@@ -183,17 +183,21 @@ ssh agentsplit-backup@agentsplit agentsplit-latest-dump > agentsplit.dump
 
 `agentsplit-latest-dump` fails when the newest dump is older than 150 minutes, so a stopped timer fails the pull.
 
-The nightly job `agentsplit-backup nixos` runs on the dev box from the dots flake (`devbox/bin/agentsplit-backup`, timer `agentsplit-backup.timer`). It pulls the newest dump from the host as `agentsplit-backup`, reads every receipt object from R2 with its own read-only R2 token, and writes both to `~/backups/agentsplit/<UTC date>/`. It restores the dump into a throwaway PostgreSQL to check it, and keeps 60 days. restic copies the home folder hourly. A failure writes an error to the log `agentsplit-backup`, and the alert "AgentSplit backup failed" watches it. A failed unit on the host writes a warning to the same log.
+The nightly job `agentsplit-backup nixos` runs on the dev box from the dots flake (`devbox/bin/agentsplit-backup`, timer `agentsplit-backup.timer`). It pulls the newest dump from the host as `agentsplit-backup`, reads every receipt object from R2 with its own read-only R2 token, and writes both to `~/backups/agentsplit/<UTC date>/`. It checks the dump in the dev box's restore sandbox (dots `nix/modules/agentsplit-restore-check.nix`): a unit with no network, no home folder and no credentials restores it as a role that is not a superuser and checks the ledger. The job keeps 60 days. restic copies the home folder hourly. A failure writes an error to the log `agentsplit-backup`, and the alert "AgentSplit backup failed" watches it. A failed unit on the host writes a warning to the same log.
+
+### Dumps are untrusted
+
+The host serves the internet, so treat every dump as hostile. A dump can hold a function that runs during the restore, for example in a `CHECK` constraint. In a restore as a superuser, that function can run commands with `COPY ... TO PROGRAM` as the operating system user of PostgreSQL. The server's own role can plant such a function, so a flaw in the app is enough. Restore a dump only as a role that is not a superuser, connected as that role. Do not connect as `postgres` with `--role`: a crafted dump can `RESET ROLE` back to the superuser. On the dev box, restore a dump only in the restore sandbox or as described in "Deploy", never as a superuser.
 
 ### Restore a dump on the host
 
 1. Turn on the maintenance switch on the host.
 2. Stop the server: `ssh root@agentsplit systemctl stop agentsplit`.
 3. Make an empty database: `ssh root@agentsplit 'sudo -u postgres dropdb agentsplit && sudo -u postgres createdb --owner=agentsplit agentsplit'`. This deletes the host's data, so do it only with Freeman's approval and a verified backup.
-4. Restore the dump into it as the server's role:
+4. Restore the dump into it as the server's role, connected as that role, as `agentsplit-delete-account` does ("Dumps are untrusted"):
 
    ```sh
-   ssh root@agentsplit 'sudo -u postgres pg_restore --no-owner --no-acl --role=agentsplit --exit-on-error --dbname=agentsplit' < ~/backups/agentsplit/<UTC date>/agentsplit.dump
+   ssh root@agentsplit 'systemd-run --quiet --wait --pipe --collect --property=DynamicUser=yes --property=User=agentsplit "$(command -v pg_restore)" --no-owner --no-acl --exit-on-error --dbname="postgresql://agentsplit@/agentsplit?host=/run/postgresql"' < ~/backups/agentsplit/<UTC date>/agentsplit.dump
    ```
 
 5. Compare the counts of `groups`, `expenses`, `activities` and `expense_payers` on the host with the backup's log line.
