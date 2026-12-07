@@ -15,17 +15,19 @@ function GitHubMark() {
   )
 }
 
-/** The landing page's promise: free forever, open source, and anyone can host a copy. */
+/**
+ * AgentSplit is free, open source, and anyone can host a copy. The page
+ * states only the present: no promise about the future, which the Terms cover.
+ */
 export function LandingFree() {
   return (
     <section id="free" aria-labelledby="free-heading" className="border-t">
       <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:py-24">
         <h2 id="free-heading" className="font-display text-4xl leading-tight sm:text-5xl">
-          Free forever.
-          <span className="block text-muted-foreground">For everyone.</span>
+          Free to use.
         </h2>
         <p className="mt-6 text-muted-foreground sm:text-lg sm:leading-8">
-          I did the math: one server on Google Cloud’s free tier can run AgentSplit for about 145,000 people. So it has no ads and no paid plan, and it never will. I don’t think anyone should ever have to pay for this kind of software.
+          No ads, no paid plan.
         </p>
         <p className="mt-4 text-muted-foreground sm:text-lg sm:leading-8">
           The code is open source under the MIT license. Read it, change it, or run your own copy. If it saved you an awkward money conversation, you can{' '}
