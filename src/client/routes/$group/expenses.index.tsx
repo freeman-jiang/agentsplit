@@ -1,6 +1,6 @@
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { attributionLine } from '~/client/components/expense-row/figures'
 import { ExpenseRow } from '~/client/components/expense-row/row'
@@ -74,6 +74,7 @@ function ExpensesTab() {
         <h2 className="text-xl font-semibold tracking-tight">Expenses</h2>
         <Button asChild>
           <Link to="/$group/expenses/create" params={{ group }}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Add expense
           </Link>
         </Button>

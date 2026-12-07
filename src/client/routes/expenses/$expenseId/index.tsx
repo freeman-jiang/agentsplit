@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 import { RepaymentSettlements } from '~/client/components/balance/settlements'
 import { useOpenedEntry, usePageTarget } from '~/client/components/entry-write'
 import { ExpenseForm } from '~/client/components/expense-form'
@@ -104,6 +105,7 @@ function PrivateRepayments({ data }: { data: Context }) {
         <h2 className="text-2xl font-semibold tracking-tight">Payments for this expense</h2>
         <Button variant="outline" asChild>
           <Link to="/expenses/$expenseId/payments/create" params={{ expenseId: context.expenseId }}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Record payment
           </Link>
         </Button>

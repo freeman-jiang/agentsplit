@@ -1,6 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { meQuery, requireSignedIn } from '~/client/queries/session'
 import { GroupForm } from '~/client/components/group-form'
@@ -84,6 +84,7 @@ function CreateGroup() {
           </CardContent>
           <CardFooter>
             <Button type="button" variant="secondary" disabled={people.length >= LIMITS.participantsPerGroup - 1} onClick={() => setPeople((list) => [...list, { key: nextRow++, name: '' }])}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
               Add person
             </Button>
           </CardFooter>

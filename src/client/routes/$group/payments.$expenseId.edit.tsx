@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { Pencil } from 'lucide-react'
 import { useGroupTarget, useOpenedEntry } from '~/client/components/entry-write'
 import { ExpenseLog } from '~/client/components/log/expense-log'
 import { isSimplePayment, PaymentForm } from '~/client/components/payment-form'
@@ -27,6 +28,7 @@ function EditPayment() {
         <p>This payment has more than one sender or recipient. Edit it in the expense form.</p>
         <Button asChild>
           <Link to="/$group/expenses/$expenseId/edit" params={{ group, expenseId }}>
+            <Pencil className="h-4 w-4" aria-hidden="true" />
             Open expense form
           </Link>
         </Button>

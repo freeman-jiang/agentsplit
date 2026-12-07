@@ -2,6 +2,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { LogOut, Plus } from 'lucide-react'
 import { authCall, authClient } from '~/client/auth-client'
 import { signOut } from '~/client/queries/session'
 import { DeleteDialog } from '~/client/components/delete-dialog'
@@ -96,6 +97,7 @@ function Profile(props: { name: string; email: string }) {
         )}
       </form>
       <Button variant="outline" onClick={() => void signOut().catch((cause: unknown) => toast.error(describeError(cause).message))}>
+        <LogOut className="h-4 w-4" aria-hidden="true" />
         Sign out
       </Button>
     </section>
@@ -171,7 +173,10 @@ function ApiKeys(props: { keys: ReadonlyArray<typeof ApiKeySummary.Type> }) {
             onChange={(event) => setLabel(event.target.value)}
           />
         </label>
-        <Button disabled={pending}>Create API key</Button>
+        <Button disabled={pending}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Create API key
+        </Button>
       </form>
       {error && (
         <p role="alert" className="text-destructive">

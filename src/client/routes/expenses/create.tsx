@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
+import { ArrowLeft, Plus } from 'lucide-react'
 import type { EntryTarget } from '~/client/components/entry-write'
 import { ExpenseForm } from '~/client/components/expense-form'
 import { newExpenseState } from '~/client/components/expense-form-state'
@@ -75,7 +76,8 @@ function ExpenseSetup({ options }: { options: Options }) {
     return (
       <div className="space-y-5">
         <Button variant="ghost" onClick={() => setEditing(false)}>
-          ← Change people
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Change people
         </Button>
         <p className="text-sm text-muted-foreground">
           No group · Private to {people.map((p) => p.name).join(', ')}. You can add receipts after you save.
@@ -175,6 +177,7 @@ function ExpenseSetup({ options }: { options: Options }) {
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </label>
               <Button variant="outline" onClick={addInvited}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 Add person
               </Button>
               <p className="text-xs text-muted-foreground">After you save, you get an invitation link to send. AgentSplit does not send email or messages.</p>

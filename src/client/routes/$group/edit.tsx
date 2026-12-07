@@ -1,6 +1,6 @@
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { DeleteDialog } from '~/client/components/delete-dialog'
@@ -161,8 +161,8 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
     admin && (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label={`Manage access for ${member.name}`} disabled={busy} className="text-muted-foreground">
-            Manage access <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
+          <Button variant="ghost" size="sm" aria-label={`Manage access for ${member.name}`} disabled={busy} className="gap-1 text-muted-foreground">
+            Manage access <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -238,6 +238,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                         )}
                         {!person.reserved && (
                           <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditing({ id: person.id, name: person.name })}>
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
                             Edit name
                           </Button>
                         )}
@@ -246,6 +247,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                           <DeleteDialog
                             trigger={
                               <Button variant="ghost" size="sm" disabled={busy}>
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
                                 Delete person
                               </Button>
                             }
@@ -306,7 +308,10 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@gmail.com"
                     />
-                    <Button disabled={busy}>Create invitation</Button>
+                    <Button disabled={busy}>
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      Create invitation
+                    </Button>
                     <Button type="button" variant="ghost" disabled={busy} onClick={() => setInviting(null)}>
                       Cancel
                     </Button>
@@ -407,7 +412,10 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
           </label>
           <div className="flex flex-wrap gap-2">
             <Input id="new-person" className="min-w-0 flex-1" maxLength={LIMITS.nameMax} required value={newName} onChange={(e) => setNewName(e.target.value)} />
-            <Button disabled={busy || !newName.trim()}>Add person</Button>
+            <Button disabled={busy || !newName.trim()}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add person
+            </Button>
           </div>
         </form>
       )}
@@ -416,6 +424,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
         <DeleteDialog
           trigger={
             <Button variant="ghost" className="-ms-4 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy}>
+              <LogOut className="h-4 w-4" aria-hidden="true" />
               Leave group
             </Button>
           }

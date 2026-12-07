@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { RefreshCw } from 'lucide-react'
 import { TotalAmounts } from '~/client/components/balance/totals'
 import { accountBalancesQuery } from '~/client/queries/feed'
 import { Button } from '~/client/ui/button'
@@ -21,6 +22,7 @@ export function DashboardBalance() {
             Could not load your balance.
           </p>
           <Button variant="outline" size="sm" onClick={() => summary.refetch()}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Try again
           </Button>
         </div>

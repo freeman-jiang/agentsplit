@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Calendar, Loader2, MoreHorizontal, Star, Users } from 'lucide-react'
+import { Calendar, Loader2, MoreHorizontal, Plus, RefreshCw, Star, Users } from 'lucide-react'
 import { useSyncExternalStore } from 'react'
 import { requireSignedIn } from '~/client/queries/session'
 import { cn } from '~/client/cn'
@@ -44,6 +44,7 @@ function LoadError() {
       <div className="space-y-2 text-sm">
         <p>Could not load your groups.</p>
         <Button variant="secondary" onClick={() => router.invalidate()}>
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
           Try again
         </Button>
       </div>
@@ -109,7 +110,10 @@ function GroupsPage({ children }: { children: React.ReactNode }) {
           <Link to="/groups">Groups</Link>
         </h1>
         <Button asChild>
-          <Link to="/groups/create">Create group</Link>
+          <Link to="/groups/create">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Create group
+          </Link>
         </Button>
       </div>
       {children}

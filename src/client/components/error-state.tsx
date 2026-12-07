@@ -1,5 +1,6 @@
 import { useMatch, useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { useEffect, useMemo } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { rpcError } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 
@@ -32,6 +33,7 @@ export function ErrorState({ error, reset }: ErrorComponentProps) {
           void router.invalidate().then(reset)
         }}
       >
+        <RefreshCw className="h-4 w-4" aria-hidden="true" />
         Try again
       </Button>
     </div>
