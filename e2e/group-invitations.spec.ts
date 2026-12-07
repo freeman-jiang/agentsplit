@@ -53,7 +53,8 @@ test('a group created with a Google email shows its invitation link once, and a 
   await expect(kim.getByText('kim@example.com', { exact: true })).toBeVisible()
   await expect(kim.locator('code')).toHaveText(new RegExp(`^${baseURL}/invite/[A-Za-z0-9_-]{43}$`))
   await expect(kim.getByRole('button', { name: 'Copy link' })).toBeVisible()
-  await expect(kim.getByRole('button', { name: 'Copy message' })).toBeVisible()
+  // One thing to copy: the link.
+  await expect(kim.getByRole('button')).toHaveCount(1)
 
   await page.getByRole('link', { name: 'Open group' }).click()
   await expect(page).toHaveURL(/\/expenses$/)
@@ -63,6 +64,15 @@ test('a group created with a Google email shows its invitation link once, and a 
   await expect(people.getByRole('listitem', { name: 'Kim Example' }).getByText('Invited', { exact: true })).toBeVisible()
   await expect(people.getByRole('listitem', { name: 'Lee Example' }).getByText('Not joined', { exact: true })).toBeVisible()
   await expect(page.locator('code')).toHaveCount(0)
+
+  // An invite from Settings shows the same panel: the link and one button to copy it.
+  const leeSettings = people.getByRole('listitem', { name: 'Lee Example' })
+  await leeSettings.getByRole('button', { name: 'Invite' }).click()
+  await leeSettings.getByLabel('Google email for Lee Example').fill('lee@example.com')
+  await leeSettings.getByRole('button', { name: 'Create invitation' }).click()
+  await expect(leeSettings.locator('code')).toHaveText(new RegExp(`^${baseURL}/invite/[A-Za-z0-9_-]{43}$`))
+  await expect(leeSettings.getByRole('button', { name: 'Copy link' })).toBeVisible()
+  await expect(leeSettings.getByRole('button', { name: /Copy/ })).toHaveCount(1)
 })
 
 test('a group created without emails opens at once, as before', async ({ page, context, baseURL }) => {

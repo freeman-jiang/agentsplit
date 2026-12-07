@@ -148,7 +148,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
   const busy = actions.busy
   const [inviting, setInviting] = useState<string | null>(null)
   const [email, setEmail] = useState('')
-  const [created, setCreated] = useState<{ participantId: string; url: string; email: string; expiresAt: string } | null>(null)
+  const [created, setCreated] = useState<{ participantId: string; url: string } | null>(null)
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
   const [bindings, setBindings] = useState<Record<string, string>>({})
@@ -288,7 +288,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                     const result = await actions.access({ action: 'invite', groupId: details.id, participantId: person.id, email: email.trim() })
                     const invitation = result?.invitation
                     if (invitation?.url) {
-                      setCreated({ participantId: person.id, url: invitation.url, email: invitation.email, expiresAt: invitation.expiresAt })
+                      setCreated({ participantId: person.id, url: invitation.url })
                       setInviting(null)
                       setEmail('')
                     }
@@ -322,7 +322,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
               )}
               {/* The link exists only in this page's memory: after a reload the person shows "Invited" (P-ACCESS-24). */}
               {admin && pending && created?.participantId === person.id && (
-                <InvitationLink groupName={details.name} personName={person.name} invitation={created} />
+                <InvitationLink personName={person.name} url={created.url} />
               )}
             </li>
           )

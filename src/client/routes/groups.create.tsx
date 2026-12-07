@@ -202,7 +202,7 @@ function CreatedInvitations(props: { group: typeof GroupCreated.Type; name: stri
                     <p className="text-xs break-all text-muted-foreground">{invitation.email}</p>
                   </div>
                   {invitation.url ? (
-                    <InvitationLink groupName={props.name} personName={personName} invitation={{ ...invitation, url: invitation.url }} />
+                    <InvitationLink personName={personName} url={invitation.url} />
                   ) : (
                     <p className="text-sm text-muted-foreground">The link was shown when the group was created. Revoke the invitation in Settings and invite again.</p>
                   )}
