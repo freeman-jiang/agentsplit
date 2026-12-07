@@ -118,6 +118,7 @@
     # Only the tailnet reaches the host, and nothing but Tailscale SSH listens
     # outside the loopback interface.
     trustedInterfaces = [ "tailscale0" ];
+    checkReversePath = true;
   };
 
   # The host never evaluates or builds Nix: an evaluation of this flake needs
