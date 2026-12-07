@@ -1,6 +1,6 @@
 # Deploying AgentSplit
 
-AgentSplit runs at https://agentsplit.net on its own NixOS host: a GCE e2-micro in GCP's free tier, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. It has served production there since 2026-11-08. `deploy-host` deploys it, and the dev box pulls its backups. The previous Coolify stack on the Oracle host was removed on 2026-11-16 ("Previous hosting: Coolify (removed)" below). The v2 cutover of 2026-11-05 is recorded in [docs/history/v2/CUTOVER.md](docs/history/v2/CUTOVER.md).
+AgentSplit runs at https://agentsplit.net on its own NixOS host: a GCE e2-micro in GCP's free tier, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. It has served production there since 2026-11-08. `deploy-host` deploys it, and the dev box pulls its backups. The previous Coolify stack on the Oracle host was removed on 2026-11-16 ("Previous hosting: Coolify (removed)" below).
 
 ## Production data preservation
 
