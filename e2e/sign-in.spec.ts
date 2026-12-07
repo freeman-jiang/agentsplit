@@ -18,3 +18,16 @@ test('/sign-in still serves the redirects that need it, with the requested page 
   await expect(page.getByRole('heading', { name: 'Sign in to AgentSplit' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
 })
+
+test('a visitor reads the Terms and the Privacy page without an account, and sign-in links to both', async ({ page }) => {
+  // Before the Terms page existed, /terms was a group URL and sent a visitor to sign-in.
+  await page.goto('/sign-in')
+  const agreement = page.getByText('By continuing, you agree to the')
+  await agreement.getByRole('link', { name: 'Terms of use' }).click()
+  await expect(page).toHaveURL(/\/terms$/)
+  await expect(page.getByRole('heading', { name: 'Terms of use' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'hello@agentsplit.net' }).first()).toHaveAttribute('href', 'mailto:hello@agentsplit.net')
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
+  await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What deletion does' })).toBeVisible()
+})

@@ -19,6 +19,7 @@ const TITLES: Record<Exclude<keyof FileRoutesById, '__root__'>, string | null> =
   '/expenses/$expenseId/payments/create': 'Record payment',
   '/agents': 'Connect an agent',
   '/privacy': 'Privacy',
+  '/terms': 'Terms of use',
   '/sign-in': 'Sign in',
   '/settings': null,
   '/settings/': 'Account',

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
 
@@ -60,6 +61,18 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
           {error}
         </p>
       )}
+      {/* Sign-in creates the account, so the agreement sits next to the only way in. */}
+      <p className="text-xs text-muted-foreground">
+        By continuing, you agree to the{' '}
+        <Link to="/terms" className="underline underline-offset-4">
+          Terms of use
+        </Link>{' '}
+        and the{' '}
+        <Link to="/privacy" className="underline underline-offset-4">
+          Privacy page
+        </Link>
+        .
+      </p>
     </div>
   )
 }
