@@ -2,17 +2,17 @@
 
 AgentSplit v2 runs a Bun server and PostgreSQL on the operator's own NixOS host, and keeps receipt images in Cloudflare R2. Google is used only for account sign-in (`openid`, `email`, `profile`). It does not receive expense data through this integration.
 
-The public pages `/privacy` and `/terms` say the same to people. Change them together with this file.
+The public pages `/privacy` and `/terms` are the short version for people. Keep them consistent with this file.
 
-## Operator and contact
+## Contact
 
-Freeman Jiang runs agentsplit.net as a private person, and is the controller of its data. The contact address is `hello@agentsplit.net`, which Cloudflare Email Routing forwards to his inbox. AgentSplit is not for children under 13: the terms require 13, or the minimum age to consent in the person's country if it is higher.
+The contact address is `hello@agentsplit.net`.
 
 ## Processors
 
 | Service | What it does with the data |
 | --- | --- |
-| Google Cloud | Runs the host and its database (a GCE VM in us-west1). |
+| Google Cloud | Runs the host and its database. |
 | Cloudflare | Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. |
 | Google sign-in | Authenticates people with `openid`, `email` and `profile`. |
 
@@ -31,11 +31,11 @@ Freeman Jiang runs agentsplit.net as a private person, and is the controller of 
 
 ## Where
 
-- PostgreSQL 18 on the NixOS host (a GCE VM in us-west1) holds everything except the receipt images. The host keeps hourly dumps for 3 days.
+- PostgreSQL 18 on the NixOS host holds everything except the receipt images. The host keeps hourly dumps for 3 days.
 - Cloudflare R2 holds the receipt images, in the private bucket `agentsplit-receipts`.
 - Every request reaches the host through Cloudflare (a Cloudflare Tunnel). Cloudflare ends TLS at its edge, so requests and responses pass through Cloudflare in transit. The edge caches only the static files of the app, and Cloudflare adds no scripts to the pages.
-- The previous Coolify stack on the Oracle host was deleted on 2026-11-16. Its final database dumps (the data at 2026-11-05 and at 2026-11-08) and its receipt objects are kept with the backups on the dev box, in `~/backups/agentsplit/coolify-final/`.
-- The nightly backup copies a database dump and every receipt object to the dev box (`~/backups/agentsplit/`), where restic backs it up (DEPLOYMENT.md).
+- The final database dumps and receipt objects of the previous hosting (2026-11-05 to 2026-11-08) are kept with the backups.
+- The nightly backup copies a database dump and every receipt object to a machine outside the cloud provider, where restic backs it up (DEPLOYMENT.md).
 
 ## Who can see what
 
