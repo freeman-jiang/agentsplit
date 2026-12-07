@@ -65,7 +65,6 @@ describe.each([
   {
     file: 'AUTH.md',
     sentences: [
-      `at most ${LIMITS.signUpsPerDay} created in 24 hours`,
       `A session lasts ${LIMITS.sessionDays} days and is refreshed once a day.`,
       `expires after ${LIMITS.invitationDays} days`,
       `A key allows ${LIMITS.apiKeyRequestsPerMinute} requests in 60 seconds.`,
@@ -85,7 +84,6 @@ describe.each([
       `Unattached agent uploads are deleted after ${LIMITS.uploadAttachHours + 1} hours.`,
     ],
   },
-  { file: 'DEPLOYMENT.md', sentences: [`empty means ${LIMITS.signUpsPerDay}.`] },
 ])('$file', ({ file, sentences }) => {
   it('states the limits that the code applies', () => {
     const text = read(file)

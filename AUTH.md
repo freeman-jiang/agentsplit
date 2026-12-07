@@ -10,7 +10,7 @@ AgentSplit v2 uses self-hosted Better Auth with Google as the only identity prov
 - Only a verified Google email gives access. A session of an unverified account is refused.
 - The sign-in page keeps the requested page in `next`. The server accepts only same-origin callback paths, so a link such as `/\evil.example` is refused.
 - Better Auth rate-limits its own routes, with the counters in PostgreSQL.
-- A daily cap limits new accounts: at most 200 created in 24 hours, or `SIGN_UP_DAILY_LIMIT` (DEPLOYMENT.md). It runs only when an account is created, so existing accounts always sign in. When the cap is reached, the sign-in page says so. Concurrent sign-ups at the cap can pass it by a few.
+- New accounts have no daily cap (Freeman, 2026-12-07). Better Auth's per-address rate limits above still apply.
 
 ## Sessions
 

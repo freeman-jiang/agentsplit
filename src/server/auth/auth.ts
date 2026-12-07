@@ -6,24 +6,13 @@ import { APIError } from 'better-call'
 import { eq, sql } from 'drizzle-orm'
 import * as authSchema from '../../../db/schema/auth'
 import { isSafeCallback } from '../../shared/account'
-import { apiKeyLimitMessage, LIMITS, SIGN_UP_LIMIT_CODE, signUpLimitMessage } from '../../shared/limits'
+import { apiKeyLimitMessage, LIMITS } from '../../shared/limits'
 import { bootstrapOwner } from './owner-bootstrap'
 import type { AuthSettings } from '../core/config'
 import type { Db } from '../core/db'
 import { apiKeyCount } from './api-key'
 import { AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
 import { connectionClaims } from './oauth-connections'
-
-/**
- * The daily cap on new accounts (LIMITS.signUpsPerDay, or SIGN_UP_DAILY_LIMIT):
- * at most `limit` accounts created in the last 24 hours. It runs only when
- * Better Auth creates a user, so existing accounts always sign in. Concurrent
- * sign-ups at the cap can pass it by a few; it is a brake on abuse, not a quota.
- */
-async function checkSignUpCap(db: Db, limit: number) {
-  const result = await db.execute<{ count: number }>(sql`SELECT count(*)::int AS count FROM "user" WHERE created_at > now() - interval '24 hours'`)
-  if ((result.rows[0]?.count ?? 0) >= limit) throw new APIError('FORBIDDEN', { code: SIGN_UP_LIMIT_CODE, message: signUpLimitMessage })
-}
 
 /** Refuses a new API key for an account that has LIMITS.apiKeys keys. The caller is the session, or the userId of a server call. */
 async function checkApiKeyLimit(db: Db, userId: string) {
@@ -66,13 +55,6 @@ export function createAuth(config: AuthSettings & { readonly db: Db }) {
       }),
     },
     databaseHooks: {
-      user: {
-        create: {
-          before: async () => {
-            await checkSignUpCap(config.db, config.signUpDailyLimit)
-          },
-        },
-      },
       session: {
         create: {
           // Runs once per sign-in, never on a session lookup. A failure is logged

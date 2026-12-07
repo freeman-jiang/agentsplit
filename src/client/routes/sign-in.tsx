@@ -3,7 +3,6 @@ import { LoginButton } from '~/client/components/login-button'
 import { meQuery } from '~/client/queries/session'
 import { searchParams, stringParam } from '~/client/search'
 import { isInvitationPath, safeNextPath } from '~/shared/account'
-import { SIGN_UP_LIMIT_CODE, signUpLimitMessage } from '~/shared/limits'
 
 /** `error` is the code Better Auth adds when Google sign-in fails and returns here. */
 const parseSearch = searchParams({ next: stringParam, error: stringParam })
@@ -54,7 +53,7 @@ function SignIn() {
       )}
       {error && (
         <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
-          {error === SIGN_UP_LIMIT_CODE ? signUpLimitMessage : `Sign-in failed (${error}). Try again.`}
+          {`Sign-in failed (${error}). Try again.`}
         </p>
       )}
       <LoginButton

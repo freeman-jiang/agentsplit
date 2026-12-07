@@ -30,8 +30,6 @@ export const FAIR_USE_LIMITS = {
 
 export const LIMITS = {
   ...FAIR_USE_LIMITS,
-  /** New accounts per day, for the whole instance. SIGN_UP_DAILY_LIMIT overrides it, so it is not published. */
-  signUpsPerDay: 200,
   /** MCP requests per user per minute: the current app's token bucket, refilled at 2 per second (P-MCP-85). */
   mcpRequestsPerMinute: 120,
   /** Requests per API key per minute (Better Auth's per-key rate limit). */
@@ -148,7 +146,3 @@ export const groupLimitMessage = `You have created ${LIMITS.groupsCreated} group
 export const participantLimitMessage = `A group can have at most ${LIMITS.participantsPerGroup} people. ${FAIR_USE}`
 
 export const apiKeyLimitMessage = `You have ${LIMITS.apiKeys} API keys, the most one account can have. Revoke a key you no longer use, then create the new one. ${FAIR_USE}`
-
-/** The error code that the sign-in page explains. */
-export const SIGN_UP_LIMIT_CODE = 'SIGN_UP_LIMIT'
-export const signUpLimitMessage = `AgentSplit has reached today's limit for new accounts. Try again tomorrow. Existing accounts can still sign in. ${FAIR_USE}`

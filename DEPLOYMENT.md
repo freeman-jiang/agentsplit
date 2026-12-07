@@ -112,7 +112,6 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET` | The bucket's access key and secret. |
 | `AUTH_BOOTSTRAP_EMAIL` | Optional. The owner email for the one-time bootstrap (AUTH.md). |
 | `AGENTSPLIT_MAINTENANCE` | Optional. The maintenance switch (below): `1`, `true`, `yes` or `on` turns it on. Empty in normal operation. |
-| `SIGN_UP_DAILY_LIMIT` | Optional. New accounts per 24 hours, a whole number; empty means 200. Existing accounts always sign in (AUTH.md). |
 | `RECEIPT_DOWNLOADS` | Optional. `stream` (the default when empty) sends each receipt image through the app. `redirect` checks access the same way, then answers 307 to a presigned GET URL on storage that works for 5 minutes, so the image does not pass through the server. The page then allows images from the origin of `S3_UPLOAD_ENDPOINT`. The host sets `redirect`. |
 
 Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit.env`: `nix/module.nix` sets them, and the file would override them. The package sets `CLIENT_DIR` and `MIGRATIONS_DIR`. `PERF_INSTRUMENTATION` is optional: `1`, `true`, `yes` or `on` adds the `x-perf-db-queries` and `server-timing` headers to every response (P-PWA-49); leave it empty in production. Outside the module, `DATABASE_POOL_SIZE` defaults to 10 and `HOST` to `0.0.0.0`. The server reads and checks every setting once at start (`src/server/core/config.ts`). A missing or malformed setting stops the start with its name, as does a `CLIENT_DIR` without a client build. At start the server also writes `BASE_URL`'s origin into the SPA page's `og:image`, `og:url` and `twitter:image`, which link previews need as absolute URLs.
@@ -139,7 +138,7 @@ At each start, the server applies the new SQL migrations from `MIGRATIONS_DIR` b
 
 On SIGTERM, the server stops taking connections, lets running requests and the hourly job finish, and exits within 25 seconds. The hourly job runs at minute 7 of each hour: it creates due recurring expenses, deletes stale receipt uploads, removes from storage the receipts that were deleted for good when that failed at once, and deletes expired DPoP replay rows.
 
-Every limit, the fair-use limits included, is a constant in `src/shared/limits.ts`. Only the daily sign-up cap has a setting.
+Every limit, the fair-use limits included, is a constant in `src/shared/limits.ts`, with no setting.
 
 Better Auth limits sign-in and client registration per IP address from `X-Forwarded-For`. It uses the address only when the header holds exactly one, as a proxy sends it when it does not trust incoming forwarding headers. With more than one address, Better Auth counts all such requests together, so the limits still hold, for everyone at once.
 
