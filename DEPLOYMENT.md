@@ -171,6 +171,8 @@ The dots side runs it from a systemd timer on the dev box, once a week at a quie
 
 NixOS 26.11 ends its support on 2027-06-30. Before then, move `hostNixpkgs` in `flake.nix` and the `nixpkgs-host` input to the next release, run the VM test, and deploy. The move is a deploy, not a weekly update: a release can remove options, so the deployed commit may not build on the next release. The move to 26.11 removed `services.journald.extraConfig`, so `--update` from a checkout with the move fails on an older deployed commit until the move is deployed.
 
+A release with a new glibc changes the collation version of PostgreSQL's `en_US.UTF-8`, and `createdb` then fails with "collation version mismatch". Right after the deploy, run `REINDEX DATABASE agentsplit`, then `ALTER DATABASE <name> REFRESH COLLATION VERSION` for `agentsplit`, `postgres` and `template1`, as `postgres` on the host. A rollback to the older release needs the same refresh again.
+
 ## Backups
 
 The host dumps the database every hour into `/var/backup/agentsplit/` and keeps 3 days. The user `agentsplit-backup` can read the dumps and nothing else: it has no database role. It pulls the newest dump this way:
