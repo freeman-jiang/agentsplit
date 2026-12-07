@@ -14,9 +14,9 @@ function GitHubMark() {
 }
 
 /**
- * Why AgentSplit is free, open source, and anyone can host a copy. Freeman
- * decided on 2026-12-07 that no official text promises it stays free: it is
- * his intent, and the Terms say he may close it with notice.
+ * AgentSplit is free, open source, and anyone can host a copy. Freeman
+ * decided on 2026-12-07 that the page states only the present: no promise
+ * about the future, which the Terms cover.
  */
 export function LandingFree() {
   return (
@@ -24,10 +24,9 @@ export function LandingFree() {
       <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:py-24">
         <h2 id="free-heading" className="font-display text-4xl leading-tight sm:text-5xl">
           Free to use.
-          <span className="block text-muted-foreground">Built as a public good.</span>
         </h2>
         <p className="mt-6 text-muted-foreground sm:text-lg sm:leading-8">
-          AgentSplit has no ads and no paid plan. It runs on one small server, and I pay for it myself. I intend to keep it running as a public good. If the costs ever grow past what I can cover, I may have to shut it down, and I’ll give you notice and time to export your data.
+          No ads, no paid plan.
         </p>
         <p className="mt-4 text-muted-foreground sm:text-lg sm:leading-8">
           The code is open source under the MIT license. Read it, change it, or run your own copy. If it saved you an awkward money conversation, you can{' '}
