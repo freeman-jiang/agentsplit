@@ -4,6 +4,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { activities } from '../../db/schema/app'
 import type { CurrencyCode } from '../shared/currencies'
+import { DELETED_PERSON } from '../shared/account'
 import { titleWithVendor } from '../shared/history'
 import type { V2ExpenseSnapshot, V2GroupSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind, Recurrence, Role, SplitMode } from '../shared/vocabulary'
@@ -25,8 +26,16 @@ const actorColumns = (principal: Principal | null) =>
     ? { source: principal.source, actorName: principal.name, actorUserId: principal.userId, agentKeyId: principal.agentKeyId }
     : { source: 'system' as const, actorName: null, actorUserId: null, agentKeyId: null }
 
+/**
+ * The author name of activity row `alias` as recorded, or "Deleted person" when
+ * that account was deleted since. Rows are append-only, so the readers replace
+ * the name; every read of `actor_name` goes through here.
+ */
+export const recordedActorName = (alias: SQL) =>
+  sql`CASE WHEN EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id) THEN ${DELETED_PERSON}::text ELSE ${alias}.actor_name END`
+
 /** The name to show for the author of activity row `a`, as recorded. */
-export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE a.actor_name END`
+export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
 
 /**
  * The source of activity row `alias` as it is shown and exported. Agent writes
@@ -61,7 +70,7 @@ export type AttributionEvent = {
  * not the accounts' current names, as in the current app (P-FEED-40).
  */
 export const attributionEvents = (data: { groupId: SQL; expenseId: SQL; through?: SQL }) => sql`
-  coalesce((SELECT json_agg(json_build_object('type', a.type, 'time', ${iso(sql`a.time`)}, 'userId', a.actor_user_id, 'actorName', a.actor_name, 'source', ${activitySource(sql`a`)},
+  coalesce((SELECT json_agg(json_build_object('type', a.type, 'time', ${iso(sql`a.time`)}, 'userId', a.actor_user_id, 'actorName', ${recordedActorName(sql`a`)}, 'source', ${activitySource(sql`a`)},
       'currentName', ${data.through === undefined ? sql`(SELECT u.name FROM "user" u WHERE u.id = a.actor_user_id AND u.email_verified)` : sql`NULL`}) ORDER BY a.sequence)
     FROM activities a WHERE a.expense_id = ${data.expenseId} AND a.group_id = ${data.groupId} AND a.type IN ('create_expense', 'update_expense') AND ${notBaseline(sql`a`)}
       ${data.through === undefined ? sql`` : sql`AND a.sequence <= (SELECT b.sequence FROM activities b WHERE b.id = ${data.through})`}), '[]')`

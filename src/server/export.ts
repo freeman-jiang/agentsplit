@@ -11,7 +11,7 @@ import { formatMinor, minor, minorOf } from '../shared/minor'
 import { mainPayer, weightText } from '../shared/split'
 import { RECURRENCE_NAMES, SPLIT_MODE_LABELS, SPLIT_MODE_NAMES, type ActivityType } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
-import { activitySource, activityText, savedTitle } from './activity'
+import { activitySource, activityText, recordedActorName, savedTitle } from './activity'
 import type { Db } from './core/db'
 import { expenseColumns, toExpense, type ExpenseRow } from './expense-read'
 import { participantsJson } from './people'
@@ -55,7 +55,7 @@ async function load(db: Db, data: { principal: Principal; groupId: string; activ
           ? sql`coalesce((SELECT json_agg(json_build_object(
               'id', a.id, 'time', ${iso(sql`a.time`)}, 'type', a.type,
               'participantId', a.participant_id, 'expenseId', a.expense_id, 'data', a.data, 'saved', ${savedTitle(sql`a`)}, 'expenseRevision', a.expense_revision,
-              'snapshot', a.snapshot, 'source', ${activitySource(sql`a`)}, 'actorName', a.actor_name
+              'snapshot', a.snapshot, 'source', ${activitySource(sql`a`)}, 'actorName', ${recordedActorName(sql`a`)}
             ) ORDER BY a.sequence) FROM activities a WHERE a.group_id = g.id), '[]')`
           : sql`NULL`
       } AS activities

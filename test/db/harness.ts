@@ -106,7 +106,7 @@ export async function startHarness(options: { perf?: boolean; maintenance?: bool
 export type RpcExit = { _tag: 'Exit'; requestId: string; exit: { _tag: 'Success'; value: unknown } | { _tag: 'Failure'; cause: unknown } }
 
 /** One Effect RPC call to /api/rpc with a web session, as the client sends it. */
-export async function webRpc(h: Harness, data: { tag: string; payload: object; cookie: string }): Promise<{ response: Response; exit: RpcExit['exit'] }> {
+export async function webRpc(h: Harness, data: { tag: string; payload: object | null; cookie: string }): Promise<{ response: Response; exit: RpcExit['exit'] }> {
   const response = await h.fetch(
     new Request(`${BASE}/api/rpc`, {
       method: 'POST',

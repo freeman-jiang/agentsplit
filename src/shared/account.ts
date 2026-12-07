@@ -47,3 +47,13 @@ export function isSafeCallback(value: unknown, baseUrl: string): boolean {
     return false
   }
 }
+
+/** The name that every view shows for a deleted account (Freeman, 2026-12-07). */
+export const DELETED_PERSON = 'Deleted person'
+
+/**
+ * The email that a deleted account keeps in place of its own. The `.invalid`
+ * domain can never belong to a Google account, so no sign-in or invitation
+ * matches it, and the address frees the real one for a new account.
+ */
+export const deletedAccountEmail = (userId: string) => `deleted-${userId}@agentsplit.invalid`

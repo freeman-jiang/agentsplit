@@ -10,7 +10,7 @@ import type { SavedExpense } from '../shared/history'
 import { formatMinor, minor } from '../shared/minor'
 import type { ExpenseKind, Recurrence, SplitMode } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
-import { actorName, attributionEvents, type AttributionEvent } from './activity'
+import { actorName, attributionEvents, recordedActorName, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
 import { displayName } from './people'
 import { escapeLike, iso, isoMicro, textList } from './sql'
@@ -182,7 +182,7 @@ export const expenseColumns = (parts: ExpenseParts = {}) => {
     FROM expense_shares s WHERE s.expense_id = e.id), '[]') AS shares,
   (SELECT count(*)::int FROM expense_documents d WHERE d.expense_id = e.id) AS document_count,
   ${event(sql`a.expense_revision = 1`, actorName)} AS added,
-  ${event(sql`a.expense_revision = e.revision AND e.revision > 1 AND a.type = 'update_expense'`, sql`a.actor_name`)} AS edited,
+  ${event(sql`a.expense_revision = e.revision AND e.revision > 1 AND a.type = 'update_expense'`, recordedActorName(sql`a`))} AS edited,
   (SELECT json_build_object('id', l.id, 'nextExpenseDate', l.next_expense_date::text, 'nextExpenseCreatedAt', ${iso(sql`l.next_expense_created_at`)})
     FROM recurring_links l WHERE l.current_frame_expense_id = e.id) AS link,
   ${parts.documents ? sql`coalesce(${documentStatesJson(sql`e`)}, '[]')` : sql`NULL::json`} AS documents,

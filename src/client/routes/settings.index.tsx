@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { LogOut, Plus } from 'lucide-react'
+import { LogOut, Plus, Trash2 } from 'lucide-react'
 import { authCall, authClient } from '~/client/auth-client'
 import { signOut } from '~/client/queries/session'
 import { DeleteDialog } from '~/client/components/delete-dialog'
@@ -39,6 +39,7 @@ function Settings() {
       <Preferences />
       <ApiKeys keys={account.apiKeys} />
       <StorageLimits />
+      <DeleteAccount />
     </main>
   )
 }
@@ -229,6 +230,35 @@ function ApiKeys(props: { keys: ReadonlyArray<typeof ApiKeySummary.Type> }) {
       <Link to="/agents" className="inline-block underline underline-offset-4">
         How to connect an agent →
       </Link>
+    </section>
+  )
+}
+
+/** Deletes the account in place. The server signs it out everywhere, so a full load of the home page drops every cached query. */
+function DeleteAccount() {
+  return (
+    <section className="space-y-3 border-t pt-6">
+      <h2 className="text-xl font-medium">Delete account</h2>
+      <p className="text-sm text-muted-foreground">
+        Your name, email, sign-in, API keys and agent connections are deleted, and you leave every group. Expenses stay, because the other
+        members’ balances depend on them: they show you as “Deleted person”, with the same amounts. You cannot undo this.
+      </p>
+      <DeleteDialog
+        title="Delete your account?"
+        description="You leave every group, and every agent loses access. Expenses show you as “Deleted person”. You cannot undo this."
+        confirm="Delete account"
+        pending="Deleting…"
+        onConfirm={async () => {
+          await rpc((api) => api('account.delete', undefined))
+          window.location.assign('/')
+        }}
+        trigger={
+          <Button variant="outline" className="text-destructive">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Delete account
+          </Button>
+        }
+      />
     </section>
   )
 }

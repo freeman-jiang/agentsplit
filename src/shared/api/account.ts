@@ -51,6 +51,11 @@ export class AccountApi extends RpcGroup.make(
     success: Schema.Struct({ revoked: Schema.Literal(true) }),
     error: WriteError,
   }),
+  /** Deletes the signed-in person's account in place: "Deleted person", amounts kept (src/server/account.ts). */
+  Rpc.make('account.delete', {
+    success: Schema.Struct({ deleted: Schema.Literal(true), groupsLeft: Schema.Number }),
+    error: WriteError,
+  }),
   /** The client named on the consent page; null when it is unknown or disabled. */
   Rpc.make('account.consentClient', {
     payload: { clientId: ClientId },
