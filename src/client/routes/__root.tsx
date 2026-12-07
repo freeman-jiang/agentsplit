@@ -62,6 +62,10 @@ function Root() {
           <Link to="/privacy" className="underline underline-offset-4">
             Privacy
           </Link>{' '}
+          ·{' '}
+          <Link to="/terms" className="underline underline-offset-4">
+            Terms
+          </Link>{' '}
           · Created by{' '}
           <a href={AUTHOR.url} className="underline underline-offset-4">
             {AUTHOR.name}
