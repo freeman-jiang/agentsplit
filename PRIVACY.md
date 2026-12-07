@@ -6,7 +6,7 @@ The public pages `/privacy` and `/terms` say the same to people. Change them tog
 
 ## Operator and contact
 
-Freeman Jiang runs agentsplit.net as a private person, and is the controller of its data. The contact address is `hello@agentsplit.net`, which Cloudflare Email Routing forwards to his inbox (dots, `infra/cloudflare/email.tf`). AgentSplit is not for children under 13: the terms require 13, or the minimum age to consent in the person's country if it is higher.
+Freeman Jiang runs agentsplit.net as a private person, and is the controller of its data. The contact address is `hello@agentsplit.net`, which Cloudflare Email Routing forwards to his inbox. AgentSplit is not for children under 13: the terms require 13, or the minimum age to consent in the person's country if it is higher.
 
 ## Processors
 

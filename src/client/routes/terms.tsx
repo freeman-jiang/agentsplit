@@ -1,9 +1,8 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { AUTHOR, CONTACT_EMAIL } from '~/client/components/landing-free'
 
-// Public: no sign-in check. Freeman decided on 2026-12-07 to keep these terms
-// short and plain: no governing law or courts, and no promise that the
-// service stays free or available.
+// Public: no sign-in check. The terms stay short and plain: no governing law
+// or courts, and no promise that the service stays free or available.
 export const Route = createFileRoute('/terms')({
   component: Terms,
 })
