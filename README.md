@@ -12,13 +12,13 @@ AgentSplit is a fork of [Spliit](https://github.com/spliit-app/spliit). People s
 
 ## Repository layout
 
-The app is a rewrite (v2) of the Next.js and Prisma app it replaced in production on 2026-11-05 at 18:00:48 UTC ([docs/history/v2/CUTOVER.md](docs/history/v2/CUTOVER.md)). The old app is in the Git history before the move of v2 to the root.
+The app is a rewrite (v2) of the Next.js and Prisma app it replaced in production on 2026-11-05 at 18:00:48 UTC. The old app is in the Git history before the move of v2 to the root.
 
 - `src/shared/`: the value lists (`vocabulary.ts`), every limit (`limits.ts`), the Effect Schema contract (`api/`), and the pure money, split and balance rules.
 - `src/server/`: the server. `main/app.ts` routes every request; `main/server.ts` is the Bun process.
 - `src/client/`: the React single-page app.
 - `db/`: the Drizzle schema, the SQL migrations and the invariant triggers.
-- `docs/`: [BUILDING.md](docs/BUILDING.md), the guide to changing the app, and [history/](docs/history/README.md), the record of how v2 was planned and checked against the old app.
+- `docs/`: [BUILDING.md](docs/BUILDING.md), the guide to changing the app, and [CAPACITY.md](docs/CAPACITY.md), how many people one small host can serve.
 
 ## Stack
 

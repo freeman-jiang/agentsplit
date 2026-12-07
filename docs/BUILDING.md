@@ -1,6 +1,6 @@
 # Building AgentSplit
 
-This guide is for every person or agent who changes AgentSplit. The record of how v2 was planned and checked against the old app is in [history/](history/README.md). You do not need it to run or change the app, but the rules below cite its decisions (DECISIONS.md) and parity items (PARITY.md, `P-...` IDs).
+This guide is for every person or agent who changes AgentSplit. Some rules and code comments cite the v2 planning record by name: its decisions (DECISIONS.md) and parity items (PARITY.md, `P-...` IDs). That record is no longer in the repository.
 
 ## Commands
 
@@ -106,11 +106,11 @@ The client reaches the server only through `rpc()` (`src/client/rpc.ts`), which 
 - Value lists (kinds, split modes, recurrences, roles, group kinds, activity types and sources, upload states, receipt types, and v1's names for them) live only in `src/shared/vocabulary.ts`. Every limit (field lengths, people per group, page sizes, times, rates and the fair-use limits) lives only in `src/shared/limits.ts`. The contract, the Drizzle enums and CHECKs, the MCP schemas and descriptions, the rule messages and the client derive from these two modules; `test/db/database-rules.test.ts` compares the database's CHECKs with them. A new list or limit goes there, not into a schema.
 - Expense dates are `YYYY-MM-DD` strings. Times are `timestamptz` and ISO strings in the API.
 - The membership check happens on the server for every read and write, through `src/server/core/access.ts`: `requireMember`, or `memberCte` as the first CTE of the same statement, and `myMemberships` for a read across groups. Both resolve a group reference with `agentsplit_group_id` (an ID, or a current slug in any case), so never match `id` or `slug` by hand. Pass a reference that a caller sent through `groupIdOfInput` or `groupRef`.
-- The database triggers and CHECKs are the last line of defense. Never disable them. A migration may replace a rule only with one that refuses at least as much, or with one that lets through what an owner decision allows (as 0017 and 0019 do for a refund split by amount), and may drop a rule only when what it protects is gone; [DECISIONS.md](history/v2/DECISIONS.md) section H records each such change.
+- The database triggers and CHECKs are the last line of defense. Never disable them. A migration may replace a rule only with one that refuses at least as much, or with one that lets through what an owner decision allows (as 0017 and 0019 do for a refund split by amount), and may drop a rule only when what it protects is gone.
 
 ### Speed
 
-The Workers Free CPU limit no longer applies ([DECISIONS.md](history/v2/DECISIONS.md), "Hosting changes to Coolify"), but the rules stay: they keep the pages fast on one small host.
+The Workers Free CPU limit no longer applies, but the rules stay: they keep the pages fast on one small host.
 
 - One SQL statement per screen read where possible. Let PostgreSQL build nested results as JSON (`json_agg`, `json_build_object`), with minor units as text. Read expenses with `expenseColumns` and `toExpense` from `src/server/expense-read.ts`, the one expense read model; see `getGroup` and `listExpenses` in `src/server/ledger.ts`.
 - Do not call Better Auth on the RPC path. The session is already resolved by the middleware.
@@ -120,7 +120,7 @@ The Workers Free CPU limit no longer applies ([DECISIONS.md](history/v2/DECISION
 
 ### Behavior
 
-- Parity with v1 or better, as [PARITY.md](history/v2/PARITY.md) lists, with the changes in [DECISIONS.md](history/v2/DECISIONS.md). Port screens from v1's code, which Git keeps in the commit before the move of v2 to the root (`git show 746ec00^:src/app/<path>`, and `src/components`): the same fields, labels, order, empty states and access rules.
+- Parity with v1 or better. Port screens from v1's code, which Git keeps in the commit before the move of v2 to the root (`git show 746ec00^:src/app/<path>`, and `src/components`): the same fields, labels, order, empty states and access rules.
 - English only. Use the English text of v1's `messages/en-US.json` (`git show 746ec00^:messages/en-US.json`) for screens that v1 translates.
 - Use the UI kit in `src/client/ui/`, `cn` from `src/client/cn.ts`, and `money()` from `src/client/components/money.ts`. The color, radius and font tokens and the Tailwind theme that reads them live together in `src/client/styles.css`; there is no Tailwind config file.
 - Group pages render inside the shared layout in `src/client/routes/$group.tsx`. Never recreate the balance rail in a tab.
