@@ -17,8 +17,7 @@ export const invitationQuery = (token: string) =>
   queryOptions({ queryKey: keys.invitation(token), queryFn: () => rpc((api) => api('invitations.preview', { token })) })
 
 /**
- * The group a URL segment names: its ID, its slug, an old slug or another
- * letter case. A group already in the cache under its ID or slug needs no
+ * The group a URL segment names: its ID, or its slug in any letter case. A group already in the cache under its ID or slug needs no
  * request; otherwise the server resolves the segment, and the answer is
  * cached under the group's ID.
  */

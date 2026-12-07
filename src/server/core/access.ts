@@ -1,6 +1,6 @@
 // Who is calling, and the one group membership check. Every service and MCP
-// tool resolves a group reference here, so an ID, a current slug in any case
-// and a retired slug name the same group everywhere (agentsplit_group_id, 0004).
+// tool resolves a group reference here, so an ID and a current slug in any
+// case name the same group everywhere (agentsplit_group_id, 0021).
 import { sql, type SQL } from 'drizzle-orm'
 import { Forbidden, groupAccessDenied } from '../../shared/api'
 import type { ActivitySource, Role } from '../../shared/vocabulary'
@@ -18,7 +18,7 @@ export type Principal = {
 
 export type Membership = { groupId: string; role: Role; participantId: string | null }
 
-/** The ID of the group that reference `ref` names, or NULL: its ID, its current slug in any case, or a slug it used before. */
+/** The ID of the group that reference `ref` names, or NULL: its ID or its current slug in any case. A slug the group gave up names none. */
 export const groupIdOf = (ref: SQL) => sql`agentsplit_group_id(${ref})`
 
 /** A group reference that the caller sent. PostgreSQL text cannot hold a NUL byte, so such a reference names no group and is denied before any query. */
@@ -44,9 +44,9 @@ export async function lockGroupRef(tx: Db, text: string): Promise<void> {
  * The group that `id` already names as a reference (groupIdOf), or null. A new
  * group ID must name none, so that every reference names one group. The result
  * equals `id` when a group has that ID; any other result is the group whose
- * slug or retired slug `id` is (ID_IS_GROUP_URL). It takes lockGroupRef first.
+ * slug `id` is (ID_IS_GROUP_URL). It takes lockGroupRef first.
  */
-/** The refusal of a new ID that is another group's slug or retired slug. */
+/** The refusal of a new ID that is another group's slug. */
 export const ID_IS_GROUP_URL = 'This ID is already a group URL. Choose another ID.'
 
 export async function groupNamedBy(tx: Db, data: { id: string }): Promise<string | null> {

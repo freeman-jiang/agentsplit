@@ -105,7 +105,7 @@ A receipt counts against the account that uploaded it until someone deletes it f
 
 The 23 tools, in the order that `tools/list` gives them. Read tools need `agentsplit:read`; write tools also need `agentsplit:write`.
 
-A `groupId` argument takes the group's ID or its slug: the current slug in any case, or a slug the group used before. Every result names the group by its ID.
+A `groupId` argument takes the group's ID or its current slug in any case. A slug the group gave up names no group, and any group can claim it. Every result names the group by its ID.
 
 `list_groups`, `list_expenses`, `list_activity` and `list_receipts` page by offset, as the current app did: `cursor` is the number of rows to skip (0 by default), and the next page starts at the returned `nextCursor` while `hasMore` is true. `list_all_expenses` pages by key instead: give back its `nextCursor` object unchanged, so a new expense never shifts a later page.
 

@@ -148,36 +148,39 @@ describe('slugs', () => {
     expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { _tag: 'Invalid', field: 'slug' } })
   })
 
-  it('resolves slugs case-insensitively, redirects old slugs and removes slugs (P-GROUP-97, -105, -106)', async () => {
+  it('resolves slugs case-insensitively, frees a changed slug and removes slugs (P-GROUP-97)', async () => {
     const g = await create(alice, { slug: 'our-flat-test' })
     expect((await getGroupBy(alice, 'Our-Flat-Test')).id).toBe(g.id)
     const renamed = await update(alice, g.id, 1, { slug: 'new-home' })
     expect(renamed).toEqual({ id: g.id, slug: 'new-home', revision: 2 })
-    // The old slug still opens the group, and the response names the current slug.
-    expect(await getGroupBy(alice, 'our-flat-test')).toMatchObject({ id: g.id, slug: 'new-home' })
+    // The old slug names no group, as an unknown one does.
+    await expect(getGroupBy(alice, 'our-flat-test')).rejects.toMatchObject({ _tag: 'Forbidden' })
     const removed = await update(alice, 'new-home', 2, { slug: '' })
     expect(removed.slug).toBeNull()
-    expect((await getGroupBy(alice, 'new-home')).id).toBe(g.id)
-    // A current slug wins over another group's old one.
-    const other = await create(alice, { slug: 'our-flat-test' })
-    expect((await getGroupBy(alice, 'our-flat-test')).id).toBe(other.id)
+    await expect(getGroupBy(alice, 'new-home')).rejects.toMatchObject({ _tag: 'Forbidden' })
+    // Anyone can claim a freed slug, and it then names their group.
+    const other = await create(bob, { slug: 'our-flat-test' })
+    expect((await getGroupBy(bob, 'our-flat-test')).id).toBe(other.id)
+    await expect(getGroupBy(alice, 'our-flat-test')).rejects.toMatchObject({ _tag: 'Forbidden' })
   })
 
-  it('resolves a retired, mixed-case slug the same way in every read', async () => {
+  it('reads nothing of a group through a slug it gave up, in any case', async () => {
     const g = await create(alice, { slug: 'old-flat', participants: ['Kim'] })
     const [me, kim] = (await details(alice, g.id)).people
     const expense = draft({ payer: me!.id, people: [me!.id, kim!.id], title: 'Dinner', amount: '10.00' })
     await database.tx((db) => createExpense(db, { principal: alice, groupId: g.id, expenseId: `exp-${g.id}`, idempotencyKey: key(), expense }))
     await update(alice, g.id, 1, { slug: 'new-flat' })
     const ref = 'OLD-Flat'
-    const activity = await database.tx((db) => listActivities(db, { principal: alice, groupId: ref, limit: 10 }))
-    expect(activity.groupId).toBe(g.id)
-    expect((await database.tx((db) => statsOverview(db, { principal: alice, groupId: ref }))).total).toBe('10.00')
-    expect(JSON.parse((await database.tx((db) => exportJson(db, { principal: alice, groupId: ref }))).content).id).toBe(g.id)
-    expect((await database.tx((db) => listBalances(db, { principal: alice, groupId: ref }))).currencies).toHaveLength(1)
-    expect((await database.tx((db) => listFeed(db, { principal: alice, filter: { groupId: ref }, cursor: null, limit: 10 }))).expenses).toHaveLength(1)
-    expect((await database.tx((db) => accountBalances(db, { principal: alice, scope: [{ groupId: ref }] }))).balances).toMatchObject([{ groupId: g.id, amount: '5.00' }])
-    await expect(database.tx((db) => statsOverview(db, { principal: mallory, groupId: ref }))).rejects.toMatchObject({ _tag: 'Forbidden' })
+    const denied = { _tag: 'Forbidden' }
+    await expect(database.tx((db) => listActivities(db, { principal: alice, groupId: ref, limit: 10 }))).rejects.toMatchObject(denied)
+    await expect(database.tx((db) => statsOverview(db, { principal: alice, groupId: ref }))).rejects.toMatchObject(denied)
+    await expect(database.tx((db) => exportJson(db, { principal: alice, groupId: ref }))).rejects.toMatchObject(denied)
+    await expect(database.tx((db) => listBalances(db, { principal: alice, groupId: ref }))).rejects.toMatchObject(denied)
+    await expect(database.tx((db) => accountBalances(db, { principal: alice, scope: [{ groupId: ref }] }))).rejects.toMatchObject(denied)
+    // The feed filters by the groups a reference names: none here.
+    expect((await database.tx((db) => listFeed(db, { principal: alice, filter: { groupId: ref }, cursor: null, limit: 10 }))).expenses).toEqual([])
+    // The current slug, in any case, still reads it.
+    expect((await database.tx((db) => statsOverview(db, { principal: alice, groupId: 'New-Flat' }))).total).toBe('10.00')
   })
 
   it('does not grant access through a slug (P-GROUP-103, P-ACCESS-09)', async () => {
@@ -187,13 +190,14 @@ describe('slugs', () => {
   })
 
   // A reference names one group: a new ID must not be a reference that already resolves.
-  it('refuses a new group ID that is a current or retired slug, in any case, and keeps the slug on its group', async () => {
+  it('refuses a new group ID that is a current slug, in any case, keeps the slug on its group, and accepts a freed slug', async () => {
     const g = await create(alice, { slug: 'old-shared-flat-house' })
     await update(alice, g.id, 1, { slug: 'our-shared-flat-house' })
-    for (const id of ['our-shared-flat-house', 'Our-Shared-Flat-House', 'old-shared-flat-house']) {
+    for (const id of ['our-shared-flat-house', 'Our-Shared-Flat-House']) {
       await expect(create(mallory, {}, id), id).rejects.toMatchObject({ _tag: 'Invalid', field: 'groupId', message: ID_IS_GROUP_URL })
       expect((await getGroupBy(alice, id)).id, id).toBe(g.id)
     }
+    expect(await create(mallory, {}, 'old-shared-flat-house')).toMatchObject({ id: 'old-shared-flat-house' })
   })
 
   it('refuses a slug create that overlaps an uncommitted create with that text as its ID', async () => {

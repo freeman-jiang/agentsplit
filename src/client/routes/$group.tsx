@@ -33,7 +33,7 @@ export const Route = createFileRoute('/$group')({
     })
     // A private context has no group pages: its expense page shows it (P-GROUP-47, P-UNGROUP-39).
     if (g.contextExpenseId) throw redirect({ to: '/expenses/$expenseId', params: { expenseId: g.contextExpenseId }, replace: true })
-    // An ID, an old slug or another letter case moves to the group's current URL (P-GROUP-105, P-GROUP-106).
+    // An ID or another letter case moves to the group's current URL. A slug the group gave up names no group (migration 0021).
     if (params.group !== groupRef(g)) {
       const rest = location.pathname.split('/').slice(2).join('/')
       throw redirect({ href: `${groupPath(g)}${rest ? `/${rest}` : ''}${location.searchStr}${location.hash ? `#${location.hash}` : ''}`, replace: true })

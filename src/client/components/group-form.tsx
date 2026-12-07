@@ -138,7 +138,7 @@ export function GroupForm(props: {
               onChange={(e) => set('slug', e.target.value)}
             />
             <p id="group-slug-help" className="text-xs text-muted-foreground">
-              Use /{normalizeSlug(values.slug) || 'your-group'} to open this group. Members still need to sign in.
+              Use /{normalizeSlug(values.slug) || 'your-group'} to open this group. Members still need to sign in. If you change it, the old URL stops working.
             </p>
             {fieldError(issues.slug, 'group-slug-error')}
           </div>
