@@ -48,7 +48,7 @@ export function isSafeCallback(value: unknown, baseUrl: string): boolean {
   }
 }
 
-/** The name that every view shows for a deleted account (Freeman, 2026-12-07). */
+/** The name that every view shows for a deleted account. */
 export const DELETED_PERSON = 'Deleted person'
 
 /**
