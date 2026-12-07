@@ -68,7 +68,7 @@ function Landing() {
       <section className="w-full py-16 sm:py-24">
         <div className="mx-auto flex w-full max-w-screen-md flex-col items-center gap-6 px-4 text-center">
           <a href="#free" className="rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground">
-            Free forever · Open source
+            Free · Open source
           </a>
           <h1 className="py-2 font-display text-4xl leading-none! sm:text-5xl md:text-6xl">
             Split expenses <span className="block text-muted-foreground">using your agent.</span>
