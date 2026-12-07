@@ -76,6 +76,15 @@ pkgs.testers.runNixOSTest {
     host.succeed("systemctl show -p User -p DynamicUser -p ProtectSystem agentsplit.service | grep -c -x -e User=agentsplit -e DynamicUser=yes -e ProtectSystem=strict | grep 3 > /dev/null")
     print(host.succeed("systemd-analyze security agentsplit.service agentsplit-db-dump.service --no-pager | tail -n 3"))
 
+    # The operator's account deletion (DEPLOYMENT.md) reaches the database as the server's role.
+    host.succeed("sudo -u postgres psql -d agentsplit -c \"insert into \\\"user\\\" (id, name, email, email_verified, created_at, updated_at) values ('vm-user', 'VM Person', 'vm@example.com', true, now(), now())\"")
+    out = host.fail("agentsplit-delete-account nobody@example.com 2>&1")
+    assert "No single account" in out, out
+    out = host.succeed("agentsplit-delete-account VM@example.com")
+    assert "Deleted account vm-user" in out, out
+    name = host.succeed("sudo -u postgres psql -At -d agentsplit -c \"select name from \\\"user\\\" where id = 'vm-user'\"")
+    assert name.strip() == "Deleted person", name
+
     # A dump, read back by the backup user, who has no database access.
     host.succeed("systemctl start agentsplit-db-dump.service")
     host.succeed("sudo -u agentsplit-backup agentsplit-latest-dump > /tmp/latest.dump")

@@ -354,6 +354,18 @@ export const deletedReceipts = pgTable('deleted_receipts', {
   purgedAt: timestamp({ withTimezone: true, mode: 'date' }),
 })
 
+/**
+ * Accounts deleted by their owner or the operator (src/server/account.ts). The
+ * user row stays, with its name and email replaced, because the ledger and the
+ * history name it. Readers show recorded names of these accounts as "Deleted person".
+ */
+export const deletedAccounts = pgTable('deleted_accounts', {
+  userId: text()
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'restrict' }),
+  deletedAt: now(),
+})
+
 export const expenseDocuments = pgTable(
   'expense_documents',
   {

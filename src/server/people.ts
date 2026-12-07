@@ -15,6 +15,14 @@ export const displayName = (data: { group: SQL; participant: SQL; name: SQL }) =
     WHERE bm.group_id = ${data.group} AND bm.participant_id = ${data.participant}),
   ${data.name})`
 
+/**
+ * The participants of group `groupId` bound to a deleted account, as a JSON
+ * array of IDs. History readers show them as "Deleted person" in saved
+ * snapshots, which keep the names of their time (readSnapshot).
+ */
+export const deletedParticipantsJson = (groupId: SQL) => sql`coalesce((SELECT json_agg(dm.participant_id) FROM memberships dm
+  JOIN deleted_accounts da ON da.user_id = dm.user_id WHERE dm.group_id = ${groupId} AND dm.participant_id IS NOT NULL), '[]')`
+
 /** The display name of participant row `p`. */
 export const participantName = displayName({ group: sql`p.group_id`, participant: sql`p.id`, name: sql`p.name` })
 

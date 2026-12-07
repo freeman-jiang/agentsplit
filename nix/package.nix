@@ -146,6 +146,11 @@ stdenvNoCC.mkDerivation {
       --set-default TZ UTC \
       --set-default CLIENT_DIR "$out/share/agentsplit/client" \
       --set-default MIGRATIONS_DIR "$out/share/agentsplit/migrations"
+    # The operator commands (src/server/main/admin.ts), which agentsplit-delete-account runs.
+    makeWrapper ${lib.getExe bun} "$out/bin/agentsplit-admin" \
+      --add-flags "--no-install $out/share/agentsplit/server/admin.js" \
+      --set-default NODE_ENV production \
+      --set-default TZ UTC
     runHook postInstall
   '';
   passthru = {

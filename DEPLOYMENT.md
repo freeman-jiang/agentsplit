@@ -198,6 +198,28 @@ The nightly job `agentsplit-backup nixos` runs on the dev box from the dots flak
 6. Clear the maintenance switch, and start the server: `ssh root@agentsplit systemctl start agentsplit`.
 7. Check `/api/health`, the home page, a sign-in, an old receipt, and an MCP write in the group **AgentSplit test**.
 
+A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@agentsplit 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
+
+## Account deletion
+
+A person deletes their own account in Settings, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net`. Both ways run the same code (`deleteAccount` in `src/server/account.ts`). PRIVACY.md says what deletion removes and what stays.
+
+To delete an account on request:
+
+1. Check that the mail comes from the email address of the account. If it does not, ask the person to write from that address or to sign in and use Settings. Do not delete an account on another person's request.
+2. Take a backup (Backups, above). Deletion cannot be undone in the app.
+3. Delete the account:
+
+   ```sh
+   ssh root@agentsplit agentsplit-delete-account <email>
+   ```
+
+   The command runs as the server's database role. It prints `Deleted account <user ID>. It left <n> group(s).` and exits 0. It also takes a user ID in place of the email.
+4. If it prints "You are the only admin of “<group>”. Make another member an admin first.", nothing changed. Ask the person to make another member an admin, or to remove the other members. Then run the command again.
+5. Reply to the person yourself, within 30 days of the request. AgentSplit sends no mail. Say that backups keep the deleted data for up to 60 days, and encrypted copies of them for up to about five months.
+
+The command exits 1 with "No single account has the email or ID <value>. Nothing changed." when no account, or more than one, matches.
+
 ## First install
 
 On GCE, the VM boots the host directly from an image of this flake, so nothing installs on the 1 GB machine. The image mounts the file systems by the labels `nixos` and `ESP`, as `nix/host/default.nix` does, and grows the root to the size of the boot disk at its first boot.

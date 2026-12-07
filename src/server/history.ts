@@ -5,14 +5,16 @@
 // in either format (src/shared/snapshots.ts).
 import { sql, type SQL } from 'drizzle-orm'
 import { Invalid, NotFound, type ActivityQuery as ActivityQuerySchema, type Boundary as BoundarySchema } from '../shared/api'
-import type { Category, SavedExpense, SavedState } from '../shared/history'
+import { DELETED_PERSON } from '../shared/account'
+import { withDeletedPeople, type Category, type SavedExpense, type SavedState } from '../shared/history'
 import { compareIds } from '../shared/ids'
 import { readSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
-import { activitySource, activityText, attributionEvents, notBaseline, savedTitle, type AttributionEvent } from './activity'
+import { activitySource, activityText, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
 import { passesFilter, tombstonesJson, type ExpenseFilter, type Tombstone } from './expense-read'
+import { deletedParticipantsJson } from './people'
 import { iso } from './sql'
 
 export type Boundary = typeof BoundarySchema.Type
@@ -26,6 +28,8 @@ const ms = (column: SQL) => sql`date_trunc('milliseconds', ${column})`
 
 /** All categories as one JSON object, `{ "<id>": [grouping, name] }`; 44 fixed rows. */
 const categoriesColumn = sql`(SELECT json_object_agg(c.id, json_build_array(c.grouping, c.name)) FROM categories c) AS categories`
+/** The group's people bound to a deleted account, whom readSaved renames. */
+const deletedPeopleColumn = sql`${deletedParticipantsJson(sql`g.id`)} AS deleted_people`
 const categoryMap = (json: Record<string, [string, string]> | null): ReadonlyMap<number, Category> =>
   new Map(Object.entries(json ?? {}).map(([id, [grouping, name]]) => [Number(id), { grouping, name }]))
 
@@ -59,7 +63,14 @@ const boundaryCte = (selection: Boundary) => sql`b AS (
 const withinBoundary = (selection: Boundary, alias: SQL) =>
   sql`${alias}.sequence <= coalesce((SELECT sequence FROM b), 0) ${selection.asOf !== undefined ? sql`AND ${ms(sql`${alias}.time`)} <= ${selection.asOf}::timestamptz` : sql``}`
 
-type Head = { active: boolean | null; group_id: string; boundary_id: string | null; boundary_time: string | null; categories: Record<string, [string, string]> | null }
+type Head = {
+  active: boolean | null
+  group_id: string
+  boundary_id: string | null
+  boundary_time: string | null
+  categories: Record<string, [string, string]> | null
+  deleted_people: string[]
+}
 
 function requireBoundaryFound(data: { selection: Boundary; head: Head }) {
   if (data.selection.atActivityId !== undefined && data.head.boundary_id === null)
@@ -69,7 +80,12 @@ function requireBoundaryFound(data: { selection: Boundary; head: Head }) {
 const boundaryTime = (data: { selection: Boundary; head: Head }) =>
   data.selection.asOf !== undefined ? new Date(data.selection.asOf).toISOString() : (data.head.boundary_time ?? new Date().toISOString())
 
-const read = (raw: unknown, categories: ReadonlyMap<number, Category>): SavedState | null => (raw === null ? null : readSnapshot({ raw, categories }))
+/** A stored snapshot as readers show it: in either format, with deleted people renamed. */
+const readSaved = (data: { raw: unknown; categories: ReadonlyMap<number, Category>; head: Head }): SavedState =>
+  withDeletedPeople({ state: readSnapshot({ raw: data.raw, categories: data.categories }), deleted: new Set(data.head.deleted_people), name: DELETED_PERSON })
+
+const read = (raw: unknown, categories: ReadonlyMap<number, Category>, head: Head): SavedState | null =>
+  raw === null ? null : readSaved({ raw, categories, head })
 
 type Tombstones = Record<string, Tombstone> | null
 
@@ -137,7 +153,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
         SELECT json_agg(json_build_object(
           'id', p.id, 'time', ${iso(sql`p.time`)}, 'type', p.type, 'participantId', p.participant_id,
           'expenseId', p.expense_id, 'expenseRevision', p.expense_revision, 'data', p.data, 'saved', ${savedTitle(sql`p`)}, 'source', ${activitySource(sql`p`)},
-          'actorName', coalesce(p.actor_name, who.name), 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
+          'actorName', coalesce(${recordedActorName(sql`p`)}, who.name), 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
           'agent', p.agent_key_id IS NOT NULL OR ${activitySource(sql`p`)} = 'agent',
           'snapshot', p.snapshot, 'previous', prev.snapshot,
           'live', ${historical ? sql`NULL` : sql`(SELECT json_build_object('kind', e.kind) FROM expenses e WHERE e.id = p.expense_id AND e.group_id = p.group_id AND e.deleted_at IS NULL)`}
@@ -147,7 +163,8 @@ export async function listActivities(db: Db, data: { principal: Principal; group
         LEFT JOIN participants who ON who.id = p.participant_id AND who.group_id = p.group_id
       ), '[]') AS activities,
       ${tombstonesJson(sql`g.id`)} AS tombstones,
-      ${categoriesColumn}
+      ${categoriesColumn},
+      ${deletedPeopleColumn}
     FROM g
   `)
   const head = requireActive(result.rows[0])
@@ -170,8 +187,8 @@ export async function listActivities(db: Db, data: { principal: Principal; group
       actorName: a.actorName,
       verified: a.verified,
       agent: a.agent,
-      snapshot: marked(read(a.snapshot, categories), head.tombstones),
-      previousSnapshot: marked(read(a.previous, categories), head.tombstones),
+      snapshot: marked(read(a.snapshot, categories, head), head.tombstones),
+      previousSnapshot: marked(read(a.previous, categories, head), head.tombstones),
       expense: a.live,
       // Only on request (MCP list_activity): the Log never shows user or key IDs (P-ACCESS-30, P-EXPORT-14).
       ...(data.withActors ? { actor: { userId: a.actorUserId, agentKeyId: a.agentKeyId } } : {}),
@@ -216,7 +233,8 @@ export async function getSavedExpense(
         FROM ev) AS event,
       ${events} AS events,
       ${tombstonesJson(sql`g.id`)} AS tombstones,
-      ${categoriesColumn}
+      ${categoriesColumn},
+      ${deletedPeopleColumn}
     FROM g
   `)
   const head = requireActive(result.rows[0])
@@ -225,7 +243,7 @@ export async function getSavedExpense(
   if (!event) throw new NotFound({ entity: 'revision', id: data.expenseId })
   const raw = event.snapshot ?? event.saved
   if (raw === null) throw new Invalid({ message: 'This older revision has no complete saved snapshot' })
-  const state = readSnapshot({ raw, categories: categoryMap(head.categories) })
+  const state = readSaved({ raw, categories: categoryMap(head.categories), head })
   if (state._tag !== 'expense') throw new Invalid({ message: 'This event saved a group, not an expense' })
   const deleted = event.type === 'delete_expense'
   return {
@@ -270,7 +288,8 @@ export async function historicalLedger(db: Db, data: { principal: Principal; gro
           -- An expense whose real creation is recorded was created after the boundary.
           AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.group_id = g.id AND a.expense_id = e.id AND a.type = 'create_expense' AND a.expense_revision = 1 AND ${notBaseline(sql`a`)})
       ), '[]') AS missing,
-      ${categoriesColumn}
+      ${categoriesColumn},
+      ${deletedPeopleColumn}
     FROM g
   `)
   const head = requireActive(result.rows[0])
@@ -285,7 +304,7 @@ export async function historicalLedger(db: Db, data: { principal: Principal; gro
       unreadable.push(row.expenseId)
       continue
     }
-    const state = readSnapshot({ raw: row.snapshot, categories })
+    const state = readSaved({ raw: row.snapshot, categories, head })
     if (state._tag === 'expense') expenses.push(state.expense)
   }
   const unavailable = [...head.missing, ...unreadable].sort(compareIds)

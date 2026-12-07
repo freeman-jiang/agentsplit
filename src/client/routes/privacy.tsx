@@ -75,7 +75,7 @@ function Privacy() {
             <strong>Correct.</strong> Change your display name on the Account page.
           </li>
           <li>
-            <strong>Delete.</strong> Write to {contact} from the email address of your account. Your account is deleted within 30 days.
+            <strong>Delete.</strong> Delete your account on the Account page. If you cannot sign in, write to {contact} from the email address of your account, and your account is deleted within 30 days.
           </li>
         </ul>
       </section>

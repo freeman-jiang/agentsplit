@@ -1,15 +1,17 @@
 // The signed-in user's account: profile, API keys and connected apps. This
 // module does not import Better Auth: the RPC handlers do not call Better Auth
 // (docs/BUILDING.md).
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, like, sql } from 'drizzle-orm'
 import * as authSchema from '../../db/schema/auth'
+import { deletedAccounts, idempotencyKeys, mcpRateLimits, oauthConnections, writeRateLimits } from '../../db/schema/app'
 import { Forbidden, Invalid, NotFound } from '../shared/api'
-import { OAUTH_WRITE_SCOPE } from '../shared/account'
+import { DELETED_PERSON, deletedAccountEmail, OAUTH_WRITE_SCOPE } from '../shared/account'
 import { trimmedName } from '../shared/groups'
 import { LIMITS } from '../shared/limits'
 import type { Db } from './core/db'
 import type { Principal } from './core/access'
 import { clientStillGranted, revokeOAuthConnection } from './auth/oauth-connections'
+import { accessText, recordGroupEvent } from './activity'
 import { iso } from './sql'
 
 type AccountRow = {
@@ -93,6 +95,72 @@ export async function revokeApiKey(db: Db, data: { principal: Principal; keyId: 
 export async function revokeConnection(db: Db, data: { principal: Principal; clientId: string }) {
   await revokeOAuthConnection(db, { userId: data.principal.userId, clientId: data.clientId })
   return { revoked: true as const }
+}
+
+/** The caller deletes their own account. Only a signed-in person can, never an agent or an API key. */
+export async function deleteOwnAccount(tx: Db, data: { principal: Principal }) {
+  if (data.principal.source !== 'web' || data.principal.agentKeyId !== null) throw new Forbidden({ message: 'Delete your account on the Account page.' })
+  return deleteAccount(tx, { userId: data.principal.userId })
+}
+
+/**
+ * Deletes account `userId` in place, in the caller's transaction. The ledger
+ * and the history name the account, and history is append-only, so the user
+ * row stays: its name becomes "Deleted person", its email an address that no
+ * Google account can have, and it is no longer verified, so no session, key or
+ * OAuth token signs in as it. Its sign-in link, sessions, API keys and OAuth
+ * grants are removed, and it leaves every group. The participants bound to it
+ * take the same name, so every current view, and the readers of saved history
+ * (deleted_accounts), show "Deleted person" with the amounts unchanged.
+ *
+ * It refuses while the account is the only admin of a named group that has
+ * other members: they would lose the group's admin.
+ */
+export async function deleteAccount(tx: Db, data: { userId: string }) {
+  const { userId } = data
+  const [account] = await tx.execute<{ id: string; deleted: boolean }>(sql`
+    SELECT u.id, EXISTS (SELECT 1 FROM deleted_accounts d WHERE d.user_id = u.id) AS deleted FROM "user" u WHERE u.id = ${userId} FOR UPDATE
+  `).then((r) => r.rows)
+  if (!account) throw new NotFound({ entity: 'account', id: userId })
+  if (account.deleted) throw new Invalid({ message: 'This account is already deleted.', reason: 'state' })
+  const sole = await tx.execute<{ name: string }>(sql`
+    SELECT g.name FROM memberships m JOIN groups g ON g.id = m.group_id
+    WHERE m.user_id = ${userId} AND m.active AND m.role = 'admin' AND g.kind <> 'private'
+      AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.group_id = m.group_id AND o.active AND o.role = 'admin' AND o.user_id <> m.user_id)
+      AND EXISTS (SELECT 1 FROM memberships o WHERE o.group_id = m.group_id AND o.active AND o.user_id <> m.user_id)
+    ORDER BY g.name, g.id
+  `)
+  if (sole.rows.length > 0)
+    throw new Invalid({
+      message: `You are the only admin of ${sole.rows.map((g) => `“${g.name}”`).join(', ')}. Make another member an admin first.`,
+      reason: 'state',
+    })
+
+  const principal: Principal = { userId, name: DELETED_PERSON, email: deletedAccountEmail(userId), source: 'web', agentKeyId: null }
+  const left = await tx.execute<{ group_id: string; participant_id: string | null }>(sql`
+    UPDATE memberships SET active = false WHERE user_id = ${userId} AND active RETURNING group_id, participant_id
+  `)
+  for (const row of left.rows)
+    await recordGroupEvent(tx, { groupId: row.group_id, type: 'leave_group', principal, data: accessText.left(DELETED_PERSON), participantId: row.participant_id })
+  // A bound participant shows its account's name while the account is verified; after deletion it shows its own.
+  await tx.execute(sql`
+    UPDATE participants p SET name = ${DELETED_PERSON} FROM memberships m
+    WHERE m.user_id = ${userId} AND m.group_id = p.group_id AND m.participant_id = p.id
+  `)
+
+  await tx.update(oauthConnections).set({ revokedAt: new Date() }).where(and(eq(oauthConnections.userId, userId), isNull(oauthConnections.revokedAt)))
+  for (const table of [authSchema.oauthAccessToken, authSchema.oauthRefreshToken, authSchema.oauthConsent, authSchema.session, authSchema.account])
+    await tx.delete(table).where(eq(table.userId, userId))
+  await tx.delete(authSchema.apikey).where(eq(authSchema.apikey.referenceId, userId))
+  await tx.delete(idempotencyKeys).where(like(idempotencyKeys.principal, `${userId}:%`))
+  for (const table of [mcpRateLimits, writeRateLimits]) await tx.delete(table).where(eq(table.userId, userId))
+
+  await tx
+    .update(authSchema.user)
+    .set({ name: DELETED_PERSON, email: deletedAccountEmail(userId), emailVerified: false, image: null, updatedAt: new Date() })
+    .where(eq(authSchema.user.id, userId))
+  await tx.insert(deletedAccounts).values({ userId })
+  return { deleted: true as const, groupsLeft: left.rows.length }
 }
 
 /** The client a consent page names, or null when it is unknown or disabled. */

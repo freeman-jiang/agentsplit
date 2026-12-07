@@ -155,6 +155,13 @@
       "when": 1796611346453,
       "tag": "0021_free_old_group_urls",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796634609137,
+      "tag": "0022_deleted_accounts",
+      "breakpoints": true
     }
   ]
 }

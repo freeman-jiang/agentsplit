@@ -59,6 +59,25 @@ export type SavedGroup = {
 
 export type SavedState = { readonly _tag: 'expense'; readonly expense: SavedExpense } | { readonly _tag: 'group'; readonly group: SavedGroup }
 
+/**
+ * `state` with every person in `deleted` (participant IDs bound to a deleted
+ * account) named `name`. Saved snapshots keep the names of their time, and
+ * history is append-only, so readers rename deleted people instead.
+ */
+export function withDeletedPeople(data: { state: SavedState; deleted: ReadonlySet<string>; name: string }): SavedState {
+  if (data.deleted.size === 0) return data.state
+  const rename = <T extends { readonly name: string }>(person: T, id: string): T => (data.deleted.has(id) ? { ...person, name: data.name } : person)
+  if (data.state._tag === 'group') {
+    const g = data.state.group
+    return { _tag: 'group', group: { ...g, participants: g.participants.map((p) => rename(p, p.id)) } }
+  }
+  const e = data.state.expense
+  return {
+    _tag: 'expense',
+    expense: { ...e, payers: e.payers.map((p) => rename(p, p.participantId)), shares: e.shares.map((s) => rename(s, s.participantId)) },
+  }
+}
+
 // ---------- display ----------
 
 /** "1,234.50 USD": the currency's decimals and the ISO code, as the current app's revision panel shows. */

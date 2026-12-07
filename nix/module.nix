@@ -92,6 +92,23 @@ let
       cat "$file"
     '';
   };
+  # Deletes one account for a deletion request by mail (DEPLOYMENT.md, Account deletion),
+  # as the server's own user, so PostgreSQL's peer authentication gives it the
+  # app's role. Root runs it on the host.
+  deleteAccount = pkgs.writeShellApplication {
+    name = "agentsplit-delete-account";
+    runtimeInputs = [ pkgs.systemd ];
+    text = ''
+      if [ "$#" -ne 1 ]; then
+        echo "Usage: agentsplit-delete-account <email or user ID>" >&2
+        exit 2
+      fi
+      exec systemd-run --quiet --wait --pipe --collect \
+        --property=DynamicUser=yes --property=User=${cfg.database} \
+        --setenv=DATABASE_URL=${lib.escapeShellArg "postgresql://${cfg.database}@/${cfg.database}?host=/run/postgresql"} \
+        ${lib.getExe' cfg.package "agentsplit-admin"} delete-account "$1"
+    '';
+  };
   # Restarts a unit that runs but does not answer. systemd sees only that the
   # process exists: on 2026-11-24 the server ran for 19 minutes without an
   # answer, until a person restarted it. A unit gets `grace` seconds after its
@@ -348,7 +365,10 @@ in
           home = "/var/empty";
         };
         # On every PATH, also of non-login SSH commands. Only the group reads the dumps.
-        environment.systemPackages = [ latestDump ];
+        environment.systemPackages = [
+          latestDump
+          deleteAccount
+        ];
         systemd.tmpfiles.settings.agentsplit-backup.${cfg.backup.directory}.d = {
           user = "postgres";
           group = "agentsplit-backup";
