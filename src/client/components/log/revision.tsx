@@ -6,7 +6,7 @@ import type { Activity } from '~/shared/api'
 import { describeRevision, isBaseline, REVISION_FIELDS } from '~/shared/history'
 import { RECEIPT_URL_PREFIX, receiptDownloadPath } from '~/shared/paths'
 import { tombstoneText } from '../receipt-files'
-import { fieldChanged } from './revision-diff'
+import { changedFields, revisionPair } from './revision-diff'
 
 type ActivityItem = typeof Activity.Type
 
@@ -58,8 +58,11 @@ export function ActivityRevision({ activity, groupId }: { activity: ActivityItem
     )
   }
   const saved = state.expense
-  const current = describeRevision(saved)
-  const previous = activity.snapshot?._tag === 'expense' && activity.previousSnapshot?._tag === 'expense' ? describeRevision(activity.previousSnapshot.expense) : undefined
+  const pair = revisionPair(activity)
+  const current = pair?.current ?? describeRevision(saved)
+  const previous = pair?.previous
+  // The same changes as the label on the event's Log row.
+  const changes = new Set(pair ? changedFields(pair) : [])
   const deleted = activity.type === 'delete_expense'
   return (
     <details onClick={stop} className="mt-1 text-xs sm:border-l sm:border-border/60 sm:pl-3" data-testid="revision">
@@ -73,7 +76,7 @@ export function ActivityRevision({ activity, groupId }: { activity: ActivityItem
         {previous && <p className="font-medium">Changes from the previous revision</p>}
         <dl className="space-y-2">
           {REVISION_FIELDS.map(([key, label]) => {
-            const changed = previous !== undefined && fieldChanged({ field: key, previous: previous[key], current: current[key] })
+            const changed = previous !== undefined && changes.has(key)
             return (
               <div key={key}>
                 <dt className={changed ? 'font-semibold' : 'text-muted-foreground'}>

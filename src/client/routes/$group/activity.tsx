@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '~/client/cn'
+import { EditLabel } from '~/client/components/log/edit-label'
 import { ActivityRevision } from '~/client/components/log/revision'
 import { formatMoment, WEEK_STARTS_ON } from '~/client/dates'
 import { editorLink } from '~/client/editor-link'
@@ -211,12 +212,16 @@ function LogItem({ group, groupId, activity, showDate }: { group: string; groupI
           {formatMoment.time(activity.time)}
         </time>
       </div>
-      <div className="min-w-0 flex-1">
+      {/* From sm up, the edit labels sit in one column of their own, so they line up. On a phone they take a line under the summary. */}
+      <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_11rem] sm:gap-x-4">
         {/* The connecting words are muted; names and titles stay in ink. */}
-        <div className="leading-5 text-muted-foreground">
+        <div className="leading-5 text-muted-foreground sm:col-start-1 sm:row-start-1">
           <Summary activity={activity} />
         </div>
-        <ActivityRevision activity={activity} groupId={groupId} />
+        <EditLabel activity={activity} className="mt-1 sm:col-start-2 sm:row-start-1 sm:mt-0.5" />
+        <div className="sm:col-span-2 sm:col-start-1">
+          <ActivityRevision activity={activity} groupId={groupId} />
+        </div>
       </div>
       {link && (
         <Link {...link} onClick={(e) => e.stopPropagation()} aria-label="Open expense" className="hidden h-5 w-5 shrink-0 self-center text-muted-foreground/40 group-hover:text-foreground sm:flex">

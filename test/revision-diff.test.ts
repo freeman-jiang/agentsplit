@@ -2,7 +2,7 @@
 // come back from saved revisions in any order, so "Split between" must not
 // change with a notes-only edit.
 import { describe, expect, it } from 'vitest'
-import { fieldChanged } from '~/client/components/log/revision-diff'
+import { changedFields, editChange, fieldChanged } from '~/client/components/log/revision-diff'
 import { describeRevision, REVISION_FIELDS } from '~/shared/history'
 import { readSnapshot } from '~/shared/snapshots'
 
@@ -11,7 +11,7 @@ const shares = [
   { participantId: 'bob', name: 'Bob', amount: '10.00', weight: '1' },
 ]
 
-const revision = (data: { revision: number; notes: string; shares: typeof shares }) => {
+const revision = (data: { revision: number; notes: string; shares: typeof shares; amount?: string }) => {
   const state = readSnapshot({
     categories: new Map(),
     raw: {
@@ -28,9 +28,9 @@ const revision = (data: { revision: number; notes: string; shares: typeof shares
         categoryId: 0,
         expenseDate: '2026-11-01',
         currency: 'USD',
-        amount: '30.00',
+        amount: data.amount ?? '30.00',
         splitMode: 'amount',
-        payers: [{ participantId: 'alice', name: 'Alice', amount: '30.00' }],
+        payers: [{ participantId: 'alice', name: 'Alice', amount: data.amount ?? '30.00' }],
         shares: data.shares,
         recurrence: 'none',
         createdAt: '2026-11-01T00:00:00.000Z',
@@ -65,5 +65,32 @@ describe('revision panel changes', () => {
       ],
     })
     expect(changes(before, after)).toEqual(['splits'])
+  })
+})
+
+// The Log row's label must never call a money edit "text only": that would
+// hide a change to who owes whom.
+describe('Log row labels', () => {
+  const label = (before: ReturnType<typeof revision>, after: ReturnType<typeof revision>) => editChange(changedFields({ previous: before, current: after }))
+
+  it('labels a notes-only edit as text, whatever the order of the people', () => {
+    expect(label(revision({ revision: 1, notes: '', shares }), revision({ revision: 2, notes: 'Paid in cash', shares: [...shares].reverse() }))).toEqual({ kind: 'text', label: 'Notes only' })
+  })
+
+  it('labels an amount edit as money, by its amount and not by the shares it moves', () => {
+    const after = revision({
+      revision: 2,
+      notes: 'Tip added',
+      amount: '40.00',
+      shares: [
+        { participantId: 'alice', name: 'Alice', amount: '20.00', weight: '1' },
+        { participantId: 'bob', name: 'Bob', amount: '20.00', weight: '1' },
+      ],
+    })
+    expect(label(revision({ revision: 1, notes: '', shares }), after)).toEqual({ kind: 'money', label: 'Amount changed' })
+  })
+
+  it('gives no label when nothing changed', () => {
+    expect(label(revision({ revision: 1, notes: '', shares }), revision({ revision: 2, notes: '', shares }))).toBeUndefined()
   })
 })
