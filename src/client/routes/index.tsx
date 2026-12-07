@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { Search } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { AgentDemo } from '~/client/components/agent-demo'
 import { LandingFeatures } from '~/client/components/landing-features'
 import { LandingFree } from '~/client/components/landing-free'
@@ -153,7 +153,10 @@ function Dashboard() {
             <p className="mt-2 hidden text-sm text-muted-foreground sm:block">Your balance and your expenses.</p>
           </div>
           <Button asChild>
-            <Link to="/expenses/create">Add expense</Link>
+            <Link to="/expenses/create">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add expense
+            </Link>
           </Button>
         </div>
         <DashboardBalance />
@@ -249,6 +252,7 @@ function Dashboard() {
           </details>
           {Object.keys(params).length > 0 && (
             <Button variant="ghost" size="sm" onClick={() => navigate({ to: '/', search: {}, replace: true, resetScroll: false })}>
+              <X className="h-4 w-4" aria-hidden="true" />
               Reset filters
             </Button>
           )}

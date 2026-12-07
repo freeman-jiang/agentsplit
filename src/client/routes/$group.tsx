@@ -85,7 +85,7 @@ function GroupLayout() {
         </h1>
         <Button variant="outline" size="sm" asChild>
           <Link to="/$group/edit" params={{ group }} hash="members">
-            <Users className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Users className="h-4 w-4" aria-hidden="true" />
             People
           </Link>
         </Button>

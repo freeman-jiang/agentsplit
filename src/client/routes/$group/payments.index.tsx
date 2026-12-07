@@ -1,5 +1,6 @@
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { SuggestedPayments } from '~/client/components/balance/settlements'
 import { attributionLine, namesOf } from '~/client/components/expense-row/figures'
 import { money } from '~/client/components/money'
@@ -26,6 +27,7 @@ function PaymentsTab() {
         <h2 className="text-xl font-semibold tracking-tight">Payments</h2>
         <Button asChild>
           <Link to="/$group/payments/create" params={{ group }}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Record payment
           </Link>
         </Button>

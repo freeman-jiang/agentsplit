@@ -104,12 +104,13 @@ export function ExpenseDocuments(props: { groupId: string; documents: readonly F
                 <Button
                   type="button"
                   variant="destructive"
+                  className="gap-1"
                   onClick={() => {
                     props.onChange(props.documents.filter((d) => d.id !== shown.id))
                     setOpen(null)
                   }}
                 >
-                  <X className="mr-1 h-4 w-4" aria-hidden="true" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                   Remove receipt
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setOpen(null)}>

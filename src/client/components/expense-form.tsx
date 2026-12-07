@@ -4,6 +4,7 @@
 // edits ungrouped (private) expenses, with the current app's privateExpense options.
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { cn } from '~/client/cn'
 import { money } from '~/client/components/money'
 import { Button } from '~/client/ui/button'
@@ -405,6 +406,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
             <p>{failure.message}</p>
             {failure.kind === 'conflict' && props.mode === 'edit' && (
               <Button type="button" variant="outline" size="sm" onClick={props.onReload}>
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
                 Load the latest version
               </Button>
             )}
@@ -420,11 +422,17 @@ export function ExpenseForm(props: ExpenseFormProps) {
           <Summary state={state} names={names} hint={isPrivate ? PRIVATE_HINT : 'Changes go to the group’s log.'} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy}>
+              {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
               {props.mode === 'create' ? (busy ? 'Adding…' : `Add ${noun}`) : busy ? 'Saving…' : 'Save changes'}
             </Button>
             {props.mode === 'edit' && (
               <DeleteDialog
-                trigger={<Button variant="destructive">Delete {noun}</Button>}
+                trigger={
+                  <Button variant="destructive">
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Delete {noun}
+                  </Button>
+                }
                 title="Delete this expense?"
                 description={isPrivate ? 'It is removed from the list and the balances. The private log keeps its history.' : 'It is removed from the list and the balances. The group’s log keeps its history.'}
                 onConfirm={write.remove}

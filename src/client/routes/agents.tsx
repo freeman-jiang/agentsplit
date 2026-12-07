@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, Plus } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { requireSignedIn } from '~/client/queries/session'
 import { Button } from '~/client/ui/button'
@@ -235,7 +235,10 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
             </p>
           </div>
           <Button asChild>
-            <Link to="/settings">Create an API key</Link>
+            <Link to="/settings">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create an API key
+            </Link>
           </Button>
           <p className="text-sm">
             Add the MCP server URL, <code className="break-all">{endpoint}</code>. Under <strong>Headers</strong>, enter:

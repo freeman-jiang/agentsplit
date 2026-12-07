@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { describeError, type Failure } from '~/client/errors'
 import { Alert, AlertDescription } from '~/client/ui/alert'
 import { Button } from '~/client/ui/button'
@@ -64,6 +65,7 @@ export function GroupForm(props: {
         {failure.kind === 'conflict' && props.onReload && (
           <div className="mt-2">
             <Button type="button" variant="outline" size="sm" onClick={props.onReload}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Load the latest version
             </Button>
           </div>
@@ -74,6 +76,7 @@ export function GroupForm(props: {
   const actions = (
     <>
       <Button type="submit" disabled={saving}>
+        {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
         {props.mode === 'edit' ? (saving ? 'Saving…' : 'Save') : saving ? 'Creating…' : 'Create group'}
       </Button>
       {props.cancel}

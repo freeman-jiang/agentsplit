@@ -3,6 +3,7 @@
 // delete. The limits come from src/shared/limits.ts, the usage from the server.
 import { useInfiniteQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import { cn } from '~/client/cn'
 import { formatMoment } from '~/client/dates'
 import { afterWrite } from '~/client/queries/keys'
@@ -126,6 +127,7 @@ function Receipts() {
                 <DeleteDialog
                   trigger={
                     <Button variant="outline" size="sm">
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
                       Delete
                     </Button>
                   }

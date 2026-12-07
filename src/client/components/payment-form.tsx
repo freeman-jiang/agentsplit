@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { money } from '~/client/components/money'
 import { localDate } from '~/client/dates'
 import { balancesQuery } from '~/client/queries/expenses'
@@ -146,6 +147,7 @@ export function PaymentForm(
           <p>{error ?? failure?.message}</p>
           {failure?.kind === 'conflict' && props.mode === 'edit' && (
             <Button type="button" variant="outline" size="sm" onClick={props.onReload}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Load the latest version
             </Button>
           )}
@@ -153,10 +155,21 @@ export function PaymentForm(
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
+          {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
           {busy ? 'Saving…' : props.mode === 'create' ? 'Record payment' : 'Save changes'}
         </Button>
         {props.mode === 'edit' && (
-          <DeleteDialog trigger={<Button variant="destructive">Delete payment</Button>} title="Delete this payment?" description="The balances update without it." onConfirm={write.remove} />
+          <DeleteDialog
+            trigger={
+              <Button variant="destructive">
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete payment
+              </Button>
+            }
+            title="Delete this payment?"
+            description="The balances update without it."
+            onConfirm={write.remove}
+          />
         )}
         <Button type="button" variant="ghost" asChild>
           <Link {...target.back}>Cancel</Link>

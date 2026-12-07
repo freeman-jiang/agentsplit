@@ -2,6 +2,7 @@
 // them: the Balances and Payments tabs, the group's balance rail, and the
 // repayments of a private expense.
 import { Link } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
 import { cn } from '~/client/cn'
 import { money } from '~/client/components/money'
 import { Button } from '~/client/ui/button'
@@ -41,6 +42,7 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
                     <span className={cn('text-lg font-semibold tabular-nums', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
                     <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36" asChild>
                       <Link to="/$group/payments/create" params={{ group: props.group }} search={{ from: s.from, to: s.to, amount: s.amount, currencyCode: c.currency }}>
+                        <Plus className="h-4 w-4" aria-hidden="true" />
                         Record payment
                       </Link>
                     </Button>
