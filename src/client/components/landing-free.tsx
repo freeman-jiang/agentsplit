@@ -14,9 +14,8 @@ function GitHubMark() {
 }
 
 /**
- * AgentSplit is free, open source, and anyone can host a copy. Freeman
- * decided on 2026-12-07 that the page states only the present: no promise
- * about the future, which the Terms cover.
+ * AgentSplit is free, open source, and anyone can host a copy. The page
+ * states only the present: no promise about the future, which the Terms cover.
  */
 export function LandingFree() {
   return (
