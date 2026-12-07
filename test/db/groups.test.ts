@@ -18,7 +18,7 @@ import { exportJson } from '~/server/export'
 import { listFeed } from '~/server/feed'
 import { listActivities } from '~/server/history'
 import { createExpense, getGroup } from '~/server/ledger'
-import { requireMember, type Principal } from '~/server/core/access'
+import { ID_IS_GROUP_URL, requireMember, type Principal } from '~/server/core/access'
 import { statsOverview } from '~/server/stats'
 import { GROUP_DENIED } from '~/shared/errors'
 import { LIMITS } from '~/shared/limits'
@@ -27,6 +27,7 @@ import { draft } from '../kit/drafts'
 import { counter, id21 } from '../kit/ids'
 import { principal, userRows } from '../kit/people'
 import { createPrivateContext } from '../kit/seed'
+import { waitFor } from '../kit/wait'
 
 let database: TestDatabase
 // Invitation links name this origin; the join checks refuse links of any other.
@@ -190,26 +191,41 @@ describe('slugs', () => {
     const g = await create(alice, { slug: 'old-shared-flat-house' })
     await update(alice, g.id, 1, { slug: 'our-shared-flat-house' })
     for (const id of ['our-shared-flat-house', 'Our-Shared-Flat-House', 'old-shared-flat-house']) {
-      await expect(create(mallory, {}, id), id).rejects.toMatchObject({ _tag: 'Invalid', field: 'groupId' })
+      await expect(create(mallory, {}, id), id).rejects.toMatchObject({ _tag: 'Invalid', field: 'groupId', message: ID_IS_GROUP_URL })
       expect((await getGroupBy(alice, id)).id, id).toBe(g.id)
     }
   })
 
-  it('lets exactly one of a create with an ID and a concurrent create with the same text as its slug succeed', async () => {
+  it('refuses a slug create that overlaps an uncommitted create with that text as its ID', async () => {
     const text = 'race-target-slug-xyz1'
-    const results = await Promise.allSettled([create(alice, {}, text), create(bob, { slug: text })])
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    const [row] = await database.tx((db) => db.execute<{ id: string | null }>(sql`SELECT agentsplit_group_id(${text}) AS id`).then((r) => r.rows))
-    const winner = results.find((r) => r.status === 'fulfilled')
-    expect(row?.id).toBe(winner?.status === 'fulfilled' ? winner.value.id : null)
+    const written = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    // The ID create checks and writes, then stays open until the slug create waits for the same text.
+    const byId = database.tx(async (db) => {
+      const created = await createGroup(db, { principal: alice, groupId: text, idempotencyKey: key(), group: { name: 'By ID', slug: null, information: '', defaultCurrency: 'USD', participants: [] } })
+      written.resolve()
+      await release.promise
+      return created
+    })
+    await written.promise
+    const bySlug = create(bob, { slug: text })
+    const waiting = sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+    await waitFor(async () => (await database.tx((db) => db.execute<{ n: number }>(waiting))).rows[0]?.n === 1, { what: 'the slug create to wait for the ID create' })
+    release.resolve()
+    const [id, slug] = await Promise.allSettled([byId, bySlug])
+    expect(id).toMatchObject({ status: 'fulfilled', value: { id: text } })
+    expect(slug).toMatchObject({ status: 'rejected', reason: { _tag: 'Invalid', field: 'slug' } })
+    expect((await getGroupBy(alice, text)).id).toBe(text)
   })
 
   it('refuses a slug that is another group’s ID, named or private', async () => {
     const named = id21('flat', 7)
     await create(alice, {}, named)
+    const mixedCase = 'Our-Shared-Flat-Hous1'
+    await create(alice, {}, mixedCase)
     const privateId = await privateContext(cara, id21('ctx', 7))
     const mine = await create(bob)
-    for (const taken of [named, privateId]) {
+    for (const taken of [named, mixedCase.toLowerCase(), privateId]) {
       await expect(create(bob, { slug: taken }), taken).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
       await expect(update(bob, mine.id, 1, { slug: taken }), taken).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
     }

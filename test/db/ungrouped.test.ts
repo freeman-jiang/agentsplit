@@ -9,7 +9,7 @@ import { accountBalances, listBalances } from '~/server/balances'
 import { sqlState } from '~/server/core/db'
 import { expenseContext, feedOptions, listFeed } from '~/server/feed'
 import { createExpense, deleteExpense, getExpense, listExpenses, listGroups, updateExpense } from '~/server/ledger'
-import { type Principal } from '~/server/core/access'
+import { ID_IS_GROUP_URL, type Principal } from '~/server/core/access'
 import { createUngroupedExpense, renewPrivateInvitation, type PrivatePerson } from '~/server/ungrouped'
 import type { ExpenseDraft } from '~/shared/expense-rules'
 import { randomId } from '~/shared/ids'
@@ -262,9 +262,9 @@ describe('ungrouped expenses', () => {
     await expect(create({ principal: alice, expenseId: d.id })).rejects.toMatchObject({ _tag: 'Conflict', id: d.id, currentRevision: 2 })
     await expect(create({ principal: outsider, expenseId: d.id })).rejects.toMatchObject({ _tag: 'Conflict', id: d.id, currentRevision: 0 })
     await expect(create({ principal: outsider, expenseId: 'house' })).rejects.toMatchObject({ _tag: 'Conflict', id: 'house', currentRevision: 0 })
-    // A group's slug, in any case, is a reference in use too, and keeps naming its group.
+    // A group's slug, in any case, is refused as an ID, and keeps naming its group.
     for (const ref of ['household', 'HouseHold']) {
-      await expect(create({ principal: outsider, expenseId: ref }), ref).rejects.toMatchObject({ _tag: 'Conflict', id: ref, currentRevision: 0 })
+      await expect(create({ principal: outsider, expenseId: ref }), ref).rejects.toMatchObject({ _tag: 'Invalid', field: 'expenseId', message: ID_IS_GROUP_URL })
       expect((await tx((db) => db.execute<{ id: string }>(sql`SELECT agentsplit_group_id(${ref}) AS id`))).rows[0]?.id, ref).toBe('house')
     }
   })

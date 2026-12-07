@@ -9,7 +9,7 @@ import { Conflict, Forbidden, Invalid, type PrivatePerson as PrivatePersonSchema
 import { PEOPLE_RULE, type ExpenseDraft } from '../shared/expense-rules'
 import { INVITED_PERSON_PROBLEM, invitedPerson, normalizeEmail, participantNameOf } from '../shared/groups'
 import { LIMITS, participantLimitMessage } from '../shared/limits'
-import { groupNamedBy, myMemberships, requireMember, type Principal } from './core/access'
+import { groupNamedBy, ID_IS_GROUP_URL, myMemberships, requireMember, type Principal } from './core/access'
 import { groupSnapshot, PRIVATE_CONTEXT_TEXT, PRIVATE_INVITATION_RENEWED, recordGroupEvent } from './activity'
 import type { Db } from './core/db'
 import { createInvitation, revokeInvitations } from './invitations'
@@ -65,13 +65,14 @@ export async function createUngroupedExpense(
   )
     throw new Invalid({ message: PEOPLE_RULE, field: 'people' })
 
-  // The ID is in use when an expense has it or it already names a group. Only the expense's people learn its revision, as in createExpense.
+  // The ID is in use when an expense or a group has it. Only the expense's people learn its revision, as in createExpense.
   const named = await groupNamedBy(tx, { id: data.expenseId })
   const prior = await tx.execute<{ revision: number; visible: boolean }>(sql`
     SELECT e.revision, EXISTS (SELECT 1 FROM ${myMemberships(data.principal.userId)} m WHERE m.group_id = e.group_id) AS visible
     FROM expenses e WHERE e.id = ${data.expenseId}`)
   const [expense] = prior.rows
-  if (expense || named) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: expense?.visible ? expense.revision : 0 })
+  if (expense || named === data.expenseId) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: expense?.visible ? expense.revision : 0 })
+  if (named) throw new Invalid({ message: ID_IS_GROUP_URL, field: 'expenseId' })
 
   const groupId = data.expenseId
   const group = { id: groupId, kind: 'private' as const, slug: null, name: data.expense.title, defaultCurrency: data.expense.currency, revision: 1 }

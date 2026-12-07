@@ -14,7 +14,7 @@ import type { GroupKind, Role } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
 import type { Db } from './core/db'
 import { createInvitation, findInvitation, invitationProblem, listedInvitation, openInvitation, revokeInvitations, tokenOfLink } from './invitations'
-import { groupIdOf, groupIdOfInput, groupNamedBy, groupRef, lockGroupRef, memberCte, myMemberships, requireActive, requireMember, type Principal } from './core/access'
+import { groupIdOf, groupIdOfInput, groupNamedBy, groupRef, ID_IS_GROUP_URL, lockGroupRef, memberCte, myMemberships, requireActive, requireMember, type Principal } from './core/access'
 import { accessText, groupSnapshot, recordGroupEvent } from './activity'
 import { formatTotals, netsCte, totalsJson } from './balances'
 import { idempotent } from './idempotency'
@@ -242,8 +242,8 @@ function checkedSlug(raw: string | null): string | null {
 /**
  * Claims a slug for a group. A transaction-scoped lock serializes competing
  * claims, creates included, before the unique index sees them. Another
- * group's ID is in use too: lookup tries IDs first, so the slug would never
- * name this group. A claimed slug leaves the history, so its old links follow
+ * group's ID in any case is in use too: lookup tries IDs first, so that ID
+ * would win over the slug. A claimed slug leaves the history, so its old links follow
  * the new owner.
  */
 async function claimSlug(tx: Db, data: { slug: string; groupId: string }) {
@@ -251,7 +251,7 @@ async function claimSlug(tx: Db, data: { slug: string; groupId: string }) {
   const [taken] = await tx
     .select({ id: groups.id })
     .from(groups)
-    .where(and(or(eq(groups.slug, data.slug), eq(groups.id, data.slug)), ne(groups.id, data.groupId)))
+    .where(and(or(eq(groups.slug, data.slug), sql`lower(${groups.id}) = ${data.slug}`), ne(groups.id, data.groupId)))
   if (taken) throw new Invalid({ message: 'This group URL is already in use.', field: 'slug' })
   await tx.delete(groupSlugHistory).where(eq(groupSlugHistory.slug, data.slug))
 }
@@ -270,7 +270,9 @@ export async function createGroup(
 ): Promise<{ id: string; slug: string | null; revision: number }> {
   return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request: { op: 'create_group', groupId: data.groupId, group: data.group } }, async () => {
     const groupId = data.groupId ?? randomId()
-    if (await groupNamedBy(tx, { id: groupId })) throw new Invalid({ message: 'Group ID is already in use; read it before retrying or choose a new ID', field: 'groupId', reason: 'state' })
+    const named = await groupNamedBy(tx, { id: groupId })
+    if (named === groupId) throw new Invalid({ message: 'Group ID is already in use; read it before retrying or choose a new ID', field: 'groupId', reason: 'state' })
+    if (named) throw new Invalid({ message: ID_IS_GROUP_URL, field: 'groupId' })
     // Fair use. Under SERIALIZABLE, two creates that both read the count cannot both commit past it.
     const created = await tx.execute<{ count: number }>(sql`SELECT ${groupsCreated(data.principal.userId)} AS count`)
     if ((created.rows[0]?.count ?? 0) >= LIMITS.groupsCreated) throw new Invalid({ message: groupLimitMessage })
