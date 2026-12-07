@@ -99,7 +99,7 @@ test('a signed-out visitor returns to the page they asked for after sign-in (P-A
 
 test('group URLs are v1’s: /groups/<id>/… without a slug, /<slug>/… with one (P-GROUP-98, P-GROUP-100, P-PWA-21, P-PWA-23)', async ({ page, context, baseURL }) => {
   const h = await seedHousehold(context, baseURL ?? '')
-  const tripId = await seedUnsluggedGroup(h)
+  const tripId = await seedUnsluggedGroup(h.owner)
   // A group without a slug opens on its expenses at /groups/<id>/expenses.
   await page.goto(`/groups/${tripId}`)
   await expect(page).toHaveURL(new RegExp(`/groups/${tripId}/expenses$`))
