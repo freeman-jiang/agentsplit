@@ -149,12 +149,15 @@
   # can run again.
   systemd.services.nix-daemon.serviceConfig.OOMScoreAdjust = 800;
 
-  services.journald.extraConfig = ''
-    SystemMaxUse=256M
-    SystemKeepFree=1G
-    RuntimeMaxUse=16M
-    MaxRetentionSec=30day
-  '';
+  services.journald.settings.Journal = {
+    # NixOS set it until 26.11. With systemd's default ("auto"), a new host
+    # without /var/log/journal keeps its logs in memory only.
+    Storage = "persistent";
+    SystemMaxUse = "256M";
+    SystemKeepFree = "1G";
+    RuntimeMaxUse = "16M";
+    MaxRetentionSec = "30day";
+  };
 
   # Compressed swap in RAM for idle pages, at about a third of their size.
   # Each service's MemorySwapMax keeps it from growing past its limits.
