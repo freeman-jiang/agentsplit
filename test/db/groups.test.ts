@@ -184,6 +184,28 @@ describe('slugs', () => {
     await expect(getGroupBy(mallory, 'private-flat')).rejects.toMatchObject({ _tag: 'Forbidden' })
     await expect(details(mallory, 'private-flat')).rejects.toMatchObject({ _tag: 'Forbidden' })
   })
+
+  // A reference names one group: a new ID must not be a reference that already resolves.
+  it('refuses a new group ID that is a current or retired slug, in any case, and keeps the slug on its group', async () => {
+    const g = await create(alice, { slug: 'old-shared-flat-house' })
+    await update(alice, g.id, 1, { slug: 'our-shared-flat-house' })
+    for (const id of ['our-shared-flat-house', 'Our-Shared-Flat-House', 'old-shared-flat-house']) {
+      await expect(create(mallory, {}, id), id).rejects.toMatchObject({ _tag: 'Invalid', field: 'groupId' })
+      expect((await getGroupBy(alice, id)).id, id).toBe(g.id)
+    }
+  })
+
+  it('refuses a slug that is another group’s ID, named or private', async () => {
+    const named = id21('flat', 7)
+    await create(alice, {}, named)
+    const privateId = await privateContext(cara, id21('ctx', 7))
+    const mine = await create(bob)
+    for (const taken of [named, privateId]) {
+      await expect(create(bob, { slug: taken }), taken).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
+      await expect(update(bob, mine.id, 1, { slug: taken }), taken).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
+    }
+    expect((await getGroupBy(alice, named)).id).toBe(named)
+  })
 })
 
 const getGroupBy = (principal: Principal, ref: string) => database.tx((db) => getGroup(db, { principal, groupId: ref }))

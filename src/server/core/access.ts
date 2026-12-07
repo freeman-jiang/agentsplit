@@ -31,6 +31,26 @@ export function groupRef(ref: string): string {
 export const groupIdOfInput = (ref: string) => groupIdOf(sql`${groupRef(ref)}`)
 
 /**
+ * Holds, until commit, the one lock for the writes that make `text` a group
+ * reference: a slug claim and a new group with that ID. Competing writes then
+ * check one after the other.
+ */
+export async function lockGroupRef(tx: Db, text: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(lower(${text}), 0))`)
+}
+
+/**
+ * The group that `id` already names as a reference (groupIdOf), or null. A new
+ * group ID must name none, so that every reference names one group. It takes
+ * lockGroupRef first.
+ */
+export async function groupNamedBy(tx: Db, data: { id: string }): Promise<string | null> {
+  await lockGroupRef(tx, data.id)
+  const result = await tx.execute<{ id: string | null }>(sql`SELECT ${groupIdOf(sql`${data.id}`)} AS id`)
+  return result.rows[0]?.id ?? null
+}
+
+/**
  * The caller's membership of group `group` as the CTE `g`: the group's columns
  * with the member's `role`, `participant_id` and `active`. No row, or an
  * inactive one, means no access. A statement that starts with it reads rows

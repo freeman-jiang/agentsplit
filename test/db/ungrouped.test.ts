@@ -239,6 +239,36 @@ describe('ungrouped expenses', () => {
     await expect(edit({ principal: alice, expense: meal({ title: 'Stale edit', payer: d.me, people: [d.me, d.friend] }) })).rejects.toMatchObject({ _tag: 'Conflict', currentRevision: 2 })
   })
 
+  it('refuses an ID in use, and gives its revision only to the people who can see it', async () => {
+    const d = await privateDinner()
+    await tx((db) =>
+      updateExpense(db, { principal: alice, groupId: d.id, expenseId: d.id, expectedRevision: 1, idempotencyKey: key(), expense: meal({ title: 'Dinner, edited', payer: d.me, people: [d.me, d.friend] }) }),
+    )
+    const create = (data: { principal: Principal; expenseId: string }) =>
+      tx((db) =>
+        createUngroupedExpense(db, {
+          principal: data.principal,
+          baseUrl: BASE,
+          expenseId: data.expenseId,
+          idempotencyKey: key(),
+          people: [
+            { kind: 'account', id: 'me', userId: data.principal.userId },
+            { kind: 'email', id: 'friend', name: 'Friend', email: 'friend-of-a-retry@example.com' },
+          ],
+          expense: meal({ payer: 'me', people: ['me', 'friend'] }),
+        }),
+      )
+    // The creator's retry learns the saved revision; anyone else learns only that the ID is taken.
+    await expect(create({ principal: alice, expenseId: d.id })).rejects.toMatchObject({ _tag: 'Conflict', id: d.id, currentRevision: 2 })
+    await expect(create({ principal: outsider, expenseId: d.id })).rejects.toMatchObject({ _tag: 'Conflict', id: d.id, currentRevision: 0 })
+    await expect(create({ principal: outsider, expenseId: 'house' })).rejects.toMatchObject({ _tag: 'Conflict', id: 'house', currentRevision: 0 })
+    // A group's slug, in any case, is a reference in use too, and keeps naming its group.
+    for (const ref of ['household', 'HouseHold']) {
+      await expect(create({ principal: outsider, expenseId: ref }), ref).rejects.toMatchObject({ _tag: 'Conflict', id: ref, currentRevision: 0 })
+      expect((await tx((db) => db.execute<{ id: string }>(sql`SELECT agentsplit_group_id(${ref}) AS id`))).rows[0]?.id, ref).toBe('house')
+    }
+  })
+
   it('repayment settles only the selected expense, preserving household balances', async () => {
     const d = await privateDinner()
     const before = await tx((db) => listBalances(db, { principal: alice, groupId: 'house' }))
