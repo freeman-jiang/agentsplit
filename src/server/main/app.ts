@@ -249,10 +249,13 @@ export function createApp(platform: Platform) {
     // The current app's presigned upload route is gone for good (P-RECEIPT-28).
     if (url.pathname === '/api/s3-upload') return jsonError({ status: 410, message: 'Use the authenticated receipt upload flow' })
     if (url.pathname.startsWith('/api/')) return jsonError({ status: 404, message: 'Not found' })
-    // The current app's group URLs: /groups/<id>/… moves to the group's slug (src/server/group-urls.ts).
+    // The current app's group URLs: /groups/<id>/… moves to the group's slug for its members (src/server/group-urls.ts).
     const idPath = request.method === 'GET' || request.method === 'HEAD' ? idPathOf(url.pathname) : null
     if (idPath) {
-      const target = await withDb((db) => groupRedirect(db, { path: idPath }))
+      const target = await withDb(async (db) => {
+        const viewer = await requestSession(db, { request, secret, baseUrl })
+        return viewer ? groupRedirect(db, { path: idPath, userId: viewer.userId }) : null
+      })
       if (target) return new Response(null, { status: 307, headers: { Location: `${target}${url.search}`, 'Cache-Control': 'private, no-store' } })
     }
     return asDocument(platform.assets(request))

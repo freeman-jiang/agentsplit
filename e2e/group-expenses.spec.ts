@@ -97,7 +97,7 @@ test('a signed-out visitor returns to the page they asked for after sign-in (P-A
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fgroups%2FAbCdEfGhIjKlMnOpQrS_1%2Fbalances$/)
 })
 
-test('group URLs are v1’s: /groups/<id>/… without a slug, /<slug>/… with one (P-GROUP-98, P-GROUP-100, P-PWA-21, P-PWA-23)', async ({ page, context, baseURL, request }) => {
+test('group URLs are v1’s: /groups/<id>/… without a slug, /<slug>/… with one (P-GROUP-98, P-GROUP-100, P-PWA-21, P-PWA-23)', async ({ page, context, baseURL }) => {
   const h = await seedHousehold(context, baseURL ?? '')
   const tripId = await seedUnsluggedGroup(h)
   // A group without a slug opens on its expenses at /groups/<id>/expenses.
@@ -118,8 +118,8 @@ test('group URLs are v1’s: /groups/<id>/… without a slug, /<slug>/… with o
   await page.locator(`a[href="/${h.slug}"]`).first().click()
   await expect(page).toHaveURL(new RegExp(`/${h.slug}$`))
   await expect(page.getByRole('link', { name: 'Expenses', exact: true })).toHaveAttribute('aria-current', 'page')
-  // v2's first URL for a group without a slug moves to v1's URL with a 307.
-  const moved = await request.get(`/${tripId}/stats?x=1`, { maxRedirects: 0 })
+  // v2's first URL for a group without a slug moves to v1's URL with a 307, for a member's session.
+  const moved = await context.request.get(`/${tripId}/stats?x=1`, { maxRedirects: 0 })
   expect(moved.status()).toBe(307)
   expect(moved.headers()['location']).toBe(`/groups/${tripId}/stats?x=1`)
   expect(moved.headers()['cache-control']).toBe('private, no-store')
