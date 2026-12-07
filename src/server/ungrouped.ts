@@ -3,13 +3,13 @@
 // those people can see it, and repayments inside it settle only that expense.
 // Ported from the current app's src/lib/ungrouped-expenses.ts and
 // src/lib/ungrouped-access.ts; the write rules are in private-context.ts.
-import { and, eq } from 'drizzle-orm'
-import { expenses, groups, memberships, participants, privateContexts, privatePeople } from '../../db/schema/app'
+import { and, eq, sql } from 'drizzle-orm'
+import { groups, memberships, participants, privateContexts, privatePeople } from '../../db/schema/app'
 import { Conflict, Forbidden, Invalid, type PrivatePerson as PrivatePersonSchema } from '../shared/api'
 import { PEOPLE_RULE, type ExpenseDraft } from '../shared/expense-rules'
 import { INVITED_PERSON_PROBLEM, invitedPerson, normalizeEmail, participantNameOf } from '../shared/groups'
 import { LIMITS, participantLimitMessage } from '../shared/limits'
-import { requireMember, type Principal } from './core/access'
+import { groupNamedBy, ID_IS_GROUP_URL, myMemberships, requireMember, type Principal } from './core/access'
 import { groupSnapshot, PRIVATE_CONTEXT_TEXT, PRIVATE_INVITATION_RENEWED, recordGroupEvent } from './activity'
 import type { Db } from './core/db'
 import { createInvitation, revokeInvitations } from './invitations'
@@ -65,12 +65,14 @@ export async function createUngroupedExpense(
   )
     throw new Invalid({ message: PEOPLE_RULE, field: 'people' })
 
-  const [prior] = await tx
-    .select({ revision: expenses.revision })
-    .from(expenses)
-    .where(eq(expenses.id, data.expenseId))
-    .unionAll(tx.select({ revision: groups.revision }).from(groups).where(eq(groups.id, data.expenseId)))
-  if (prior) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: prior.revision })
+  // The ID is in use when an expense or a group has it. Only the expense's people learn its revision, as in createExpense.
+  const named = await groupNamedBy(tx, { id: data.expenseId })
+  const prior = await tx.execute<{ revision: number; visible: boolean }>(sql`
+    SELECT e.revision, EXISTS (SELECT 1 FROM ${myMemberships(data.principal.userId)} m WHERE m.group_id = e.group_id) AS visible
+    FROM expenses e WHERE e.id = ${data.expenseId}`)
+  const [expense] = prior.rows
+  if (expense || named === data.expenseId) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: expense?.visible ? expense.revision : 0 })
+  if (named) throw new Invalid({ message: ID_IS_GROUP_URL, field: 'expenseId' })
 
   const groupId = data.expenseId
   const group = { id: groupId, kind: 'private' as const, slug: null, name: data.expense.title, defaultCurrency: data.expense.currency, revision: 1 }

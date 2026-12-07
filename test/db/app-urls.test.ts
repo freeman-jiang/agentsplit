@@ -5,59 +5,90 @@
 // switch lets writes in during a cutover.
 import { count, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { expenses, groups } from '../../db/schema/app'
+import { expenses, groups, memberships } from '../../db/schema/app'
+import { session } from '../../db/schema/auth'
 import { createExpense } from '~/server/ledger'
 import { draft } from '../kit/drafts'
 import { principal } from '../kit/people'
-import { BASE, startHarness, type Harness } from './harness'
+import { signedSessionCookie } from '../kit/session'
+import { BASE, SECRET, startHarness, type Harness } from './harness'
 
 const SLUGGED = 'AbCdEfGhIjKlMnOpQrS_1'
 const UNSLUGGED = 'ZyXwVuTsRqPoNmLkJiH_2'
 
 let h: Harness
+/** The session cookies of a member of both groups, of an account in neither, and of a member who left both. */
+let member: string
+let outsider: string
+let former: string
+/** The member's cookies that name no live session: a session that ended and a value that is not signed. */
+let ended: string
+let malformed: string
 
 beforeAll(async () => {
   h = await startHarness()
-  await h.withDb((db) =>
-    db.insert(groups).values([
+  member = (await h.account('url-member')).cookie
+  outsider = (await h.account('url-outsider')).cookie
+  former = (await h.account('url-former')).cookie
+  await h.withDb(async (db) => {
+    await db.insert(groups).values([
       { id: SLUGGED, kind: 'named', slug: 'household', name: 'Household', defaultCurrency: 'USD' },
       { id: UNSLUGGED, kind: 'named', slug: null, name: 'Trip', defaultCurrency: 'USD' },
-    ]),
-  )
+    ])
+    await db.insert(memberships).values([SLUGGED, UNSLUGGED].map((groupId) => ({ userId: 'url-member', groupId, participantId: null, role: 'member' as const })))
+    await db.insert(memberships).values([SLUGGED, UNSLUGGED].map((groupId) => ({ userId: 'url-former', groupId, participantId: null, role: 'member' as const, active: false })))
+    const past = new Date(Date.now() - 86_400_000)
+    await db.insert(session).values({ id: 's-url-ended', token: 'url-ended-token', userId: 'url-member', expiresAt: past, createdAt: past, updatedAt: past })
+  })
+  const cookie = await signedSessionCookie({ token: 'url-ended-token', secret: SECRET, baseUrl: BASE })
+  ended = cookie.header
+  malformed = `${cookie.name}=not-a-signed-value`
 })
 afterAll(() => h.close())
 
-const get = (path: string, method = 'GET') => h.fetch(new Request(`${BASE}${path}`, { method, redirect: 'manual' }))
+const get = (path: string, data: { method?: string; cookie?: string } = {}) =>
+  h.fetch(new Request(`${BASE}${path}`, { method: data.method ?? 'GET', redirect: 'manual', headers: data.cookie ? { cookie: data.cookie } : {} }))
+const asMember = (path: string) => get(path, { cookie: member })
 
 describe('group URLs', () => {
   it('moves /groups/<id>/… of a group with a slug to /<slug>/… with a private, uncached 307, keeping the query', async () => {
-    const response = await get(`/groups/${SLUGGED}/balances?sort=updated`)
+    const response = await asMember(`/groups/${SLUGGED}/balances?sort=updated`)
     expect(response.status).toBe(307)
     expect(response.headers.get('location')).toBe('/household/balances?sort=updated')
     expect(response.headers.get('cache-control')).toBe('private, no-store')
-    expect((await get(`/groups/${SLUGGED}`)).headers.get('location')).toBe('/household')
+    expect((await asMember(`/groups/${SLUGGED}`)).headers.get('location')).toBe('/household')
   })
 
   it('keeps /groups/<id>/… of a group without a slug, and opens /groups/<id> on its expenses', async () => {
-    const page = await get(`/groups/${UNSLUGGED}/expenses`)
+    const page = await asMember(`/groups/${UNSLUGGED}/expenses`)
     expect(page.status).toBe(200)
     expect(await page.text()).toBe('SPA page')
-    const root = await get(`/groups/${UNSLUGGED}`)
+    const root = await asMember(`/groups/${UNSLUGGED}`)
     expect(root.status).toBe(307)
     expect(root.headers.get('location')).toBe(`/groups/${UNSLUGGED}/expenses`)
   })
 
   it('moves v2’s first URLs, /<id>/…, to the group’s URL', async () => {
-    expect((await get(`/${UNSLUGGED}/stats`)).headers.get('location')).toBe(`/groups/${UNSLUGGED}/stats`)
-    expect((await get(`/${SLUGGED}/stats`)).headers.get('location')).toBe('/household/stats')
+    expect((await asMember(`/${UNSLUGGED}/stats`)).headers.get('location')).toBe(`/groups/${UNSLUGGED}/stats`)
+    expect((await asMember(`/${SLUGGED}/stats`)).headers.get('location')).toBe('/household/stats')
   })
 
   it('serves the page for slugs, unknown IDs and writes', async () => {
     for (const path of ['/household', '/household/expenses', `/groups/${'x'.repeat(21)}/expenses`, `/${'Y'.repeat(21)}/expenses`]) {
-      const response = await get(path)
+      const response = await asMember(path)
       expect(response.status, path).toBe(200)
     }
-    expect((await get(`/groups/${SLUGGED}/balances`, 'POST')).status).toBe(200)
+    expect((await get(`/groups/${SLUGGED}/balances`, { method: 'POST', cookie: member })).status).toBe(200)
+  })
+
+  // Only a member learns where a group ID leads: everyone else gets the page, as for an unknown ID.
+  it('moves a group ID only for its members', async () => {
+    const answer = async (response: Response) => ({ status: response.status, location: response.headers.get('location'), cacheControl: response.headers.get('cache-control'), body: await response.text() })
+    const unknown = await answer(await get(`/groups/${'Z'.repeat(21)}`))
+    expect(unknown).toMatchObject({ status: 200, location: null, body: 'SPA page' })
+    for (const path of [`/groups/${SLUGGED}`, `/groups/${SLUGGED}/balances`, `/groups/${UNSLUGGED}`, `/${SLUGGED}/stats`, `/${UNSLUGGED}/stats`])
+      for (const [who, cookie] of [['signed out', undefined], ['outsider', outsider], ['former member', former], ['ended session', ended], ['malformed cookie', malformed]] as const)
+        expect(await answer(await get(path, cookie ? { cookie } : {})), `${path} ${who}`).toEqual(unknown)
   })
 })
 
