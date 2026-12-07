@@ -155,18 +155,18 @@ export const createGroup = defineTool({
   }),
   strict: [''],
   output: GroupWritten,
-  run: async ({ db, principal }, input) => {
+  run: async ({ db, principal, baseUrl }, input) => {
     const g = input.group
     const group: typeof GroupCreateInput.Type = {
       name: g.name,
       slug: g.slug ?? null,
       information: g.information ?? '',
       defaultCurrency: currencyOf({ currency: g.currency, currencyCode: g.currencyCode }),
-      participants: g.participants.map((p) => p.name),
+      participants: g.participants.map((p) => ({ name: p.name })),
     }
     // Each call is new, so it sends no idempotency key. A reused groupId is an
     // Invalid state error, which errorBody answers as CONFLICT (P-TOOL-CREATEGROUP-04).
-    const created = await groups.createGroup(db, { principal, groupId: input.groupId ?? null, idempotencyKey: null, group })
+    const created = await groups.createGroup(db, { principal, baseUrl, groupId: input.groupId ?? null, idempotencyKey: null, group })
     return written(db, { principal, groupId: created.id })
   },
 })
