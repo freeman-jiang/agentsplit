@@ -3,7 +3,7 @@
 // handlers and the MCP tools cannot skip it. Ported from the current app's
 // createGroup and updateGroup (src/lib/api.ts) and src/lib/group-access.ts.
 import { and, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
-import { groups, groupSlugHistory, invitations, memberships, participants } from '../../db/schema/app'
+import { groups, invitations, memberships, participants } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
 import { Conflict, Forbidden, groupAccessDenied, Invalid, NotFound } from '../shared/api'
 import type { AccessRequest, GroupChanges, GroupCreateInput } from '../shared/api/groups'
@@ -243,8 +243,7 @@ function checkedSlug(raw: string | null): string | null {
  * Claims a slug for a group. A transaction-scoped lock serializes competing
  * claims, creates included, before the unique index sees them. Another
  * group's ID in any case is in use too: lookup tries IDs first, so that ID
- * would win over the slug. A claimed slug leaves the history, so its old links follow
- * the new owner.
+ * would win over the slug.
  */
 async function claimSlug(tx: Db, data: { slug: string; groupId: string }) {
   await lockGroupRef(tx, data.slug)
@@ -253,7 +252,6 @@ async function claimSlug(tx: Db, data: { slug: string; groupId: string }) {
     .from(groups)
     .where(and(or(eq(groups.slug, data.slug), sql`lower(${groups.id}) = ${data.slug}`), ne(groups.id, data.groupId)))
   if (taken) throw new Invalid({ message: 'This group URL is already in use.', field: 'slug' })
-  await tx.delete(groupSlugHistory).where(eq(groupSlugHistory.slug, data.slug))
 }
 
 /** The group and its participants as they are now, for a history snapshot. */
@@ -345,12 +343,8 @@ export async function updateGroup(
     if (changes.participants) await replacePeople(tx, { groupId, people: changes.participants })
 
     const slug = changes.slug === undefined ? group.slug : checkedSlug(changes.slug)
+    // A slug the group gives up names no group from now on, and any group may claim it.
     if (slug && slug !== group.slug) await claimSlug(tx, { slug, groupId })
-    if (group.slug && slug !== group.slug)
-      await tx
-        .insert(groupSlugHistory)
-        .values({ slug: group.slug, groupId })
-        .onConflictDoUpdate({ target: groupSlugHistory.slug, set: { groupId, retiredAt: sql`now()` } })
     const revision = group.revision + 1
     await tx
       .update(groups)

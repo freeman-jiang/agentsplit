@@ -66,7 +66,7 @@ export const groups = pgTable(
   ],
 )
 
-/** Slugs a group used before: an old link redirects to the group's current URL. */
+/** Slugs a group used before. Nothing reads or writes it since migration 0021: a slug a group gives up names no group. The rows stay. */
 export const groupSlugHistory = pgTable(
   'group_slug_history',
   {
