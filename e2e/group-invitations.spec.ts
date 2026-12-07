@@ -35,6 +35,10 @@ test('a group created with a Google email shows its invitation link once, and a 
     await leeEmail.blur()
     await expect(lee.getByText(problem)).toBeVisible()
   }
+  // An email needs a name, or its invitation would be lost with the empty row.
+  await lee.getByPlaceholder('Name').fill('')
+  await expect(lee.getByText('Enter a name for this person.')).toBeVisible()
+  await lee.getByPlaceholder('Name').fill('Lee Example')
   await page.getByRole('button', { name: 'Create group' }).click()
   await expect(page.getByText('Check the emails under People.')).toBeVisible()
   await expect(page).toHaveURL(/\/groups\/create$/)

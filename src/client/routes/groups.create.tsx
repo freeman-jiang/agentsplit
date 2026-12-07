@@ -83,9 +83,10 @@ function CreateGroup() {
             return name ? [email ? { name, email } : { name }] : []
           })
           const group = await rpc((api) => api('groups.create', { idempotencyKey, group: { ...values, slug: values.slug.trim() || null, participants } }))
-          await afterWrite({ queryClient, scope: 'group', groupId: group.id })
+          // Show the links before anything else can fail: a retry would return them without their secret.
           if (group.invitations.length) setCreated({ group, name: values.name })
-          else await navigate({ to: '/$group/expenses', params: { group: groupRef(group) } })
+          await afterWrite({ queryClient, scope: 'group', groupId: group.id })
+          if (!group.invitations.length) await navigate({ to: '/$group/expenses', params: { group: groupRef(group) } })
         }}
       >
         <Card className="mb-4">
