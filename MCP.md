@@ -8,7 +8,7 @@ https://agentsplit.net/api/mcp
 
 The endpoint is stateless and answers with JSON. It accepts 2025 clients and 2026-07-28 requests; a modern request must send `MCP-Protocol-Version`. The tools call the same domain services as the web app, so membership, validation, splits and history are the same for people and agents. The code is in `src/server/mcp/`.
 
-The signed-in `/agents` page shows the endpoint, client setup steps and copyable instructions.
+The landing page shows the endpoint and the OAuth steps for Claude Code, ChatGPT and Claude to every visitor (`src/client/components/agent-setup.tsx`). The signed-in `/agents` page adds the API key setup and copyable instructions.
 
 ## Authentication
 

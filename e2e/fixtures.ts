@@ -6,11 +6,14 @@ import type { BrowserContext } from '@playwright/test'
 import pg from 'pg'
 import type { ExpenseDraft } from '../src/shared/expense-rules'
 import { randomId } from '../src/shared/ids'
+import { user } from '../db/schema/auth'
 import { createAuth } from '../src/server/auth/auth'
+import type { Principal } from '../src/server/core/access'
 import { makeDb, serializable, type Db } from '../src/server/core/db'
 import { createExpense, updateExpense } from '../src/server/ledger'
 import { draft as evenDraft } from '../test/kit/drafts'
 import { testSettings } from '../test/kit/config'
+import { principal, userRows } from '../test/kit/people'
 import { seedGroup, seedHousehold as seedHouseholdRows, type Household } from '../test/kit/seed'
 import { signIn } from '../test/kit/session'
 
@@ -50,8 +53,19 @@ export async function seedHousehold(context: BrowserContext, baseURL: string): P
   return household
 }
 
-/** A second group of the household's owner, without a slug, with an ID as the app makes them. Returns its ID. */
-export async function seedUnsluggedGroup(household: Household): Promise<string> {
+/** An account with no group and no expense, signed in, as its first Google sign-in leaves it. */
+export async function seedNewAccount(context: BrowserContext, baseURL: string): Promise<Principal> {
+  const account = principal(`new-${randomBytes(5).toString('hex')}`, { name: 'Nora Newcomer' })
+  const cookie = await withDb(async (db) => {
+    await db.insert(user).values(userRows([account], { verified: true }))
+    return signIn(db, { userId: account.userId, secret, baseUrl: baseURL })
+  })
+  await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseURL, httpOnly: true, sameSite: 'Lax' }])
+  return account
+}
+
+/** A group of `owner`, without a slug, with an ID as the app makes them. Returns its ID. */
+export async function seedUnsluggedGroup(owner: Principal): Promise<string> {
   const groupId = randomId()
   const participantId = randomId()
   await tx((db) =>
@@ -59,9 +73,9 @@ export async function seedUnsluggedGroup(household: Household): Promise<string> 
       groupId,
       slug: null,
       name: `Trip ${groupId}`,
-      people: [{ id: participantId, name: household.owner.name }],
-      creator: household.owner,
-      members: [{ userId: household.owner.userId, participantId, role: 'admin' }],
+      people: [{ id: participantId, name: owner.name }],
+      creator: owner,
+      members: [{ userId: owner.userId, participantId, role: 'admin' }],
     }),
   )
   return groupId

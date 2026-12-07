@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowDown, Plus } from 'lucide-react'
-import { Fragment, type ReactNode } from 'react'
+import { ChatGptGuide, ClaudeCodeGuide, ClaudeGuide, CopyValue, mcpEndpoint } from '~/client/components/agent-setup'
 import { requireSignedIn } from '~/client/queries/session'
 import { Button } from '~/client/ui/button'
 import { CopyButton } from '~/client/ui/copy-button'
 import { DisclosureSummary } from '~/client/ui/disclosure'
-import { API_KEY_HEADER, MCP_PATH, type McpToolName } from '~/shared/mcp'
+import { API_KEY_HEADER, type McpToolName } from '~/shared/mcp'
 
 export const Route = createFileRoute('/agents')({
   beforeLoad: ({ context, location }) => requireSignedIn({ queryClient: context.queryClient, location }),
@@ -30,37 +30,11 @@ function Configuration(props: { title: string; description: string; code: string
   )
 }
 
-/** The values to enter in a client's form, in the order the form asks for them. */
-function Fields(props: { rows: ReadonlyArray<readonly [label: string, value: ReactNode]> }) {
-  return (
-    <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-2xl border bg-card p-3">
-      {props.rows.map(([label, value]) => (
-        <Fragment key={label}>
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="flex min-w-0 items-center gap-2">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
-  )
-}
-
 /** A tool name in the text, checked against the server's tools. */
 const tool = (name: McpToolName) => name
 
 function AgentSetup() {
-  // The SPA is served only from BASE_URL, so this page's origin is the MCP origin.
-  const endpoint = new URL(MCP_PATH, window.location.origin).href
-  const endpointValue = (
-    <>
-      <code className="min-w-0 break-all">{endpoint}</code>
-      <CopyButton text={endpoint} title="Copy MCP server URL" variant="outline" className="size-7 shrink-0" />
-    </>
-  )
-  // Claude's documented install link opens Add custom connector with the name and URL filled in
-  // (claude.com/docs/connectors/building/directory-vs-custom). The user still reviews and confirms.
-  const claudeQuery = new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'AgentSplit', connectorUrl: endpoint })
-  const claudeInstall = `https://claude.ai/customize/connectors?${claudeQuery}`
-  const claudeOrganizationInstall = `https://claude.ai/admin-settings/connectors?${claudeQuery}`
+  const endpoint = mcpEndpoint()
   const codex = `[mcp_servers.agentsplit]\nurl = ${JSON.stringify(endpoint)}\nenv_http_headers = { ${JSON.stringify(API_KEY_HEADER)} = "AGENTSPLIT_API_KEY" }`
   const claude = JSON.stringify(
     { mcpServers: { agentsplit: { type: 'http', url: endpoint, headers: { [API_KEY_HEADER]: '${AGENTSPLIT_API_KEY}' } } } },
@@ -98,13 +72,7 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
           </div>
         </header>
 
-        <div className="flex items-center gap-3 rounded-2xl border bg-card p-4">
-          <div className="min-w-0 flex-1">
-            <p className="mb-1 text-xs text-muted-foreground">MCP server URL · for both ways to connect</p>
-            <code className="break-all text-sm">{endpoint}</code>
-          </div>
-          <CopyButton text={endpoint} title="Copy MCP server URL" />
-        </div>
+        <CopyValue label="MCP server URL · for both ways to connect" value={endpoint} copyTitle="Copy MCP server URL" />
 
         <section id="oauth" className="scroll-mt-6 space-y-4" aria-labelledby="oauth-title">
           <div className="space-y-1.5">
@@ -114,107 +82,9 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
             <p className="text-sm text-muted-foreground">No API key needed. You sign in with Google.</p>
           </div>
           <div className="divide-y border-y">
-            <details className="py-1">
-              <DisclosureSummary>ChatGPT</DisclosureSummary>
-              <div className="space-y-4 pt-2 pb-4 text-sm leading-relaxed">
-                <ol className="list-decimal space-y-3 ps-5">
-                  <li>
-                    On ChatGPT web, open{' '}
-                    <a href="https://chatgpt.com/plugins" className="underline">
-                      Plugins
-                    </a>
-                    . Choose <strong>+ / Add → Add custom MCP server</strong>.
-                  </li>
-                  <li>
-                    Fill in these fields:
-                    <Fields
-                      rows={[
-                        ['Name', 'AgentSplit'],
-                        ['Description', 'Shared expenses, payments and balances.'],
-                        ['Server URL', endpointValue],
-                        ['Authentication', 'OAuth'],
-                      ]}
-                    />
-                  </li>
-                  <li>
-                    In <strong>Advanced OAuth settings</strong>, keep the detected <strong>CIMD</strong> registration method. Set{' '}
-                    <strong>Base scopes</strong> to <code>offline_access</code> to stay connected. Leave client ID, client secret and headers
-                    empty.
-                  </li>
-                  <li>
-                    Review the warning, confirm that you want to continue, then click <strong>Create as a plugin</strong>. When prompted, click{' '}
-                    <strong>Connect</strong> and <strong>Continue to AgentSplit</strong>.
-                  </li>
-                  <li>
-                    Sign in with Google. Review the permissions and click <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> if
-                    you only want the agent to read.
-                  </li>
-                  <li>
-                    Open AgentSplit in your personal plugins and install it with <strong>+</strong> if needed. Start a new <strong>Work</strong>{' '}
-                    chat, type <strong>@</strong>, select <strong>AgentSplit</strong>, and ask it to show your groups.
-                  </li>
-                </ol>
-                <a className="inline-block text-muted-foreground underline" href="https://developers.openai.com/plugins/quickstart">
-                  Official ChatGPT setup guide
-                </a>
-              </div>
-            </details>
-            <details className="py-1">
-              <DisclosureSummary>Claude</DisclosureSummary>
-              <div className="space-y-4 pt-2 pb-4 text-sm leading-relaxed">
-                <ol className="list-decimal space-y-3 ps-5">
-                  <li>
-                    On Claude web, open{' '}
-                    <a href={claudeInstall} className="underline">
-                      Add custom connector
-                    </a>
-                    . The link fills in the name and the URL. You can also open <strong>Customize → Connectors → + → Add custom connector</strong>.
-                  </li>
-                  <li>
-                    Check these fields, then click <strong>Continue</strong>:
-                    <Fields
-                      rows={[
-                        ['Name', 'AgentSplit'],
-                        ['MCP server URL', endpointValue],
-                      ]}
-                    />
-                  </li>
-                  <li>
-                    Use these authentication settings, then click <strong>Add</strong>:
-                    <Fields
-                      rows={[
-                        ['Authentication', 'Sign in now'],
-                        ['OAuth client', 'Use Claude’s published identity (Recommended)'],
-                        ['Client ID', 'Leave empty'],
-                        ['Client secret', 'Leave empty'],
-                        ['Request headers', 'Leave empty'],
-                      ]}
-                    />
-                  </li>
-                  <li>
-                    Click <strong>Connect</strong> if prompted. Sign in with Google, review the permissions, and click{' '}
-                    <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> for read-only access.
-                  </li>
-                  <li>
-                    In a chat, open <strong>+ → Connectors</strong> and enable <strong>AgentSplit</strong>. Ask it to show your groups.
-                  </li>
-                </ol>
-                <p className="text-muted-foreground">
-                  If you see the older one-page dialog, enter the name and URL, leave Advanced OAuth credentials empty, and click Add. For Team
-                  or Enterprise, an owner first adds the connector in{' '}
-                  <a href={claudeOrganizationInstall} className="underline">
-                    Organization settings → Connectors
-                  </a>
-                  .
-                </p>
-                <a
-                  className="inline-block text-muted-foreground underline"
-                  href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp"
-                >
-                  Official Claude setup guide
-                </a>
-              </div>
-            </details>
+            <ClaudeCodeGuide endpoint={endpoint} />
+            <ChatGptGuide endpoint={endpoint} />
+            <ClaudeGuide endpoint={endpoint} />
           </div>
           <p className="text-sm text-muted-foreground">
             Manage or revoke OAuth access in{' '}

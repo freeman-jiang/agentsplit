@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Plus, Search, X } from 'lucide-react'
 import { AgentDemo } from '~/client/components/agent-demo'
+import { LandingAgents } from '~/client/components/landing-agents'
 import { LandingFeatures } from '~/client/components/landing-features'
 import { LandingFree } from '~/client/components/landing-free'
 import { LoginButton } from '~/client/components/login-button'
@@ -22,6 +23,7 @@ import { isCalendarDate } from '~/shared/dates'
 import { LIMITS } from '~/shared/limits'
 import { EXPENSE_KINDS } from '~/shared/vocabulary'
 import { DashboardBalance } from './-dashboard-balance'
+import { FirstRun } from './-first-run'
 
 // Every filter stays as the URL has it, so a value the feed cannot use shows a message (toFilter).
 const parseSearch = searchParams({
@@ -83,6 +85,7 @@ function Landing() {
         </div>
       </section>
       <LandingFeatures />
+      <LandingAgents />
       <LandingFree />
     </main>
   )
@@ -143,6 +146,10 @@ function Dashboard() {
     })
   const expenses = feed.data?.pages.flatMap((page) => page.expenses) ?? []
   const advanced = ADVANCED.some((key) => params[key] !== undefined)
+  // The parsed search names every key, so a filter is active only when one has a value.
+  const filtered = Object.values(params).some((value) => text(value) !== '')
+  // The debounced search lags a cleared box, so it must be empty too, or the card flashes.
+  const firstRun = !filtered && !search && options.data?.groups.length === 0 && feed.data !== undefined && expenses.length === 0
   const select = (key: Key) => ({ value: text(params[key]), onChange: (e: { target: { value: string } }) => update(key, e.target.value) })
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
@@ -250,7 +257,7 @@ function Dashboard() {
               </label>
             </div>
           </details>
-          {Object.keys(params).length > 0 && (
+          {filtered && (
             <Button variant="ghost" size="sm" onClick={() => navigate({ to: '/', search: {}, replace: true, resetScroll: false })}>
               <X className="h-4 w-4" aria-hidden="true" />
               Reset filters
@@ -263,10 +270,12 @@ function Dashboard() {
           <p role="alert">{describeError(feed.error).message}</p>
         ) : !feed.data ? (
           <p role="status">Loading expenses…</p>
+        ) : firstRun ? (
+          <FirstRun />
         ) : expenses.length === 0 ? (
           <div className="rounded-2xl border border-dashed px-6 py-12 text-center">
             <h2 className="text-xl font-semibold tracking-tight">No expenses</h2>
-            <p className="mt-2 text-sm text-muted-foreground">Add an expense or change the filters.</p>
+            <p className="mt-2 text-sm text-muted-foreground">{filtered ? 'Add an expense or change the filters.' : 'Add an expense.'}</p>
           </div>
         ) : (
           <div aria-label="Expense history" className="divide-y overflow-hidden rounded-2xl border bg-card">
