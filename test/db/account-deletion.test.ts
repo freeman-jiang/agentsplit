@@ -12,6 +12,7 @@ import { deleteAccount, deleteOwnAccount } from '~/server/account'
 import { DELETED_PERSON, deletedAccountEmail } from '~/shared/account'
 import { Forbidden, NotFound } from '~/shared/api'
 import { draft } from '../kit/drafts'
+import { insertImportedExpense } from './history-fixtures'
 import { principal, userRows } from '../kit/people'
 import { signIn } from '../kit/session'
 import { BASE, SECRET, startHarness, webRpc, type Harness } from './harness'
@@ -75,6 +76,50 @@ beforeAll(async () => {
     idempotencyKey: 'del-key-0003-0000',
     expense: draft({ payer: 'del-pa', people: ['del-pa', 'del-pb'], title: 'Taxi', amount: '30.00' }),
   })
+  // An expense imported from the current app: its snapshot is schemaVersion 1, with Bob in paidBy and paidFor.
+  await h.tx((db) =>
+    insertImportedExpense(db, {
+      revisions: [
+        {
+          type: 'create_expense',
+          time: '2025-03-04T10:00:00.000Z',
+          actorName: BOB.name,
+          actorUserId: BOB.id,
+          snapshot: {
+            id: 'del-imported-00000001',
+            groupId: 'del',
+            revision: 1,
+            title: 'Old rent',
+            amount: '20.00',
+            currencyCode: 'USD',
+            expenseDate: '2025-03-04',
+            createdAt: '2025-03-04T10:00:00.000Z',
+            categoryId: 0,
+            category: null,
+            paidBy: { id: 'del-pb', name: 'Name del-pb' },
+            paidFor: [
+              { participantId: 'del-pa', name: 'Name del-pa', shares: '1' },
+              { participantId: 'del-pb', name: 'Name del-pb', shares: '1' },
+            ],
+            splitMode: 'EVENLY',
+            isReimbursement: false,
+            notes: null,
+            recurrenceRule: 'NONE',
+          },
+        },
+      ],
+      current: {
+        kind: 'expense',
+        amount: 2000n,
+        splitMode: 'evenly',
+        payers: [{ participantId: 'del-pb', amount: 2000n }],
+        shares: [
+          { participantId: 'del-pa', amount: 1000n, weight: '1' },
+          { participantId: 'del-pb', amount: 1000n, weight: '1' },
+        ],
+      },
+    }),
+  )
 })
 afterAll(() => h.close())
 
@@ -127,6 +172,16 @@ describe('deleting an account', () => {
     expect(first['expense']).toMatchObject({ amount: '90.00', payers: [{ participantId: 'del-pb', name: DELETED_PERSON, amount: '90.00' }] })
     expect(leaks(first)).toEqual([])
     expect(leaks(await rpc('del-alice', 'history.expenses', { groupId: 'del', asOf: new Date().toISOString(), filter: {}, limit: 50 }))).toEqual([])
+    const imported = await rpc('del-alice', 'history.expense', { groupId: 'del', expenseId: 'del-imported-00000001', revision: 1 })
+    expect(imported['expense']).toMatchObject({ schemaVersion: 1, payers: [{ participantId: 'del-pb', name: DELETED_PERSON }] })
+  })
+
+  it('renames the person in the JSON export, also in snapshots stored by the current app', async () => {
+    const download = await h.fetch(new Request(`${BASE}/groups/del/expenses/export/json`, { headers: { cookie: cookies['del-alice'] ?? '' } }))
+    expect(download.status).toBe(200)
+    const body = await download.text()
+    expect(leaks(body)).toEqual([])
+    expect(body).toContain(`"paidBy":{"id":"del-pb","name":"${DELETED_PERSON}"}`)
   })
 
   it('leaves no session, API key or Google sign-in that works', async () => {

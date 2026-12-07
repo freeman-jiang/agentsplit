@@ -4,17 +4,19 @@
 // addresses (P-EXPORT-14), rows in a defined order (P-EXPORT-29), and the group
 // name in both file names (P-EXPORT-15).
 import { sql } from 'drizzle-orm'
+import { DELETED_PERSON } from '../shared/account'
 import { CURRENCIES, type CurrencyCode } from '../shared/currencies'
 import { legacyDateTime, todayUtc } from '../shared/dates'
 import type { FileExportFormat } from '../shared/paths'
 import { formatMinor, minor, minorOf } from '../shared/minor'
+import { renameStoredPeople } from '../shared/snapshots'
 import { mainPayer, weightText } from '../shared/split'
 import { RECURRENCE_NAMES, SPLIT_MODE_LABELS, SPLIT_MODE_NAMES, type ActivityType } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
 import { activitySource, activityText, recordedActorName, savedTitle } from './activity'
 import type { Db } from './core/db'
 import { expenseColumns, toExpense, type ExpenseRow } from './expense-read'
-import { participantsJson } from './people'
+import { deletedParticipantsJson, participantsJson } from './people'
 import { iso } from './sql'
 
 type ActivityRow = {
@@ -38,6 +40,8 @@ type Head = {
   information: string
   default_currency: CurrencyCode
   participants: { id: string; name: string }[]
+  /** The participants bound to a deleted account, whom the stored snapshots rename. */
+  deleted_people: string[]
   expenses: ExpenseRow[]
   activities: ActivityRow[] | null
 }
@@ -48,6 +52,7 @@ async function load(db: Db, data: { principal: Principal; groupId: string; activ
     WITH ${memberCte(data)}
     SELECT g.active, g.id, g.name, g.slug, g.information, g.default_currency,
       ${participantsJson(sql`g.id`)} AS participants,
+      ${deletedParticipantsJson(sql`g.id`)} AS deleted_people,
       coalesce((SELECT json_agg(x ORDER BY x.expense_date, x.created_key, x.id) FROM (
           SELECT ${expenseColumns({ documents: true })}, e.created_at AS created_key FROM expenses e WHERE e.group_id = g.id AND e.deleted_at IS NULL) x), '[]') AS expenses,
       ${
@@ -75,6 +80,7 @@ const exportFileName = (data: { group: string; format: FileExportFormat; date: s
 
 export async function exportJson(db: Db, data: { principal: Principal; groupId: string }) {
   const g = await load(db, { ...data, activities: true })
+  const deleted = new Set(g.deleted_people)
   const body = {
     id: g.id,
     name: g.name,
@@ -106,7 +112,7 @@ export async function exportJson(db: Db, data: { principal: Principal; groupId: 
       documents: (e.documents ?? []).map((d) => ({ id: d.id, url: d.url, width: d.width, height: d.height })),
     })),
     participants: g.participants,
-    // Snapshots exactly as stored, in either format. No actor user IDs or connection IDs.
+    // Snapshots as stored, in either format, with deleted people renamed. No actor user IDs or connection IDs.
     activities: (g.activities ?? []).map((a) => ({
       id: a.id,
       time: a.time,
@@ -115,7 +121,7 @@ export async function exportJson(db: Db, data: { principal: Principal; groupId: 
       expenseId: a.expenseId,
       data: activityText(a),
       expenseRevision: a.expenseRevision,
-      snapshot: a.snapshot,
+      snapshot: renameStoredPeople({ raw: a.snapshot, deleted, name: DELETED_PERSON }),
       source: a.source,
       actorName: a.actorName,
     })),

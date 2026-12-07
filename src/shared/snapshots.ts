@@ -284,6 +284,38 @@ export function readSnapshot(data: { raw: unknown; categories: ReadonlyMap<numbe
   throw new UnreadableSnapshot(`Unknown snapshot schemaVersion ${String(v?.schemaVersion)}`)
 }
 
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * A stored snapshot, in either format, with every person in `deleted`
+ * (participant IDs bound to a deleted account) named `name`: v1's `paidBy`
+ * and `paidFor`, v2's `payers` and `shares`, and a group's `participants`.
+ * Every other field stays as stored. The JSON export gives snapshots as
+ * stored, so it renames deleted people with this; the other readers decode
+ * first and use withDeletedPeople.
+ */
+export function renameStoredPeople(data: { raw: unknown; deleted: ReadonlySet<string>; name: string }): unknown {
+  if (data.deleted.size === 0 || !isRecord(data.raw)) return data.raw
+  const person = (idKey: 'id' | 'participantId') => (p: unknown) => {
+    const id = isRecord(p) ? p[idKey] : undefined
+    return isRecord(p) && typeof id === 'string' && data.deleted.has(id) ? { ...p, name: data.name } : p
+  }
+  const renamed = (record: Readonly<Record<string, unknown>>, fields: Readonly<Record<string, 'id' | 'participantId'>>) =>
+    Object.fromEntries(
+      Object.entries(record).map(([key, value]) => {
+        const idKey = fields[key]
+        if (!idKey) return [key, value]
+        return [key, Array.isArray(value) ? value.map(person(idKey)) : person(idKey)(value)]
+      }),
+    )
+  const { expense, group } = data.raw
+  return {
+    ...data.raw,
+    ...(isRecord(expense) ? { expense: renamed(expense, { paidBy: 'id', paidFor: 'participantId', payers: 'participantId', shares: 'participantId' }) } : {}),
+    ...(isRecord(group) ? { group: renamed(group, { participants: 'id' }) } : {}),
+  }
+}
+
 /** The ledger entry of a saved expense, for historical balances. */
 export function savedEntry(expense: SavedExpense) {
   const m = (amount: string) => toMinor(amount, expense.currency)
