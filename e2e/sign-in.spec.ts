@@ -29,5 +29,5 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   await expect(page.getByRole('link', { name: 'hello@agentsplit.net' }).first()).toHaveAttribute('href', 'mailto:hello@agentsplit.net')
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
   await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'What deletion does' })).toBeVisible()
+  await expect(page.getByText('We never sell your data or use it for ads.')).toBeVisible()
 })
