@@ -195,6 +195,15 @@ describe('slugs', () => {
     }
   })
 
+  it('lets exactly one of a create with an ID and a concurrent create with the same text as its slug succeed', async () => {
+    const text = 'race-target-slug-xyz1'
+    const results = await Promise.allSettled([create(alice, {}, text), create(bob, { slug: text })])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const [row] = await database.tx((db) => db.execute<{ id: string | null }>(sql`SELECT agentsplit_group_id(${text}) AS id`).then((r) => r.rows))
+    const winner = results.find((r) => r.status === 'fulfilled')
+    expect(row?.id).toBe(winner?.status === 'fulfilled' ? winner.value.id : null)
+  })
+
   it('refuses a slug that is another group’s ID, named or private', async () => {
     const named = id21('flat', 7)
     await create(alice, {}, named)

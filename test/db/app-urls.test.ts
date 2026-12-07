@@ -6,10 +6,12 @@
 import { count, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { expenses, groups, memberships } from '../../db/schema/app'
+import { session } from '../../db/schema/auth'
 import { createExpense } from '~/server/ledger'
 import { draft } from '../kit/drafts'
 import { principal } from '../kit/people'
-import { BASE, startHarness, type Harness } from './harness'
+import { signedSessionCookie } from '../kit/session'
+import { BASE, SECRET, startHarness, type Harness } from './harness'
 
 const SLUGGED = 'AbCdEfGhIjKlMnOpQrS_1'
 const UNSLUGGED = 'ZyXwVuTsRqPoNmLkJiH_2'
@@ -18,6 +20,9 @@ let h: Harness
 /** The session cookies of a member of both groups and of an account in neither. */
 let member: string
 let outsider: string
+/** The member's cookies that name no live session: a session that ended and a value that is not signed. */
+let ended: string
+let malformed: string
 
 beforeAll(async () => {
   h = await startHarness()
@@ -29,7 +34,12 @@ beforeAll(async () => {
       { id: UNSLUGGED, kind: 'named', slug: null, name: 'Trip', defaultCurrency: 'USD' },
     ])
     await db.insert(memberships).values([SLUGGED, UNSLUGGED].map((groupId) => ({ userId: 'url-member', groupId, participantId: null, role: 'member' as const })))
+    const past = new Date(Date.now() - 86_400_000)
+    await db.insert(session).values({ id: 's-url-ended', token: 'url-ended-token', userId: 'url-member', expiresAt: past, createdAt: past, updatedAt: past })
   })
+  const cookie = await signedSessionCookie({ token: 'url-ended-token', secret: SECRET, baseUrl: BASE })
+  ended = cookie.header
+  malformed = `${cookie.name}=not-a-signed-value`
 })
 afterAll(() => h.close())
 
@@ -74,7 +84,8 @@ describe('group URLs', () => {
     const unknown = await answer(await get(`/groups/${'Z'.repeat(21)}`))
     expect(unknown).toMatchObject({ status: 200, location: null, body: 'SPA page' })
     for (const path of [`/groups/${SLUGGED}`, `/groups/${SLUGGED}/balances`, `/groups/${UNSLUGGED}`, `/${SLUGGED}/stats`, `/${UNSLUGGED}/stats`])
-      for (const cookie of [undefined, outsider]) expect(await answer(await get(path, cookie ? { cookie } : {})), `${path} ${cookie ? 'outsider' : 'signed out'}`).toEqual(unknown)
+      for (const [who, cookie] of [['signed out', undefined], ['outsider', outsider], ['ended session', ended], ['malformed cookie', malformed]] as const)
+        expect(await answer(await get(path, cookie ? { cookie } : {})), `${path} ${who}`).toEqual(unknown)
   })
 })
 
