@@ -65,6 +65,9 @@ export const Invitation = Schema.Struct({
   expiresAt: Timestamp,
 })
 
+/** A created invitation. `url` holds the secret and is returned once; a retried request gets null. */
+export const CreatedInvitation = Schema.Struct({ ...Invitation.fields, url: Schema.NullOr(Schema.String) })
+
 export const GroupDetails = Schema.Struct({
   kind: GroupKindSchema,
   id: Schema.String,
@@ -87,8 +90,8 @@ export const GroupCreateInput = Schema.Struct({
   slug: SlugInput,
   information: Information,
   defaultCurrency: CurrencyCodeSchema,
-  /** Other participants; the creator is added automatically. */
-  participants: Schema.Array(PersonName).check(Schema.isMaxLength(LIMITS.participantsPerGroup - 1)),
+  /** Other participants; the creator is added automatically. An email creates an invitation for that person. */
+  participants: Schema.Array(Schema.Struct({ name: PersonName, email: Schema.optionalKey(Email) })).check(Schema.isMaxLength(LIMITS.participantsPerGroup - 1)),
 })
 
 export const GroupChanges = Schema.Struct({
@@ -107,6 +110,9 @@ export const GroupChanges = Schema.Struct({
 
 export const GroupWritten = Schema.Struct({ id: Schema.String, slug: Schema.NullOr(Schema.String), revision: Schema.Number })
 
+/** A new group and the invitations that its participants' emails created, in the order of the participants. */
+export const GroupCreated = Schema.Struct({ ...GroupWritten.fields, invitations: Schema.Array(CreatedInvitation) })
+
 export const AccessRequest = Schema.Union([
   /** Joins with an email-bound invitation URL from this app. */
   Schema.Struct({ action: Schema.Literal('join'), shareUrl: ShareUrl }),
@@ -123,8 +129,8 @@ export const AccessResult = Schema.Struct({
   groupId: Schema.String,
   /** False only after leaving. */
   joined: Schema.Boolean,
-  /** The created invitation. `url` holds the secret and is returned once; a retried request gets null. */
-  invitation: Schema.NullOr(Schema.Struct({ ...Invitation.fields, url: Schema.NullOr(Schema.String) })),
+  /** The created invitation, if the request made one. */
+  invitation: Schema.NullOr(CreatedInvitation),
 })
 
 /** What the invite page shows. An unavailable invitation reveals nothing about its group. */
@@ -148,7 +154,7 @@ export class GroupsApi extends RpcGroup.make(
       idempotencyKey: IdempotencyKey,
       group: GroupCreateInput,
     },
-    success: GroupWritten,
+    success: GroupCreated,
     error: WriteError,
   }),
   Rpc.make('groups.update', {

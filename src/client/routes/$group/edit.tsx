@@ -5,14 +5,13 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { DeleteDialog } from '~/client/components/delete-dialog'
 import { GroupForm } from '~/client/components/group-form'
-import { formatMoment } from '~/client/dates'
+import { InvitationLink } from '~/client/components/invitation-link'
 import { describeError } from '~/client/errors'
 import { groupDetailsQuery } from '~/client/queries/groups'
 import { afterWrite, type WriteScope } from '~/client/queries/keys'
 import { newIdempotencyKey, rpc } from '~/client/rpc'
 import { Alert, AlertDescription } from '~/client/ui/alert'
 import { Button } from '~/client/ui/button'
-import { CopyButton } from '~/client/ui/copy-button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/client/ui/dropdown-menu'
 import { Input } from '~/client/ui/input'
 import { NativeSelect } from '~/client/ui/native-select'
@@ -323,22 +322,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
               )}
               {/* The link exists only in this page's memory: after a reload the person shows "Invited" (P-ACCESS-24). */}
               {admin && pending && created?.participantId === person.id && (
-                <div className="space-y-3 rounded-xl bg-muted/50 p-3">
-                  <p className="text-sm">Send this link to {person.name}. AgentSplit does not send email.</p>
-                  <div className="flex items-center gap-3">
-                    <code className="min-w-0 flex-1 text-xs break-all">{created.url}</code>
-                    <CopyButton variant="outline" className="shrink-0" text={created.url} title="Copy link" />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm">Copy a message with the link and the steps to join</span>
-                    <CopyButton
-                      variant="outline"
-                      className="shrink-0"
-                      title="Copy message"
-                      text={`Join ${details.name} on AgentSplit:\n${created.url}\n\n1. Open the link.\n2. Sign in with Google as ${created.email}. This creates your account if you do not have one.\n3. Click Accept invitation. You join as ${person.name}.\n\nTo use ChatGPT or Claude, open Agents after you join. An agent is optional.\n\nThe link expires ${formatMoment.full(created.expiresAt)}.`}
-                    />
-                  </div>
-                </div>
+                <InvitationLink groupName={details.name} personName={person.name} invitation={created} />
               )}
             </li>
           )

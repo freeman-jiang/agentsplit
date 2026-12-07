@@ -6,7 +6,7 @@ import { and, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
 import { groups, invitations, memberships, participants } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
 import { Conflict, Forbidden, groupAccessDenied, Invalid, NotFound } from '../shared/api'
-import type { AccessRequest, GroupChanges, GroupCreateInput } from '../shared/api/groups'
+import type { AccessRequest, CreatedInvitation, GroupChanges, GroupCreated, GroupCreateInput } from '../shared/api/groups'
 import type { CurrencyCode } from '../shared/currencies'
 import { normalizeEmail, normalizeSlug, participantNameOf, slugProblem } from '../shared/groups'
 import { groupLimitMessage, LIMITS, participantLimitMessage } from '../shared/limits'
@@ -262,11 +262,18 @@ async function currentSnapshot(tx: Db, groupId: string) {
   return groupSnapshot({ group, participants: people.rows })
 }
 
+/**
+ * Creates a named group with the caller as its admin, and an invitation for
+ * each participant with an email, checked as an invite checks it. An
+ * invitation URL holds its secret, so it is returned once and never stored;
+ * a retried create returns `url: null`.
+ */
 export async function createGroup(
   tx: Db,
-  data: { principal: Principal; groupId: string | null; idempotencyKey: string | null; group: CreateInput },
-): Promise<{ id: string; slug: string | null; revision: number }> {
-  return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request: { op: 'create_group', groupId: data.groupId, group: data.group } }, async () => {
+  data: { principal: Principal; baseUrl: string; groupId: string | null; idempotencyKey: string | null; group: CreateInput },
+): Promise<typeof GroupCreated.Type> {
+  const urls = new Map<string, string>()
+  const result = await idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request: { op: 'create_group', groupId: data.groupId, group: data.group } }, async () => {
     const groupId = data.groupId ?? randomId()
     const named = await groupNamedBy(tx, { id: groupId })
     if (named === groupId) throw new Invalid({ message: 'Group ID is already in use; read it before retrying or choose a new ID', field: 'groupId', reason: 'state' })
@@ -275,7 +282,8 @@ export async function createGroup(
     const created = await tx.execute<{ count: number }>(sql`SELECT ${groupsCreated(data.principal.userId)} AS count`)
     if ((created.rows[0]?.count ?? 0) >= LIMITS.groupsCreated) throw new Invalid({ message: groupLimitMessage })
     const creator = { id: randomId(), name: participantNameOf(data.principal.name) }
-    const people = [creator, ...data.group.participants.map((name) => ({ id: randomId(), name }))]
+    const others = data.group.participants.map((p) => ({ id: randomId(), name: p.name, email: p.email ?? null }))
+    const people = [creator, ...others.map(({ id, name }) => ({ id, name }))]
     if (people.length > LIMITS.participantsPerGroup) throw new Invalid({ message: participantLimitMessage, field: 'participants' })
     if (new Set(people.map((p) => p.name)).size !== people.length)
       throw new Invalid({ message: 'The creator is added automatically. Give each other participant a distinct name.', field: 'participants' })
@@ -287,8 +295,16 @@ export async function createGroup(
       members: [{ userId: data.principal.userId, participantId: creator.id, role: 'admin' }],
       creator: data.principal,
     })
-    return { id: groupId, slug, revision: 1 }
+    const invitations: (typeof CreatedInvitation.Type)[] = []
+    for (const person of others) {
+      if (person.email === null) continue
+      const { url, ...invitation } = await inviteParticipant(tx, { groupId, participant: person, email: person.email, principal: data.principal, baseUrl: data.baseUrl })
+      urls.set(invitation.id, url)
+      invitations.push({ ...invitation, url: null })
+    }
+    return { id: groupId, slug, revision: 1, invitations }
   })
+  return { ...result, invitations: result.invitations.map((i) => ({ ...i, url: urls.get(i.id) ?? null })) }
 }
 
 /**
@@ -495,42 +511,19 @@ async function applyAccess(
   if (input.action !== 'leave' && membership.role !== 'admin') throw new Forbidden({ message: 'Only group admins can manage access' })
 
   if (input.action === 'invite' || input.action === 'bind_member') {
-    const email = normalizeEmail(input.email)
     const [participant] = await tx.select().from(participants).where(and(eq(participants.id, input.participantId), eq(participants.groupId, groupId)))
     if (!participant) throw new Invalid({ message: 'Choose a participant in this group.', field: 'participantId' })
-    const [target] = await tx.select().from(user).where(sql`lower(${user.email}) = ${email}`)
-    const [targetAccess] = target
-      ? await tx.select().from(memberships).where(and(eq(memberships.userId, target.id), eq(memberships.groupId, groupId)))
-      : []
-    if (targetAccess?.participantId && targetAccess.participantId !== participant.id)
-      throw new Invalid({ message: 'That account is already tied to a different participant.', reason: 'state' })
-    const [claimed] = await tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.groupId, groupId), eq(memberships.participantId, participant.id)))
-    if (claimed && claimed.userId !== target?.id) throw new Invalid({ message: 'That participant is already tied to another account.', reason: 'state' })
-    const [pending] = await tx
-      .execute(sql`SELECT 1 FROM invitations i WHERE i.group_id = ${groupId} AND ${openInvitation(sql`i`)} AND (i.email = ${email} OR i.participant_id = ${participant.id}) LIMIT 1`)
-      .then((result) => result.rows)
-    if (pending) throw new Invalid({ message: 'An invitation already reserves this email or participant. Revoke it before making another.', reason: 'state' })
-
-    if (input.action === 'bind_member') {
-      if (!target?.emailVerified || target.id !== input.userId || !targetAccess?.active)
-        throw new Invalid({ message: 'The verified email must match the existing member account.' })
-      if (targetAccess.participantId) throw new Invalid({ message: 'This member already has a fixed identity.', reason: 'state' })
-      await tx.update(memberships).set({ participantId: participant.id }).where(and(eq(memberships.userId, target.id), eq(memberships.groupId, groupId)))
-      await log({ type: 'update_group', data: accessText.bound({ member: target.name, participant: participant.name }), participantId: participant.id })
-      return done()
+    if (input.action === 'invite') {
+      const { url, ...invitation } = await inviteParticipant(tx, { groupId, participant, email: input.email, principal: me, baseUrl: data.baseUrl })
+      return { result: { groupId, joined: true, invitation: { ...invitation, url: null } }, url }
     }
-    if (targetAccess?.active) throw new Invalid({ message: 'That account is already a member. Bind its identity in member settings if needed.', reason: 'state' })
-
-    const { url, ...invitation } = await createInvitation(tx, {
-      groupId,
-      email,
-      participantId: participant.id,
-      participantName: participant.name,
-      createdBy: me.userId,
-      baseUrl: data.baseUrl,
-    })
-    await log({ type: 'update_group', data: accessText.invitation({ action: 'created', participantName: participant.name }), participantId: participant.id })
-    return { result: { groupId, joined: true, invitation: { ...invitation, url: null } }, url }
+    const { target, targetAccess } = await claimableBy(tx, { groupId, participantId: participant.id, email: normalizeEmail(input.email) })
+    if (!target?.emailVerified || target.id !== input.userId || !targetAccess?.active)
+      throw new Invalid({ message: 'The verified email must match the existing member account.' })
+    if (targetAccess.participantId) throw new Invalid({ message: 'This member already has a fixed identity.', reason: 'state' })
+    await tx.update(memberships).set({ participantId: participant.id }).where(and(eq(memberships.userId, target.id), eq(memberships.groupId, groupId)))
+    await log({ type: 'update_group', data: accessText.bound({ member: target.name, participant: participant.name }), participantId: participant.id })
+    return done()
   }
 
   if (input.action === 'revoke_invitation') {
@@ -568,6 +561,56 @@ async function applyAccess(
   }
   await log({ type: 'update_group', data: accessText.removed(target.name), participantId: target.participantId })
   return done()
+}
+
+/**
+ * Checks that the account of `email` may take the participant, as invite and
+ * bind_member require, and returns that account and its membership, if any.
+ */
+async function claimableBy(tx: Db, data: { groupId: string; participantId: string; email: string }) {
+  const { groupId, participantId, email } = data
+  const [target] = await tx.select().from(user).where(sql`lower(${user.email}) = ${email}`)
+  const [targetAccess] = target ? await tx.select().from(memberships).where(and(eq(memberships.userId, target.id), eq(memberships.groupId, groupId))) : []
+  if (targetAccess?.participantId && targetAccess.participantId !== participantId)
+    throw new Invalid({ message: 'That account is already tied to a different participant.', reason: 'state' })
+  const [claimed] = await tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.groupId, groupId), eq(memberships.participantId, participantId)))
+  if (claimed && claimed.userId !== target?.id) throw new Invalid({ message: 'That participant is already tied to another account.', reason: 'state' })
+  const [pending] = await tx
+    .execute(sql`SELECT 1 FROM invitations i WHERE i.group_id = ${groupId} AND ${openInvitation(sql`i`)} AND (i.email = ${email} OR i.participant_id = ${participantId}) LIMIT 1`)
+    .then((result) => result.rows)
+  if (pending) throw new Invalid({ message: 'An invitation already reserves this email or participant. Revoke it before making another.', reason: 'state' })
+  return { target, targetAccess }
+}
+
+/**
+ * Invites `email` to join as `participant` and writes the activity: the one
+ * invite of an admin's invite and of a new group's participants. The caller
+ * checks that the principal is an admin of the group.
+ */
+async function inviteParticipant(
+  tx: Db,
+  data: { groupId: string; participant: { id: string; name: string }; email: string; principal: Principal; baseUrl: string },
+) {
+  const { groupId, participant } = data
+  const email = normalizeEmail(data.email)
+  const { targetAccess } = await claimableBy(tx, { groupId, participantId: participant.id, email })
+  if (targetAccess?.active) throw new Invalid({ message: 'That account is already a member. Bind its identity in member settings if needed.', reason: 'state' })
+  const invitation = await createInvitation(tx, {
+    groupId,
+    email,
+    participantId: participant.id,
+    participantName: participant.name,
+    createdBy: data.principal.userId,
+    baseUrl: data.baseUrl,
+  })
+  await recordGroupEvent(tx, {
+    groupId,
+    principal: data.principal,
+    type: 'update_group',
+    data: accessText.invitation({ action: 'created', participantName: participant.name }),
+    participantId: participant.id,
+  })
+  return invitation
 }
 
 async function resolveGroup(tx: Db, ref: string) {

@@ -46,6 +46,7 @@ const create = (principal: Principal, group: Partial<Parameters<typeof createGro
   database.tx((db) =>
     createGroup(db, {
       principal,
+      baseUrl: BASE,
       groupId,
       idempotencyKey: key(),
       group: { name: 'Home', slug: null, information: '', defaultCurrency: 'USD', participants: [], ...group },
@@ -60,7 +61,7 @@ const privateContext = (owner: Principal, expenseId: string) => database.tx((tx)
 
 /** Creates a group with Bob as a named participant and invites and joins Bob. */
 async function groupWithBob(slug: string | null = null) {
-  const g = await create(alice, { name: 'Shared', slug, participants: ['Bob placeholder', 'Dana'] })
+  const g = await create(alice, { name: 'Shared', slug, participants: [{ name: 'Bob placeholder' }, { name: 'Dana' }] })
   const d = await details(alice, g.id)
   const bobPerson = d.people.find((p) => p.name === 'Bob placeholder')!
   const invite = await access(alice, { action: 'invite', groupId: g.id, email: ' BOB@example.com ', participantId: bobPerson.id })
@@ -105,8 +106,8 @@ describe('creating groups', () => {
   })
 
   it('refuses duplicate participant names, including the creator name (P-GROUP-31)', async () => {
-    await expect(create(alice, { participants: ['Alice Admin'] })).rejects.toMatchObject({ _tag: 'Invalid', message: expect.stringContaining('distinct name') })
-    await expect(create(alice, { participants: ['Kim', 'Kim'] })).rejects.toMatchObject({ _tag: 'Invalid' })
+    await expect(create(alice, { participants: [{ name: 'Alice Admin' }] })).rejects.toMatchObject({ _tag: 'Invalid', message: expect.stringContaining('distinct name') })
+    await expect(create(alice, { participants: [{ name: 'Kim' }, { name: 'Kim' }] })).rejects.toMatchObject({ _tag: 'Invalid' })
   })
 
   it('accepts a caller-chosen ID once (P-GROUP-38)', async () => {
@@ -118,8 +119,8 @@ describe('creating groups', () => {
   it('returns the stored result when a create is retried with the same key', async () => {
     const k = key()
     const input = { name: 'Retry', slug: null, information: '', defaultCurrency: 'USD' as const, participants: [] }
-    const first = await database.tx((db) => createGroup(db, { principal: alice, groupId: null, idempotencyKey: k, group: input }))
-    const again = await database.tx((db) => createGroup(db, { principal: alice, groupId: null, idempotencyKey: k, group: input }))
+    const first = await database.tx((db) => createGroup(db, { principal: alice, baseUrl: BASE, groupId: null, idempotencyKey: k, group: input }))
+    const again = await database.tx((db) => createGroup(db, { principal: alice, baseUrl: BASE, groupId: null, idempotencyKey: k, group: input }))
     expect(again).toEqual(first)
   })
 })
@@ -141,7 +142,7 @@ describe('slugs', () => {
   it('lets exactly one of two concurrent creates claim a slug (P-GROUP-96)', async () => {
     const claim = (principal: Principal) =>
       database.tx((db) =>
-        createGroup(db, { principal, groupId: null, idempotencyKey: key(), group: { name: 'Race', slug: 'race-slug', information: '', defaultCurrency: 'USD', participants: [] } }),
+        createGroup(db, { principal, baseUrl: BASE, groupId: null, idempotencyKey: key(), group: { name: 'Race', slug: 'race-slug', information: '', defaultCurrency: 'USD', participants: [] } }),
       )
     const results = await Promise.allSettled([claim(alice), claim(bob)])
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
@@ -165,7 +166,7 @@ describe('slugs', () => {
   })
 
   it('reads nothing of a group through a slug it gave up, in any case', async () => {
-    const g = await create(alice, { slug: 'old-flat', participants: ['Kim'] })
+    const g = await create(alice, { slug: 'old-flat', participants: [{ name: 'Kim' }] })
     const [me, kim] = (await details(alice, g.id)).people
     const expense = draft({ payer: me!.id, people: [me!.id, kim!.id], title: 'Dinner', amount: '10.00' })
     await database.tx((db) => createExpense(db, { principal: alice, groupId: g.id, expenseId: `exp-${g.id}`, idempotencyKey: key(), expense }))
@@ -206,7 +207,7 @@ describe('slugs', () => {
     const release = Promise.withResolvers<void>()
     // The ID create checks and writes, then stays open until the slug create waits for the same text.
     const byId = database.tx(async (db) => {
-      const created = await createGroup(db, { principal: alice, groupId: text, idempotencyKey: key(), group: { name: 'By ID', slug: null, information: '', defaultCurrency: 'USD', participants: [] } })
+      const created = await createGroup(db, { principal: alice, baseUrl: BASE, groupId: text, idempotencyKey: key(), group: { name: 'By ID', slug: null, information: '', defaultCurrency: 'USD', participants: [] } })
       written.resolve()
       await release.promise
       return created
@@ -270,7 +271,7 @@ describe('settings', () => {
   })
 
   it('keeps existing expenses unchanged when the default currency changes (P-GROUP-63)', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const d = await details(alice, g.id)
     const [me, kim] = d.people
     const expense = draft({ payer: me!.id, people: [me!.id, kim!.id], title: 'Dinner', amount: '10.00' })
@@ -286,7 +287,7 @@ describe('settings', () => {
 
 describe('people', () => {
   it('adds, renames and removes unreferenced people (P-GROUP-82, -83, -84)', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const [me, kim] = (await details(alice, g.id)).people
     await update(alice, g.id, 1, { participants: [{ id: me!.id, name: me!.name }, { id: kim!.id, name: 'Kimberly' }, { name: 'Lee' }] })
     const after = await details(alice, g.id)
@@ -296,7 +297,7 @@ describe('people', () => {
   })
 
   it('refuses to remove a person in an expense with a friendly message (P-GROUP-76)', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const [me, kim] = (await details(alice, g.id)).people
     const expense = draft({ payer: me!.id, people: [kim!.id], title: 'Taxi', amount: '8.00', expenseDate: '2026-11-02' })
     await database.tx((db) => createExpense(db, { principal: alice, groupId: g.id, expenseId: `exp2-${g.id}`, idempotencyKey: key(), expense }))
@@ -315,8 +316,8 @@ describe('people', () => {
   })
 
   it('refuses IDs from another group and new names that repeat (P-GROUP-70, -72)', async () => {
-    const a = await create(alice, { participants: ['Kim'] })
-    const b = await create(alice, { participants: ['Lee'] })
+    const a = await create(alice, { participants: [{ name: 'Kim' }] })
+    const b = await create(alice, { participants: [{ name: 'Lee' }] })
     const lee = (await details(alice, b.id)).people[1]!
     const people = (await details(alice, a.id)).people.map((p) => ({ id: p.id, name: p.name }))
     await expect(update(alice, a.id, 1, { participants: [...people, { id: lee.id, name: 'Lee' }] })).rejects.toMatchObject({
@@ -349,7 +350,7 @@ describe('directory', () => {
     const owner = principal('dir-owner', { name: 'Dir Owner' })
     const other = principal('dir-other', { name: 'Dir Other' })
     await database.tx((db) => db.insert(user).values(userRows([owner, other], { verified: true })))
-    const first = await create(owner, { name: 'First', participants: ['Kim'] })
+    const first = await create(owner, { name: 'First', participants: [{ name: 'Kim' }] })
     await create(owner, { name: 'Second' })
     await create(other, { name: 'Not mine' })
     // A private expense context: hidden from the directory, but part of the account total.
@@ -424,7 +425,7 @@ describe('invitations', () => {
     await expect(access(alice, { action: 'invite', groupId: group.id, email: 'bob@example.com', participantId: bobPerson.id })).rejects.toMatchObject({
       message: expect.stringContaining('already a member'),
     })
-    const elsewhere = await create(alice, { participants: ['Zed'] })
+    const elsewhere = await create(alice, { participants: [{ name: 'Zed' }] })
     const zed = (await details(alice, elsewhere.id)).people[1]!
     await expect(access(alice, { action: 'invite', groupId: group.id, email: 'zed@example.com', participantId: zed.id })).rejects.toMatchObject({
       message: 'Choose a participant in this group.',
@@ -432,7 +433,7 @@ describe('invitations', () => {
   })
 
   it('lets one of two simultaneous invitations for a participant succeed (P-ACCESS-17)', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const kim = (await details(alice, g.id)).people[1]!
     const results = await Promise.allSettled([
       access(alice, { action: 'invite', groupId: g.id, email: 'kim1@example.com', participantId: kim.id }),
@@ -442,7 +443,7 @@ describe('invitations', () => {
   })
 
   it('lists pending invitations for admins and hides revoked and expired ones (P-ACCESS-25, -26, -28)', async () => {
-    const g = await create(alice, { participants: ['Kim', 'Lee'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }, { name: 'Lee' }] })
     const [, kim, lee] = (await details(alice, g.id)).people
     const k = await access(alice, { action: 'invite', groupId: g.id, email: 'kim@example.com', participantId: kim!.id })
     const l = await access(alice, { action: 'invite', groupId: g.id, email: 'lee@example.com', participantId: lee!.id })
@@ -466,7 +467,7 @@ describe('invitations', () => {
   })
 
   it('refuses the wrong email, revoked and expired invitations (P-ACCESS-38, -44)', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const kim = (await details(alice, g.id)).people[1]!
     const inv = await access(alice, { action: 'invite', groupId: g.id, email: 'cara@example.com', participantId: kim.id })
     const url = inv.invitation!.url!
@@ -487,7 +488,7 @@ describe('invitations', () => {
   })
 
   it('returns the invitation without its URL to a retried request', async () => {
-    const g = await create(alice, { participants: ['Kim'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const kim = (await details(alice, g.id)).people[1]!
     const k = key()
     const request = { action: 'invite' as const, groupId: g.id, email: 'kim@example.com', participantId: kim.id }
@@ -495,6 +496,65 @@ describe('invitations', () => {
     const again = await database.tx((db) => changeAccess(db, { principal: alice, baseUrl: BASE, idempotencyKey: k, request }))
     expect(first.invitation?.url).toMatch(/\/invite\//)
     expect(again.invitation).toEqual({ ...first.invitation, url: null })
+  })
+})
+
+describe('invitations at group creation', () => {
+  const groupNamed = (name: string) => database.tx((db) => db.select({ id: groups.id }).from(groups).where(eq(groups.name, name)))
+
+  it('invites each participant with an email, as an invite does, and the link joins (P-ACCESS-11..15)', async () => {
+    const k = key()
+    const input = {
+      name: 'Invited at start',
+      slug: null,
+      information: '',
+      defaultCurrency: 'USD' as const,
+      participants: [{ name: 'Cara placeholder', email: ' CARA@example.com ' }, { name: 'Lee' }],
+    }
+    const g = await database.tx((db) => createGroup(db, { principal: alice, baseUrl: BASE, groupId: null, idempotencyKey: k, group: input }))
+    const [inv] = g.invitations
+    expect(g.invitations).toHaveLength(1)
+    expect(inv).toMatchObject({ email: 'cara@example.com', participantName: 'Cara placeholder' })
+    const token = inv!.url!.split('/invite/')[1]!
+    expect(inv!.url).toBe(`${BASE}/invite/${token}`)
+    const [row] = await database.tx((db) => db.select().from(invitations).where(eq(invitations.id, inv!.id)))
+    expect(row?.tokenHash).toBe(sha256Hex(token))
+    expect((row!.expiresAt.getTime() - row!.createdAt.getTime()) / 86_400_000).toBeCloseTo(LIMITS.invitationDays, 2)
+    const d = await details(alice, g.id)
+    expect(d.people.map((p) => [p.name, p.status])).toEqual([
+      ['Alice Admin', 'joined'],
+      ['Cara placeholder', 'invited'],
+      ['Lee', 'none'],
+    ])
+
+    // A retry returns the stored result: the same invitation, without its secret, and no second invitation.
+    const again = await database.tx((db) => createGroup(db, { principal: alice, baseUrl: BASE, groupId: null, idempotencyKey: k, group: input }))
+    expect(again).toEqual({ ...g, invitations: [{ ...inv, url: null }] })
+    const rows = await database.tx((db) => db.select().from(invitations).where(eq(invitations.groupId, g.id)))
+    expect(rows).toHaveLength(1)
+    const stored = await database.tx((db) => db.execute<{ r: string }>(sql`SELECT response::text AS r FROM idempotency_keys`).then((r) => r.rows.map((x) => x.r)))
+    expect(stored.filter((r) => r.includes(inv!.id))).toHaveLength(1)
+    expect(stored.join('\n')).not.toContain(token)
+
+    // The log says the group was created, then the invitation, without the email (P-ACCESS-30).
+    await access(cara, { action: 'join', shareUrl: inv!.url! })
+    const log = await database.tx((db) => db.select().from(activities).where(eq(activities.groupId, g.id)).orderBy(activities.sequence))
+    expect(log.map((a) => a.type)).toEqual(['create_group', 'update_group', 'join_group'])
+    expect(log.map((a) => a.data ?? '').join('\n')).not.toContain('cara@example.com')
+    const m = await database.tx((db) => requireMember(db, { principal: cara, groupId: g.id }))
+    expect(m).toEqual({ groupId: g.id, role: 'member', participantId: d.people[1]!.id })
+  })
+
+  it('refuses the same email twice and the creator’s own email, and creates nothing (P-ACCESS-11, -16)', async () => {
+    await expect(
+      create(alice, { name: 'Twice', participants: [{ name: 'Kim', email: 'kim@example.com' }, { name: 'Lee', email: 'KIM@example.com' }] }),
+    ).rejects.toMatchObject({ _tag: 'Invalid', message: expect.stringContaining('already reserves') })
+    expect(await groupNamed('Twice')).toEqual([])
+    await expect(create(alice, { name: 'Self', participants: [{ name: 'Kim', email: alice.email }] })).rejects.toMatchObject({
+      _tag: 'Invalid',
+      message: expect.stringContaining('already tied to a different participant'),
+    })
+    expect(await groupNamed('Self')).toEqual([])
   })
 })
 
@@ -534,7 +594,7 @@ describe('roles, removal and leaving', () => {
   })
 
   it('binds a legacy member without a participant, once (P-ACCESS-60..64)', async () => {
-    const g = await create(alice, { participants: ['Kim', 'Lee'] })
+    const g = await create(alice, { participants: [{ name: 'Kim' }, { name: 'Lee' }] })
     await database.tx((db) => db.insert(memberships).values({ userId: cara.userId, groupId: g.id, role: 'member' }))
     let d = await details(alice, g.id)
     expect(d.unboundMembers).toEqual([{ userId: 'cara', name: 'Cara', email: 'cara@example.com', role: 'member' }])
@@ -558,7 +618,7 @@ describe('roles, removal and leaving', () => {
   })
 
   it('shows the current app’s access change without its target, and v2’s texts in full (P-ACCESS-30)', async () => {
-    const g = await create(alice, { participants: ['Mom: Jane'] })
+    const g = await create(alice, { participants: [{ name: 'Mom: Jane' }] })
     const mom = (await details(alice, g.id)).people.find((p) => p.name === 'Mom: Jane')!
     await access(alice, { action: 'invite', groupId: g.id, email: 'mom@example.com', participantId: mom.id })
     // A row as the current app wrote it, with the invited email as the target.
