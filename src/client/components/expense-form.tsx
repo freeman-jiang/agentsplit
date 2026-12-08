@@ -27,6 +27,7 @@ import { DeleteDialog } from './delete-dialog'
 import { ExpenseDocuments } from './expense-documents'
 import { amountInput, autoAmounts, check, isIncome, payerRemainder, saveSplitDefaults, type FormState } from './expense-form-state'
 import { toInput, useEntryWrite, type EntryTarget } from './entry-write'
+import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
 type ReferenceData = typeof Reference.Type
@@ -66,7 +67,13 @@ type ExpenseFormProps = {
 } & ({ mode: 'create'; expenseId: string } | { mode: 'edit'; detail: DetailData; onReload: () => void })
 
 export function ExpenseForm(props: ExpenseFormProps) {
-  const { participants, reference, target } = props
+  const { reference, target } = props
+  const saved = props.mode === 'edit' ? props.detail.expense : null
+  // A deleted person stays in an expense that already names them, and nowhere else.
+  const participants = useMemo(
+    () => selectable({ people: props.participants, keep: saved ? [...saved.payers, ...saved.shares].map((p) => p.participantId) : [] }),
+    [props.participants, saved],
+  )
   const isPrivate = target.privateExpense
   const write = useEntryWrite({
     target,
@@ -79,7 +86,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
   const form = useRef<HTMLFormElement>(null)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const order = useMemo(() => participants.map((p) => p.id), [participants])
-  const names = useMemo(() => new Map(participants.map((p) => [p.id, p.name])), [participants])
+  const names = useMemo(() => labelsOf(participants), [participants])
 
   const set = (patch: Partial<FormState>) => setState((s) => ({ ...s, ...patch }))
   const touch = (field: string) => setTouched((t) => new Set(t).add(field))
@@ -201,7 +208,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                 <option value="">Choose a person</option>
                 {participants.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {personLabel(p)}
                   </option>
                 ))}
               </NativeSelect>
@@ -210,7 +217,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                 {participants.map((p) => (
                   <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
                     <Label htmlFor={`payer-${p.id}`} className="font-normal">
-                      {p.name}
+                      {personLabel(p)}
                     </Label>
                     <div className="text-right">
                       <Input
@@ -282,7 +289,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                       onCheckedChange={(value) => set({ selected: { ...state.selected, [p.id]: value === true }, edits: {} })}
                     />
                     <Label htmlFor={`share-${p.id}`} className="font-normal">
-                      {p.name}
+                      {personLabel(p)}
                     </Label>
                   </div>
                   <div className="flex items-center gap-3">

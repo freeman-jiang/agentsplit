@@ -43,7 +43,7 @@ type GroupRow = {
   role: Role
   participant_id: string | null
   active: boolean
-  participants: { id: string; name: string }[]
+  participants: { id: string; name: string; deletedAt: string | null }[]
 }
 
 /**
@@ -144,6 +144,21 @@ function resolve(draft: ExpenseDraft, people: readonly { id: string }[]): Resolv
   return result.value
 }
 
+/**
+ * The people an expense write may name: everyone who is not deleted, and a
+ * deleted person only in a payment, which settles their balance, or in an
+ * expense whose saved version (`saved`) already names them. A draft that
+ * names any other deleted person is refused with their name.
+ */
+function allowedPeople(data: { people: WriteContext['people']; draft: ExpenseDraft; saved: ReadExpense | null }): WriteContext['people'] {
+  if (data.draft.kind === 'payment') return data.people
+  const kept = new Set([...(data.saved?.payers ?? []), ...(data.saved?.shares ?? [])].map((p) => p.participantId))
+  const named = new Set([...data.draft.payers, ...data.draft.shares].map((p) => p.participantId))
+  const refused = data.people.find((p) => p.deletedAt !== null && named.has(p.id) && !kept.has(p.id))
+  if (refused) throw new Invalid({ message: `${refused.name} was deleted from this group, so an expense cannot add them.`, field: 'shares' })
+  return data.people.filter((p) => p.deletedAt === null || kept.has(p.id))
+}
+
 // ---------- write context ----------
 
 /**
@@ -157,7 +172,8 @@ type WriteContext = {
   readonly idempotencyKey: string | null
   readonly membership: Membership
   readonly group: SnapshotGroup
-  readonly people: readonly { readonly id: string; readonly name: string }[]
+  /** Every person of the group, deleted people included: the snapshot names them all, and allowedPeople picks who a write may name. */
+  readonly people: readonly { readonly id: string; readonly name: string; readonly deletedAt: string | null }[]
   readonly categories: ReadonlySet<number>
   readonly privateContext: PrivateContext | null
   readonly previous: StoredRequest | null
@@ -177,7 +193,7 @@ type ContextRow = {
   role: Role
   participant_id: string | null
   active: boolean
-  people: { id: string; name: string }[]
+  people: { id: string; name: string; deletedAt: string | null }[]
   categories: number[]
   private_context: PrivateContext | null
   previous: StoredRequest | null
@@ -370,7 +386,7 @@ export async function createExpense(
     // Another group's expense does not reveal its revision.
     if (existing) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: existing.groupId === groupId ? existing.revision : 0 })
     assertPrivateWrite(context.privateContext, { expenseId: data.expenseId, op: 'create', draft: data.expense })
-    const expense = resolve(data.expense, context.people)
+    const expense = resolve(data.expense, allowedPeople({ people: context.people, draft: data.expense, saved: null }))
     requireCategory(context, expense.categoryId)
     await writeExpense(tx, {
       expenseId: data.expenseId,
@@ -434,7 +450,7 @@ async function update(tx: Db, data: UpdateInput & { context: WriteContext }): Pr
     const before = currentExpense(context, data.expectedRevision)
     const revision = before.revision
     assertPrivateWrite(context.privateContext, { expenseId: data.expenseId, op: 'update', draft: data.expense })
-    const expense = resolve(data.expense, context.people)
+    const expense = resolve(data.expense, allowedPeople({ people: context.people, draft: data.expense, saved: before }))
     requireCategory(context, expense.categoryId)
     // An edit that changes nothing adds no revision, as in the current app.
     if (unchanged({ before, after: expense, documentsBefore: documentsOf(before), documentsAfter: data.documents })) return before

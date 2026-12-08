@@ -8,7 +8,7 @@ import { updateProfile } from './account'
 import { getBalances, getParticipantBalances, processRecurringExpenses } from './balances'
 import { createExpense, deleteExpense, getExpense, listExpenses, updateExpense } from './expenses'
 import { getExpenseOptions, listAllExpenses } from './feed'
-import { createGroup, getGroup, listGroups, manageGroupAccess, updateGroup } from './groups'
+import { createGroup, deleteParticipant, getGroup, listGroups, manageGroupAccess, updateGroup } from './groups'
 import { exportGroup, getSpendingStats, listActivity } from './history'
 import { getReferenceData } from './reference'
 import { deleteReceipts, getStorageUsage, listReceipts } from './storage'
@@ -22,6 +22,7 @@ const TOOLS: { readonly [N in McpToolName]: McpTool & { readonly name: N } } = {
   get_group: getGroup,
   create_group: createGroup,
   update_group: updateGroup,
+  delete_participant: deleteParticipant,
   manage_group_access: manageGroupAccess,
   list_expenses: listExpenses,
   get_expense: getExpense,

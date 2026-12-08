@@ -15,7 +15,7 @@ type Head = {
   active: boolean | null
   participant_id: string | null
   default_currency: CurrencyCode
-  participants: { id: string; name: string }[]
+  participants: { id: string; name: string; deletedAt: string | null }[]
   expenses: ExpenseRow[]
 }
 
@@ -86,6 +86,7 @@ export async function statsOverview(
     participants: stats.byParticipant({ participants: head.participants, expenses: selected }).map((p) => ({
       participantId: p.participantId,
       name: p.name,
+      deletedAt: p.deletedAt,
       paid: money(minor(p.paid)),
       count: p.count,
       share: money(minor(p.share)),

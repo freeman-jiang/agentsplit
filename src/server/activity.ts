@@ -120,6 +120,7 @@ export const accessText = {
   joined: (name: string) => `${name} joined`,
   left: (name: string) => `${name} left`,
   removed: (name: string) => `${name} removed`,
+  deleted: (name: string) => `${name} deleted from the group`,
   role: (data: { name: string; role: Role }) => `${data.name} made ${data.role === 'admin' ? 'an admin' : 'a member'}`,
   bound: (data: { member: string; participant: string }) => `Member identity of ${data.member} bound to ${data.participant}`,
   invitation: (data: { action: 'created' | 'revoked'; participantName: string | null }) =>

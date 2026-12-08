@@ -17,6 +17,7 @@ import { rpc } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 import type { ExpenseContext, ExpenseDetail, Reference } from '~/shared/api'
 import { InvitationLink, PrivateContextHeader } from '../-private-context'
+import { labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/expenses/$expenseId/')({
   loader: ({ context, params }) => {
@@ -96,7 +97,7 @@ function PrivateRepayments({ data }: { data: Context }) {
   const [error, setError] = useState('')
   const [renewing, setRenewing] = useState(false)
   if (!context) return null
-  const names = new Map(data.participants.map((p) => [p.id, p.name]))
+  const names = labelsOf(data.participants)
   const name = (id: string) => names.get(id) ?? 'Unknown'
   const failure = error || (payments.error ? describeError(payments.error).message : '')
   return (

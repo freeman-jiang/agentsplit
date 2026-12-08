@@ -28,6 +28,16 @@ export const Route = createFileRoute('/$group/edit')({
 })
 
 type Details = typeof GroupDetails.Type
+type Person = Details['people'][number]
+
+/** What deleting `person` changes, for the confirmation. */
+function deleteConsequences(person: Person) {
+  const access = person.status === 'joined' ? 'Their access to the group ends now. ' : person.status === 'invited' ? 'Their invitation is revoked. ' : ''
+  const ledger = person.inExpenses
+    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. '
+    : 'They are in no expenses. '
+  return `${access}${ledger}You cannot add them to new expenses, and you cannot undo this.`
+}
 
 /** A people change saved on this page: the revision it expected, and the one it made. */
 type PeopleSaved = (saved: { expected: number; revision: number }) => void
@@ -130,6 +140,12 @@ function useActions(details: Details, onPeopleSaved: PeopleSaved) {
     onPeopleSaved({ expected, revision: result.revision })
     return result
   }
+  const deletePerson = (participantId: string) => async () => {
+    const expected = details.revision
+    const result = await rpc((api) => api('groups.deletePerson', { groupId: details.id, expectedRevision: expected, idempotencyKey: newIdempotencyKey(), participantId }))
+    onPeopleSaved({ expected, revision: result.revision })
+    return result
+  }
   return {
     busy,
     error,
@@ -138,6 +154,7 @@ function useActions(details: Details, onPeopleSaved: PeopleSaved) {
     confirmed: {
       access: (request: typeof AccessRequest.Type) => run({ work: access(request), rethrow: true, scope: accessScope }),
       savePeople: (participants: Parameters<typeof savePeople>[0]) => run({ work: savePeople(participants), rethrow: true }),
+      deletePerson: (participantId: string) => run({ work: deletePerson(participantId), rethrow: true }),
     },
   }
 }
@@ -153,10 +170,14 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
   const [bindings, setBindings] = useState<Record<string, string>>({})
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null)
-  const people = details.people
+  const [deleting, setDeleting] = useState<Person | null>(null)
+  // Deleted people leave this list; the ledger keeps naming them.
+  const people = details.people.filter((p) => p.deletedAt === null)
   const list = (rename?: { id: string; name: string }) => people.map((p) => ({ id: p.id, name: p.id === rename?.id ? rename.name : p.name }))
 
-  const memberActions = (member: { userId: string; name: string; role: Role }) =>
+  /** Admins may delete anyone but themselves; they leave the group instead. */
+  const deletable = (person: Person) => admin && person.id !== details.participantId
+  const memberActions = (member: { userId: string; name: string; role: Role }, person?: Person) =>
     admin && (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -174,6 +195,11 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
           <DropdownMenuItem disabled={busy} onSelect={() => setRemoving(member)}>
             Remove access
           </DropdownMenuItem>
+          {person && deletable(person) && (
+            <DropdownMenuItem disabled={busy} className="text-destructive focus:text-destructive" onSelect={() => setDeleting(person)}>
+              Delete person
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     )
@@ -209,7 +235,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                   {person.email && <p className="text-xs break-all text-muted-foreground">{person.email}</p>}
                 </div>
                 {member
-                  ? memberActions(member)
+                  ? memberActions(member, person)
                   : admin && (
                       <div className="flex flex-wrap gap-2">
                         {pending ? (
@@ -241,18 +267,11 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                             Edit name
                           </Button>
                         )}
-                        {/* People in an expense, bound or invited cannot be removed (P-GROUP-84). */}
-                        {!person.reserved && !person.inExpenses && (
-                          <DeleteDialog
-                            trigger={
-                              <Button variant="ghost" size="sm" disabled={busy}>
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                Delete person
-                              </Button>
-                            }
-                            title={`Delete ${person.name} from this group?`}
-                            onConfirm={() => actions.confirmed.savePeople(list().filter((p) => p.id !== person.id))}
-                          />
+                        {deletable(person) && (
+                          <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDeleting(person)}>
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Delete person
+                          </Button>
                         )}
                       </div>
                     )}
@@ -419,6 +438,17 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
           onConfirm={() => actions.confirmed.access({ action: 'leave', groupId: details.id })}
         />
       </div>
+      <DeleteDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={`Delete ${deleting?.name ?? ''} from this group?`}
+        {...(deleting ? { description: deleteConsequences(deleting) } : {})}
+        confirm="Delete person"
+        pending="Deleting…"
+        onConfirm={async () => {
+          if (deleting) await actions.confirmed.deletePerson(deleting.id)
+        }}
+      />
       <DeleteDialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}

@@ -92,9 +92,9 @@ describe('stats overview', () => {
     expect(s.summary).toEqual({ count: 3, average: '415.00', largest: { title: 'rent', amount: '1200.00' }, firstDate: '2026-01-10', lastDate: '2026-03-02' })
     // The three shares of 415.00 add up to the total (P-STATS-24).
     expect(s.participants).toEqual([
-      { participantId: 'pa', name: 'Alice', paid: '795.00', count: 2, share: '415.00' },
-      { participantId: 'pb', name: 'Bob', paid: '450.00', count: 2, share: '415.00' },
-      { participantId: 'pc', name: '=Cara', paid: '0.00', count: 0, share: '415.00' },
+      { participantId: 'pa', name: 'Alice', deletedAt: null, paid: '795.00', count: 2, share: '415.00' },
+      { participantId: 'pb', name: 'Bob', deletedAt: null, paid: '450.00', count: 2, share: '415.00' },
+      { participantId: 'pc', name: '=Cara', deletedAt: null, paid: '0.00', count: 0, share: '415.00' },
     ])
   })
 

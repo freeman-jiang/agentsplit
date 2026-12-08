@@ -15,6 +15,9 @@ export const GroupsHandlers = Layer.mergeAll(
   Api.toLayerHandler('groups.update', ({ groupId, expectedRevision, idempotencyKey, changes }) =>
     write((db, principal) => groups.updateGroup(db, { principal, groupId, expectedRevision, idempotencyKey, changes })),
   ),
+  Api.toLayerHandler('groups.deletePerson', ({ groupId, expectedRevision, idempotencyKey, participantId }) =>
+    write((db, principal) => groups.deletePerson(db, { principal, groupId, expectedRevision, idempotencyKey, participantId })),
+  ),
   Api.toLayerHandler('groups.access', ({ idempotencyKey, request }) =>
     Effect.gen(function* () {
       const { baseUrl } = yield* AppConfig

@@ -24,6 +24,7 @@ import { LIMITS } from '~/shared/limits'
 import { EXPENSE_KINDS } from '~/shared/vocabulary'
 import { DashboardBalance } from './-dashboard-balance'
 import { FirstRun } from './-first-run'
+import { labelsOf } from '~/client/components/people'
 
 // Every filter stays as the URL has it, so a value the feed cannot use shows a message (toFilter).
 const parseSearch = searchParams({
@@ -302,7 +303,7 @@ function FeedRow({ expense: e }: { expense: typeof FeedItem.Type }) {
       expense={e}
       link={{ to: '/expenses/$expenseId', params: { expenseId: e.id } }}
       viewer={e.participantId}
-      names={new Map(e.people.map((p) => [p.id, p.name]))}
+      names={labelsOf(e.people)}
       attribution={attributionLine({ addedBy: attribution.createdBy?.name ?? null, editedBy: attribution.updatedBy?.name ?? null })}
       place={e.group}
       context={!e.group && e.kind === 'payment' && e.contextExpenseTitle ? `Payment for ${e.contextExpenseTitle}` : null}

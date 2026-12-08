@@ -24,6 +24,7 @@ import { CATEGORY } from '~/shared/vocabulary'
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { toInput, useEntryWrite, type GroupEntryTarget } from './entry-write'
+import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
 
@@ -64,6 +65,9 @@ export function PaymentForm(
   const { busy, failure } = write
   const { data: balances } = useQuery(balancesQuery(target.groupId))
   const suggestion = balances?.currencies.find((c) => c.currency === currency)?.settlements.find((s) => s.from === from && s.to === to)
+  // A payment may settle a deleted person's balance: the balances list a deleted person only while that balance is open.
+  const [opening] = useState(() => [from, to])
+  const offered = selectable({ people: participants, keep: [...opening, ...(balances?.currencies.flatMap((c) => c.balances.map((b) => b.participantId)) ?? [])] })
 
   const submit = async () => {
     write.clearFailure()
@@ -97,9 +101,9 @@ export function PaymentForm(
       <Label htmlFor={id}>{label}</Label>
       <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Choose a person</option>
-        {participants.map((p) => (
+        {offered.map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name}
+            {personLabel(p)}
           </option>
         ))}
       </NativeSelect>
@@ -177,7 +181,7 @@ export function PaymentForm(
       </div>
       {amount && /^\d/.test(amount) && from && to && from !== to && (
         <p className="text-sm text-muted-foreground">
-          {participants.find((p) => p.id === from)?.name} pays {participants.find((p) => p.id === to)?.name}{' '}
+          {labelsOf(participants).get(from)} pays {labelsOf(participants).get(to)}{' '}
           {unsigned(amount.trim()) ? money(amount.trim(), currency) : ''}
         </p>
       )}

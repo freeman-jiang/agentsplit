@@ -3,6 +3,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { myMemberships } from './core/access'
 import type { Db } from './core/db'
+import { iso } from './sql'
 
 /**
  * The name to show for a participant: the bound, verified account's current
@@ -26,14 +27,23 @@ export const deletedParticipantsJson = (groupId: SQL) => sql`coalesce((SELECT js
 /** The display name of participant row `p`. */
 export const participantName = displayName({ group: sql`p.group_id`, participant: sql`p.id`, name: sql`p.name` })
 
-/** The participants of group `groupId` with their display names, as rows `p(id, name)`. */
+/**
+ * The participants of group `groupId` with their display names, as rows
+ * `p(id, name, deleted_at)`. Deleted people stay, because expenses, balances
+ * and the history name them; `deleted_at` is their deletion time as ISO text.
+ */
 export const displayNames = (groupId: SQL) => sql`
-  SELECT p.id, ${participantName} AS name
+  SELECT p.id, ${participantName} AS name, ${iso(sql`p.deleted_at`)} AS deleted_at
   FROM participants p WHERE p.group_id = ${groupId}`
 
-/** The participants of group `groupId` with their display names, as a JSON array of `{id, name}` by name. Every current view lists people with it (P-GROUP-55). */
+/**
+ * The participants of group `groupId` with their display names, as a JSON
+ * array of `{id, name, deletedAt}` by name, deleted people included. Every
+ * current view lists people with it (P-GROUP-55); pickers offer only the
+ * people with `deletedAt: null`.
+ */
 export const participantsJson = (groupId: SQL) =>
-  sql`coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', p.name) ORDER BY p.name, p.id) FROM (${displayNames(groupId)}) p), '[]')`
+  sql`coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', p.name, 'deletedAt', p.deleted_at) ORDER BY p.name, p.id) FROM (${displayNames(groupId)}) p), '[]')`
 
 /**
  * The caller and the verified accounts with a linked participant in any group

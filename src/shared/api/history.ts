@@ -7,7 +7,7 @@ import { LIMITS } from '../limits'
 import { FILE_EXPORT_FORMATS } from '../paths'
 import { CurrencyCodeSchema, DecimalOutput } from '../money'
 import { ACTIVITY_TYPES, RECURRING_PERIODS } from '../vocabulary'
-import { Balance, CalendarDate, CalendarDateOutput, CategoryId, ExpenseFilter, ExpenseKindSchema, Id, Offset, PageLimit, Participant, ReadError, RecurrenceSchema, SplitModeSchema } from './core'
+import { Balance, CalendarDate, CalendarDateOutput, CategoryId, ExpenseFilter, ExpenseKindSchema, Id, Offset, PageLimit, ReadError, RecurrenceSchema, SplitModeSchema } from './core'
 import { ReceiptTombstone } from './storage'
 
 export const ActivityType = Schema.Literals(ACTIVITY_TYPES)
@@ -59,7 +59,8 @@ export const SavedGroup = Schema.Struct({
   slug: Schema.NullOr(Schema.String),
   currency: Schema.String,
   information: Schema.String,
-  participants: Schema.Array(Participant),
+  /** The people as saved at the time; a saved state records no deletion. */
+  participants: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
 
 export const SavedState = Schema.Union([
@@ -145,7 +146,7 @@ export const StatsOverview = Schema.Struct({
     categories: Schema.Array(MonthlyCategory),
     maxExpense: Amount,
   }),
-  participants: Schema.Array(Schema.Struct({ participantId: Schema.String, name: Schema.String, paid: Amount, count: Schema.Number, share: Amount })),
+  participants: Schema.Array(Schema.Struct({ participantId: Schema.String, name: Schema.String, deletedAt: Schema.NullOr(Schema.String), paid: Amount, count: Schema.Number, share: Amount })),
   categories: Schema.Array(Schema.Struct({ categoryId: Schema.Number, grouping: Schema.String, name: Schema.String, total: Amount, percent: Schema.Number })),
   recurring: Schema.Struct({
     count: Schema.Number,

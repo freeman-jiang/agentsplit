@@ -7,6 +7,7 @@ import { money } from '~/client/components/money'
 import { balancesQuery, paymentsQuery } from '~/client/queries/expenses'
 import { groupQuery } from '~/client/queries/groups'
 import { Button } from '~/client/ui/button'
+import { labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/$group/payments/')({
   loader: ({ context }) => Promise.all([context.queryClient.fetchQuery(balancesQuery(context.groupId)), context.queryClient.ensureInfiniteQueryData(paymentsQuery(context.groupId))]),
@@ -19,7 +20,7 @@ function PaymentsTab() {
   const { data: g } = useSuspenseQuery(groupQuery(groupId))
   const { data: balances } = useSuspenseQuery(balancesQuery(groupId))
   const payments = useSuspenseInfiniteQuery(paymentsQuery(groupId))
-  const names = new Map(g.participants.map((p) => [p.id, p.name]))
+  const names = labelsOf(g.participants)
   const rows = payments.data.pages.flatMap((p) => p.expenses)
   return (
     <div className="space-y-6">

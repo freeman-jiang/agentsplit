@@ -8,6 +8,7 @@ import { referenceQuery } from '~/client/queries/expenses'
 import { groupQuery } from '~/client/queries/groups'
 import { currencyParam, numberParam, searchParams, textParam } from '~/client/search'
 import { randomId } from '~/shared/ids'
+import { selectable } from '~/client/components/people'
 
 // The current app's prefill parameters (P-EXP-96).
 const parseSearch = searchParams({ title: textParam, vendor: textParam, date: textParam, amount: textParam, categoryId: numberParam, currencyCode: currencyParam })
@@ -39,7 +40,7 @@ function CreateExpense() {
   // Minted once per visit, so a retried create cannot make a second expense (P-EXP-38).
   const [expenseId] = useState(() => randomId())
   const [initial] = useState(() =>
-    newExpenseState({ groupId, participants: g.participants.map((p) => p.id), viewer: g.participantId, defaultCurrency: g.defaultCurrency, prefill: prefillOf(search) }),
+    newExpenseState({ groupId, participants: selectable({ people: g.participants, keep: [] }).map((p) => p.id), viewer: g.participantId, defaultCurrency: g.defaultCurrency, prefill: prefillOf(search) }),
   )
   return <ExpenseForm mode="create" expenseId={expenseId} participants={g.participants} target={target} reference={reference} initial={initial} />
 }

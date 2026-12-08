@@ -162,6 +162,13 @@
       "when": 1796634609137,
       "tag": "0022_deleted_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796688169707,
+      "tag": "0023_deleted_participants",
+      "breakpoints": true
     }
   ]
 }

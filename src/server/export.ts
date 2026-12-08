@@ -39,7 +39,7 @@ type Head = {
   slug: string | null
   information: string
   default_currency: CurrencyCode
-  participants: { id: string; name: string }[]
+  participants: { id: string; name: string; deletedAt: string | null }[]
   /** The participants bound to a deleted account, whom the stored snapshots rename. */
   deleted_people: string[]
   expenses: ExpenseRow[]

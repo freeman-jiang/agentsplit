@@ -156,7 +156,7 @@ describe('deleting an account', () => {
 
   it('shows "Deleted person" in the group, the expense, the log and saved revisions', async () => {
     const group = await rpc('del-alice', 'groups.get', { groupId: 'del' })
-    expect(group['participants']).toContainEqual({ id: 'del-pb', name: DELETED_PERSON })
+    expect(group['participants']).toContainEqual({ id: 'del-pb', name: DELETED_PERSON, deletedAt: null })
     const expense = await rpc('del-alice', 'expenses.get', { groupId: 'del', expenseId: 'del-expense-000000001' })
     expect(leaks(expense)).toEqual([])
 
@@ -217,7 +217,7 @@ describe('refusals', () => {
     const { exit } = await webRpc(h, { tag: 'account.delete', cookie: cookies['solo-dave'] ?? '', payload: null })
     expect(JSON.stringify(exit)).toContain('You are the only admin of “Trip”. Make another member an admin first.')
     expect(await rpc('solo-dave', 'session.me', null)).toMatchObject({ userId: 'solo-dave', name: 'Dave' })
-    expect(await rpc('solo-erin', 'groups.get', { groupId: 'solo' })).toMatchObject({ participants: expect.arrayContaining([{ id: 'solo-pd', name: 'Dave' }]) })
+    expect(await rpc('solo-erin', 'groups.get', { groupId: 'solo' })).toMatchObject({ participants: expect.arrayContaining([{ id: 'solo-pd', name: 'Dave', deletedAt: null }]) })
   })
 
   it('deletes an account whose only group is a private context', async () => {

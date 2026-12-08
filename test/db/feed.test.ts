@@ -120,9 +120,9 @@ describe('feed', () => {
     await tx((db) => db.update(user).set({ name: 'Alice Renamed' }).where(eq(user.id, h.alice.userId)))
     const [row] = (await feed(h.bob, { filter: { search: 'costco' }, limit: 10 })).expenses
     expect(row?.people).toEqual([
-      { id: h.pa, name: 'Alice Renamed' },
-      { id: h.pb, name: 'Bob' },
-      { id: h.pc, name: 'Cara' },
+      { id: h.pa, name: 'Alice Renamed', deletedAt: null },
+      { id: h.pb, name: 'Bob', deletedAt: null },
+      { id: h.pc, name: 'Cara', deletedAt: null },
     ])
     expect(row?.participantId).toBe(h.pb)
     expect(row?.group).toEqual({ id: h.groupId, name: 'Flat', slug: h.slug })

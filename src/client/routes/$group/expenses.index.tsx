@@ -17,6 +17,7 @@ import { Skeleton } from '~/client/ui/skeleton'
 import { LIMITS } from '~/shared/limits'
 import { ExportMenu } from './-export-menu'
 import { groupByDate } from './-date-groups'
+import { labelsOf } from '~/client/components/people'
 
 const SORTS = [
   { value: 'date', label: 'By date' },
@@ -62,7 +63,7 @@ function ExpensesTab() {
   }, [typed, q, navigate])
   const { data: g } = useSuspenseQuery(groupQuery(groupId))
   const expenses = useSuspenseInfiniteQuery(expensesQuery(groupId, filter))
-  const names = new Map(g.participants.map((p) => [p.id, p.name]))
+  const names = labelsOf(g.participants)
   const rows = expenses.data.pages.flatMap((p) => p.expenses)
   const sections = sort === 'date' ? groupByDate({ expenses: rows, today: localDate() }) : [{ key: 'all', label: '', expenses: rows }]
   // The next page loads when the end of the list scrolls into view (P-EXP-07).

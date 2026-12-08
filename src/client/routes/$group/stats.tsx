@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~
 import type { StatsOverview } from '~/shared/api'
 import { CURRENCIES, type CurrencyCode } from '~/shared/currencies'
 import { divRound, regroupMonthly, type MonthlyCategory, type MonthlyGrouping, type MonthlyMonth, type MonthlySpending } from '~/shared/stats'
+import { personLabel } from '~/client/components/people'
 
 type Overview = typeof StatsOverview.Type
 
@@ -560,7 +561,7 @@ function ParticipantsCard({ data }: { data: Overview | undefined }) {
           <TableBody>
             {data.participants.map((p) => (
               <TableRow key={p.participantId}>
-                <TableCell className="p-2 pl-0 font-medium">{p.name}</TableCell>
+                <TableCell className="p-2 pl-0 font-medium">{personLabel(p)}</TableCell>
                 <TableCell className="p-2 text-right tabular-nums">{money(p.paid, c)}</TableCell>
                 <TableCell className="p-2 text-right tabular-nums text-muted-foreground">{p.count}</TableCell>
                 <TableCell className="p-2 pr-0 text-right tabular-nums text-muted-foreground">{money(p.share, c)}</TableCell>

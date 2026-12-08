@@ -27,7 +27,7 @@ type FeedRow = ExpenseRow & OrderedRow & {
   context_expense_id: string | null
   context_expense_title: string | null
   viewer_participant_id: string | null
-  people: { id: string; name: string }[]
+  people: { id: string; name: string; deletedAt: string | null }[]
 }
 
 /**
@@ -68,7 +68,7 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
       pc.expense_id AS context_expense_id, ce.title AS context_expense_title,
       m.participant_id AS viewer_participant_id,
       ${order.keys},
-      coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', ${participantName}) ORDER BY p.id) FROM participants p
+      coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', ${participantName}, 'deletedAt', ${iso(sql`p.deleted_at`)}) ORDER BY p.id) FROM participants p
         WHERE p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
           UNION SELECT participant_id FROM expense_shares WHERE expense_id = e.id)), '[]') AS people
     FROM expenses e
@@ -128,7 +128,7 @@ type ContextRow = ExpenseRow & {
   g_name: string
   g_slug: string | null
   g_kind: GroupKind
-  participants: { id: string; name: string }[]
+  participants: { id: string; name: string; deletedAt: string | null }[]
   context_expense_id: string | null
   context_expense_title: string | null
   sums: BalanceSum[] | null

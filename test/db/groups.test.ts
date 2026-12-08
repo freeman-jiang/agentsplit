@@ -9,6 +9,7 @@ import { sha256Hex } from '~/server/core/ids'
 import {
   changeAccess,
   createGroup,
+  deletePerson,
   getGroupDetails,
   listDirectory,
   previewInvitation,
@@ -17,7 +18,7 @@ import {
 import { exportJson } from '~/server/export'
 import { listFeed } from '~/server/feed'
 import { listActivities } from '~/server/history'
-import { createExpense, getGroup } from '~/server/ledger'
+import { createExpense, getGroup, updateExpense } from '~/server/ledger'
 import { ID_IS_GROUP_URL, requireMember, type Principal } from '~/server/core/access'
 import { statsOverview } from '~/server/stats'
 import { GROUP_DENIED } from '~/shared/errors'
@@ -57,6 +58,8 @@ const update = (principal: Principal, groupId: string, expectedRevision: number,
   database.tx((db) => updateGroup(db, { principal, groupId, expectedRevision, idempotencyKey: key(), changes }))
 const access = (principal: Principal, request: Parameters<typeof changeAccess>[1]['request']) =>
   database.tx((db) => changeAccess(db, { principal, baseUrl: BASE, idempotencyKey: key(), request }))
+const remove = (principal: Principal, groupId: string, expectedRevision: number, participantId: string) =>
+  database.tx((db) => deletePerson(db, { principal, groupId, expectedRevision, idempotencyKey: key(), participantId }))
 const privateContext = (owner: Principal, expenseId: string) => database.tx((tx) => createPrivateContext(tx, { owner, expenseId, baseUrl: BASE }))
 
 /** Creates a group with Bob as a named participant and invites and joins Bob. */
@@ -286,33 +289,39 @@ describe('settings', () => {
 })
 
 describe('people', () => {
-  it('adds, renames and removes unreferenced people (P-GROUP-82, -83, -84)', async () => {
+  it('adds and renames people, and refuses a list that leaves one out (P-GROUP-82, -83)', async () => {
     const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const [me, kim] = (await details(alice, g.id)).people
     await update(alice, g.id, 1, { participants: [{ id: me!.id, name: me!.name }, { id: kim!.id, name: 'Kimberly' }, { name: 'Lee' }] })
     const after = await details(alice, g.id)
     expect(after.people.map((p) => p.name)).toEqual(['Alice Admin', 'Kimberly', 'Lee'])
-    await update(alice, g.id, 2, { participants: [{ id: me!.id, name: me!.name }, { id: kim!.id, name: 'Kimberly' }] })
-    expect((await details(alice, g.id)).people.map((p) => p.name)).toEqual(['Alice Admin', 'Kimberly'])
-  })
-
-  it('refuses to remove a person in an expense with a friendly message (P-GROUP-76)', async () => {
-    const g = await create(alice, { participants: [{ name: 'Kim' }] })
-    const [me, kim] = (await details(alice, g.id)).people
-    const expense = draft({ payer: me!.id, people: [kim!.id], title: 'Taxi', amount: '8.00', expenseDate: '2026-11-02' })
-    await database.tx((db) => createExpense(db, { principal: alice, groupId: g.id, expenseId: `exp2-${g.id}`, idempotencyKey: key(), expense }))
-    expect((await details(alice, g.id)).people.find((p) => p.id === kim!.id)?.inExpenses).toBe(true)
-    await expect(update(alice, g.id, 1, { participants: [{ id: me!.id, name: me!.name }] })).rejects.toMatchObject({
+    // Leaving a person out never deletes them; deletePerson does.
+    await expect(update(alice, g.id, 2, { participants: [{ id: me!.id, name: me!.name }, { id: kim!.id, name: 'Kimberly' }] })).rejects.toMatchObject({
       _tag: 'Invalid',
-      message: 'Kim is part of expenses, so they cannot be removed.',
+      reason: 'state',
+      message: 'Lee is missing from the list. To remove a person, delete them instead.',
     })
+    expect((await details(alice, g.id)).people.map((p) => p.name)).toEqual(['Alice Admin', 'Kimberly', 'Lee'])
   })
 
-  it('refuses renaming or removing bound or invited people (P-GROUP-71)', async () => {
+  it('refuses renaming bound or invited people (P-GROUP-71)', async () => {
     const { group, bobPerson } = await groupWithBob()
     const people = (await details(alice, group.id)).people
     const renamed = people.map((p) => ({ id: p.id, name: p.id === bobPerson.id ? 'Robert' : p.name }))
-    await expect(update(alice, group.id, 1, { participants: renamed })).rejects.toMatchObject({ message: expect.stringContaining('cannot be renamed or removed') })
+    await expect(update(alice, group.id, 1, { participants: renamed })).rejects.toMatchObject({ message: expect.stringContaining('cannot be renamed') })
+  })
+
+  it('renames a person whose invitation was revoked or expired', async () => {
+    const g = await create(alice, { participants: [{ name: 'Sam' }, { name: 'Tess' }] })
+    const [me, sam, tess] = (await details(alice, g.id)).people
+    const invited = await access(alice, { action: 'invite', groupId: g.id, email: 'sam@example.com', participantId: sam!.id })
+    await access(alice, { action: 'revoke_invitation', groupId: g.id, invitationId: invited.invitation!.id })
+    await access(alice, { action: 'invite', groupId: g.id, email: 'tess@example.com', participantId: tess!.id })
+    expect((await details(alice, g.id)).people.map((p) => [p.name, p.reserved])).toEqual([['Alice Admin', true], ['Sam', false], ['Tess', true]])
+    await database.tx((db) => db.update(invitations).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invitations.participantId, tess!.id)))
+    const list = [{ id: me!.id, name: me!.name }, { id: sam!.id, name: 'Samantha' }, { id: tess!.id, name: 'Tessa' }]
+    await update(alice, g.id, 1, { participants: list })
+    expect((await details(alice, g.id)).people.map((p) => p.name)).toEqual(['Alice Admin', 'Samantha', 'Tessa'])
   })
 
   it('refuses IDs from another group and new names that repeat (P-GROUP-70, -72)', async () => {
@@ -330,6 +339,125 @@ describe('people', () => {
     const context = await privateContext(alice, 'private-settings')
     const [row] = await database.tx((db) => db.select({ revision: groups.revision }).from(groups).where(eq(groups.id, context)))
     await expect(update(alice, context, row?.revision ?? 0, { name: 'Renamed' })).rejects.toMatchObject({ message: expect.stringContaining('A private expense is not a named group') })
+  })
+})
+
+describe('deleting people', () => {
+  const expenseId = counter('del-expense')
+  const addExpense = (principal: Principal, groupId: string, expense: Parameters<typeof createExpense>[1]['expense']) =>
+    database.tx((db) => createExpense(db, { principal, groupId, expenseId: expenseId(), idempotencyKey: key(), expense }))
+  const usd = async (groupId: string) =>
+    (await database.tx((db) => listBalances(db, { principal: alice, groupId }))).currencies.find((c) => c.currency === 'USD')
+
+  it('deletes a joined member with expenses: access ends, and expenses, balances and the log keep them', async () => {
+    const { group, bobPerson } = await groupWithBob()
+    const me = (await details(alice, group.id)).participantId!
+    const dinner = await addExpense(alice, group.id, draft({ payer: me, people: [me, bobPerson.id], title: 'Dinner', amount: '30.00' }))
+    const before = await details(alice, group.id)
+
+    const written = await remove(alice, group.id, before.revision, bobPerson.id)
+    expect(written).toEqual({ id: group.id, slug: null, revision: before.revision + 1 })
+
+    // Access ends at once.
+    await expect(database.tx((db) => requireMember(db, { principal: bob, groupId: group.id }))).rejects.toMatchObject({ message: GROUP_DENIED })
+    const after = await details(alice, group.id)
+    expect(after.people.find((p) => p.id === bobPerson.id)).toMatchObject({ name: 'Bob', status: 'none', inExpenses: true, deletedAt: expect.any(String) })
+    expect(after.members.map((m) => m.userId)).toEqual([alice.userId])
+    // Every current view still names them, marked as deleted.
+    const people = (await database.tx((db) => getGroup(db, { principal: alice, groupId: group.id }))).participants
+    expect(people.find((p) => p.id === bobPerson.id)).toEqual({ id: bobPerson.id, name: 'Bob', deletedAt: expect.any(String) })
+
+    // The balance stays open, and a payment settles it.
+    const open = await usd(group.id)
+    expect(open?.balances.find((b) => b.participantId === bobPerson.id)?.net).toBe('-15.00')
+    expect(open?.settlements).toEqual([{ from: bobPerson.id, to: me, amount: '15.00' }])
+    await expect(addExpense(alice, group.id, draft({ payer: me, people: [me, bobPerson.id], title: 'Lunch' }))).rejects.toMatchObject({
+      _tag: 'Invalid',
+      message: 'Bob was deleted from this group, so an expense cannot add them.',
+    })
+    // An expense that already names them can still be edited.
+    const edited = await database.tx((db) =>
+      updateExpense(db, { principal: alice, groupId: group.id, expenseId: dinner.id, expectedRevision: dinner.revision, idempotencyKey: key(), expense: draft({ payer: me, people: [me, bobPerson.id], title: 'Dinner out', amount: '30.00' }) }),
+    )
+    expect(edited.title).toBe('Dinner out')
+    await addExpense(alice, group.id, draft({ kind: 'payment', title: 'Payment', payer: bobPerson.id, people: [me], amount: '15.00' }))
+    const settled = await usd(group.id)
+    expect(settled?.balances.map((b) => b.participantId)).toEqual([me, before.people.find((p) => p.name === 'Dana')!.id])
+    expect(settled?.settlements).toEqual([])
+
+    // The log names the deletion, and the saved group settings leave them out.
+    const page = await database.tx((db) => listActivities(db, { principal: alice, groupId: group.id, limit: 20 }))
+    const event = page.activities.find((a) => a.data === 'Bob deleted from the group')
+    expect(event).toMatchObject({ type: 'update_group', participantId: bobPerson.id, actorName: 'Alice Admin' })
+    expect(event?.snapshot).toMatchObject({ _tag: 'group', group: { participants: [{ name: 'Alice Admin' }, { name: 'Dana' }] } })
+  })
+
+  it('deletes placeholders whose invitation was revoked or is still open, and revokes the open one', async () => {
+    const g = await create(alice, { participants: [{ name: 'Sam' }, { name: 'Tess' }] })
+    const [, sam, tess] = (await details(alice, g.id)).people
+    const revoked = await access(alice, { action: 'invite', groupId: g.id, email: 'sam@example.com', participantId: sam!.id })
+    await access(alice, { action: 'revoke_invitation', groupId: g.id, invitationId: revoked.invitation!.id })
+    const pending = await access(alice, { action: 'invite', groupId: g.id, email: 'tess@example.com', participantId: tess!.id })
+
+    await remove(alice, g.id, 1, sam!.id)
+    await remove(alice, g.id, 2, tess!.id)
+    const after = await details(alice, g.id)
+    expect(after.people.filter((p) => p.deletedAt === null).map((p) => p.name)).toEqual(['Alice Admin'])
+    expect(after.invitations).toEqual([])
+    const [row] = await database.tx((db) => db.select({ revokedAt: invitations.revokedAt }).from(invitations).where(eq(invitations.id, pending.invitation!.id)))
+    expect(row?.revokedAt).toBeInstanceOf(Date)
+    const directory = await database.tx((db) => listDirectory(db, { principal: alice, offset: 0 }))
+    expect(directory.groups.find((d) => d.id === g.id)?.participantCount).toBe(1)
+  })
+
+  it('lets any admin delete any other person, and refuses members, yourself, stale revisions and private expenses', async () => {
+    const { group, bobPerson } = await groupWithBob()
+    const d = await details(alice, group.id)
+    const dana = d.people.find((p) => p.name === 'Dana')!
+    await expect(remove(bob, group.id, d.revision, dana.id)).rejects.toMatchObject({ _tag: 'Forbidden', message: 'Only group admins can delete people' })
+    await expect(remove(alice, group.id, d.revision, d.participantId!)).rejects.toMatchObject({ _tag: 'Invalid', message: 'You cannot delete yourself. Leave the group instead.' })
+    await expect(remove(alice, group.id, d.revision + 1, dana.id)).rejects.toMatchObject({ _tag: 'Conflict', currentRevision: d.revision })
+    await remove(alice, group.id, d.revision, dana.id)
+    await expect(remove(alice, group.id, d.revision + 1, dana.id)).rejects.toMatchObject({ _tag: 'Invalid', message: 'Dana is already deleted.' })
+    // A second admin may delete the first one.
+    await access(alice, { action: 'set_role', groupId: group.id, userId: bob.userId, role: 'admin' })
+    await remove(bob, group.id, d.revision + 1, d.participantId!)
+    expect((await details(bob, group.id)).members.map((m) => [m.userId, m.role])).toEqual([[bob.userId, 'admin']])
+    expect((await details(bob, group.id)).people.find((p) => p.id === bobPerson.id)?.deletedAt).toBeNull()
+
+    const context = await privateContext(alice, 'private-delete')
+    const contextDetails = await details(alice, context)
+    const friend = contextDetails.people.find((p) => p.id !== contextDetails.participantId)!
+    const [row] = await database.tx((db) => db.select({ revision: groups.revision }).from(groups).where(eq(groups.id, context)))
+    await expect(remove(alice, context, row?.revision ?? 0, friend.id)).rejects.toMatchObject({ message: 'The people of a private expense cannot be deleted.' })
+  })
+
+  it('adds a new person with a deleted person’s name, and keeps deleted people out of lists and invitations', async () => {
+    const g = await create(alice, { participants: [{ name: 'Sam' }] })
+    const [me, sam] = (await details(alice, g.id)).people
+    await remove(alice, g.id, 1, sam!.id)
+    await update(alice, g.id, 2, { participants: [{ id: me!.id, name: me!.name }, { name: 'Sam' }] })
+    const after = await details(alice, g.id)
+    expect(after.people.map((p) => [p.name, p.deletedAt === null])).toEqual([['Alice Admin', true], ['Sam', false], ['Sam', true]])
+    const active = after.people.filter((p) => p.deletedAt === null).map((p) => ({ id: p.id, name: p.name }))
+    await expect(update(alice, g.id, 3, { participants: [...active, { id: sam!.id, name: 'Sam' }] })).rejects.toMatchObject({
+      message: 'Sam was deleted from this group. Leave deleted people out of the list.',
+    })
+    await expect(access(alice, { action: 'invite', groupId: g.id, email: 'sam@example.com', participantId: sam!.id })).rejects.toMatchObject({
+      message: 'Sam was deleted from this group.',
+    })
+  })
+
+  it('keeps a deleted member’s account tied to their deleted person, so it cannot join as someone else', async () => {
+    const { group, bobPerson } = await groupWithBob()
+    const d = await details(alice, group.id)
+    await remove(alice, group.id, d.revision, bobPerson.id)
+    const active = (await details(alice, group.id)).people.filter((p) => p.deletedAt === null).map((p) => ({ id: p.id, name: p.name }))
+    await update(alice, group.id, d.revision + 1, { participants: [...active, { name: 'Bob again' }] })
+    const again = (await details(alice, group.id)).people.find((p) => p.name === 'Bob again')!
+    await expect(access(alice, { action: 'invite', groupId: group.id, email: 'bob@example.com', participantId: again.id })).rejects.toMatchObject({
+      message: 'That account is already tied to a different participant.',
+    })
   })
 })
 
