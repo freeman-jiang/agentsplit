@@ -59,6 +59,12 @@ test('an admin deletes a placeholder and a joined member with expenses; the ledg
   const dinner = page.getByTestId('revision').first()
   await dinner.locator('summary').click()
   await expect(dinner).toContainText(`${bob.name} (deleted)`)
+  // So does the expense log under the editor.
+  await page.goto(`/${household.slug}/expenses/dinner-${household.groupId}/edit`)
+  await page.getByTestId('expense-log').locator('summary').first().click()
+  const saved = page.getByTestId('expense-log').getByTestId('revision').first()
+  await saved.locator('summary').click()
+  await expect(saved).toContainText(`${bob.name} (deleted)`)
 
   // A new expense cannot include them.
   await page.goto(`/${household.slug}/expenses/create`)

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
 import { useGroupTarget, useOpenedEntry } from '~/client/components/entry-write'
 import { ExpenseLog } from '~/client/components/log/expense-log'
+import { deletedIds } from '~/client/components/people'
 import { isSimplePayment, PaymentForm } from '~/client/components/payment-form'
 import { balancesQuery, expenseDetailQuery } from '~/client/queries/expenses'
 import { groupQuery } from '~/client/queries/groups'
@@ -44,7 +45,7 @@ function EditPayment() {
         target={target}
         onReload={() => void opened.reload()}
       />
-      <ExpenseLog groupId={groupId} expenseId={expenseId} />
+      <ExpenseLog groupId={groupId} expenseId={expenseId} deletedPeople={deletedIds(g.participants)} />
     </>
   )
 }

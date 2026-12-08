@@ -4,6 +4,7 @@ import { useGroupTarget, useOpenedEntry } from '~/client/components/entry-write'
 import { ExpenseForm } from '~/client/components/expense-form'
 import { stateFromExpense } from '~/client/components/expense-form-state'
 import { ExpenseLog } from '~/client/components/log/expense-log'
+import { deletedIds } from '~/client/components/people'
 import { expenseDetailQuery, referenceQuery } from '~/client/queries/expenses'
 import { groupQuery } from '~/client/queries/groups'
 
@@ -34,7 +35,7 @@ function EditExpense() {
         onReload={() => void opened.reload()}
       />
       {/* The collapsed expense log under the editor, as in the current app (P-HIST-80). */}
-      <ExpenseLog groupId={groupId} expenseId={expenseId} />
+      <ExpenseLog groupId={groupId} expenseId={expenseId} deletedPeople={deletedIds(g.participants)} />
     </>
   )
 }

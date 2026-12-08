@@ -1,14 +1,16 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '~/client/cn'
 import { EditLabel } from '~/client/components/log/edit-label'
 import { ActivityRevision } from '~/client/components/log/revision'
+import { deletedIds } from '~/client/components/people'
 import { formatMoment, WEEK_STARTS_ON } from '~/client/dates'
 import { editorLink } from '~/client/editor-link'
 import { describeError } from '~/client/errors'
 import { useInfiniteScroll } from '~/client/hooks'
+import { groupQuery } from '~/client/queries/groups'
 import { activitiesQuery } from '~/client/queries/history'
 import { Skeleton } from '~/client/ui/skeleton'
 import type { Activity } from '~/shared/api'
@@ -147,6 +149,9 @@ function LogTab() {
   const { group } = Route.useParams()
   const { groupId } = Route.useRouteContext()
   const query = useInfiniteQuery(activitiesQuery(groupId))
+  // The group layout's loader has already loaded the group.
+  const { data: summary } = useSuspenseQuery(groupQuery(groupId))
+  const deletedPeople = deletedIds(summary.participants)
   // The next page loads when its placeholder scrolls into view (P-HIST-65).
   const more = useInfiniteScroll<HTMLDivElement>(query)
 
@@ -179,7 +184,7 @@ function LogTab() {
               <h3 className="eyebrow">{label}</h3>
               <div className="divide-y divide-border/50">
                 {items.map((activity) => (
-                  <LogItem key={activity.id} group={group} groupId={groupId} activity={activity} showDate={key !== 'today' && key !== 'yesterday'} />
+                  <LogItem key={activity.id} group={group} groupId={groupId} activity={activity} deletedPeople={deletedPeople} showDate={key !== 'today' && key !== 'yesterday'} />
                 ))}
               </div>
             </div>
@@ -191,7 +196,7 @@ function LogTab() {
   )
 }
 
-function LogItem({ group, groupId, activity, showDate }: { group: string; groupId: string; activity: ActivityItem; showDate: boolean }) {
+function LogItem({ group, groupId, activity, deletedPeople, showDate }: { group: string; groupId: string; activity: ActivityItem; deletedPeople: ReadonlySet<string>; showDate: boolean }) {
   const navigate = useNavigate()
   // Only events of a live expense open it; deleted expenses are not clickable (P-HIST-70).
   const link = activity.expense && activity.expenseId ? editorLink({ group, expenseId: activity.expenseId, kind: activity.expense.kind }) : undefined
@@ -220,7 +225,7 @@ function LogItem({ group, groupId, activity, showDate }: { group: string; groupI
         </div>
         <EditLabel activity={activity} className="mt-1 sm:col-start-2 sm:row-start-1 sm:mt-0.5" />
         <div className="sm:col-span-2 sm:col-start-1">
-          <ActivityRevision activity={activity} groupId={groupId} />
+          <ActivityRevision activity={activity} groupId={groupId} deletedPeople={deletedPeople} />
         </div>
       </div>
       {link && (

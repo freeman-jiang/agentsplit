@@ -17,7 +17,7 @@ import { rpc } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 import type { ExpenseContext, ExpenseDetail, Reference } from '~/shared/api'
 import { InvitationLink, PrivateContextHeader } from '../-private-context'
-import { labelsOf } from '~/client/components/people'
+import { deletedIds, labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/expenses/$expenseId/')({
   loader: ({ context, params }) => {
@@ -61,7 +61,7 @@ function Workspace({ data }: { data: Context }) {
         <Editor data={data} saved={detail.data} reference={reference.data} />
       )}
       {/* The collapsed expense log under the editor, as in the current app (P-HIST-80). */}
-      <ExpenseLog groupId={group.id} expenseId={expense.id} />
+      <ExpenseLog groupId={group.id} expenseId={expense.id} deletedPeople={deletedIds(data.participants)} />
       {data.context && expense.id === data.context.expenseId && <PrivateRepayments data={data} />}
     </div>
   )
