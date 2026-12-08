@@ -5,6 +5,7 @@ import { activities, groups, invitations, memberships } from '../../db/schema/ap
 import { user } from '../../db/schema/auth'
 import { eq, sql } from 'drizzle-orm'
 import { accountBalances, listBalances } from '~/server/balances'
+import { makeDb } from '~/server/core/db'
 import { sha256Hex } from '~/server/core/ids'
 import {
   changeAccess,
@@ -28,6 +29,7 @@ import { draft } from '../kit/drafts'
 import { counter, id21 } from '../kit/ids'
 import { principal, userRows } from '../kit/people'
 import { createPrivateContext } from '../kit/seed'
+import { scheduledRun } from '../kit/recurring'
 import { waitFor } from '../kit/wait'
 
 let database: TestDatabase
@@ -458,6 +460,17 @@ describe('deleting people', () => {
     await expect(access(alice, { action: 'invite', groupId: group.id, email: 'bob@example.com', participantId: again.id })).rejects.toMatchObject({
       message: 'That account is already tied to a different participant.',
     })
+  })
+
+  it('keeps copying a recurring expense that names a deleted person, as the series was saved', async () => {
+    const { group, bobPerson } = await groupWithBob()
+    const me = (await details(alice, group.id)).participantId!
+    await addExpense(alice, group.id, draft({ payer: me, people: [me, bobPerson.id], title: 'Rent', expenseDate: '2026-01-01', recurrence: 'monthly' }))
+    await remove(alice, group.id, (await details(alice, group.id)).revision, bobPerson.id)
+    const [copy] = await scheduledRun(makeDb(database.pool), { today: '2026-02-01', groupId: group.id })
+    const shares = await database.tx((db) => db.execute<{ participant_id: string }>(sql`SELECT participant_id FROM expense_shares WHERE expense_id = ${copy ?? ''} ORDER BY participant_id`))
+    expect(shares.rows.map((r) => r.participant_id).sort()).toEqual([me, bobPerson.id].sort())
+    expect((await usd(group.id))?.balances.find((b) => b.participantId === bobPerson.id)?.net).toBe('-30.00')
   })
 })
 

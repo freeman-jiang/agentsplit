@@ -34,7 +34,7 @@ type Person = Details['people'][number]
 function deleteConsequences(person: Person) {
   const access = person.status === 'joined' ? 'Their access to the group ends now. ' : person.status === 'invited' ? 'Their invitation is revoked. ' : ''
   const ledger = person.inExpenses
-    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. '
+    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. A recurring expense that includes them keeps including them until you edit it. '
     : 'They are in no expenses. '
   return `${access}${ledger}You cannot add them to new expenses, and you cannot undo this.`
 }

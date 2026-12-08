@@ -16,3 +16,9 @@ export function selectable<P extends Person>(data: { people: readonly P[]; keep:
   const keep = new Set(data.keep)
   return data.people.filter((p) => p.deletedAt === null || keep.has(p.id))
 }
+
+/** The IDs of the deleted people, for history that names people by their saved name. */
+export const deletedIds = (people: readonly Person[]): ReadonlySet<string> => new Set(people.flatMap((p) => (p.deletedAt === null ? [] : [p.id])))
+
+/** A saved name with the "(deleted)" mark when that person is deleted now. The saved name stays, because the Log shows each revision as it was saved. */
+export const savedLabel = (data: { id: string; name: string; deleted: ReadonlySet<string> }) => (data.deleted.has(data.id) ? `${data.name} (deleted)` : data.name)

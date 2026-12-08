@@ -55,6 +55,10 @@ test('an admin deletes a placeholder and a joined member with expenses; the ledg
   await page.goto(`/${household.slug}/activity`)
   await expect(page.getByText(`${bob.name} deleted from the group by ${household.owner.name}.`)).toBeVisible()
   await expect(page.getByText(`Dee Renamed deleted from the group by ${household.owner.name}.`)).toBeVisible()
+  // A saved revision keeps the name it was saved with, marked as deleted.
+  const dinner = page.getByTestId('revision').first()
+  await dinner.locator('summary').click()
+  await expect(dinner).toContainText(`${bob.name} (deleted)`)
 
   // A new expense cannot include them.
   await page.goto(`/${household.slug}/expenses/create`)

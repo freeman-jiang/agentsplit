@@ -1,5 +1,6 @@
 import type { Activity } from '~/shared/api'
-import { describeRevision, REVISION_FIELDS, type RevisionField } from '~/shared/history'
+import { describeRevision, REVISION_FIELDS, type RevisionField, type SavedExpense } from '~/shared/history'
+import { savedLabel } from '../people'
 
 /** Fields with one person per line. The order of the people carries no meaning, and saved revisions do not keep one order. */
 const PEOPLE_FIELDS: ReadonlySet<RevisionField> = new Set(['payer', 'splits'])
@@ -19,10 +20,19 @@ export function fieldChanged(data: { field: RevisionField; previous: string; cur
 type Revision = Record<RevisionField, string>
 type RevisionPair = { readonly previous: Revision; readonly current: Revision }
 
+/** A saved expense whose deleted people carry the "(deleted)" mark. Both revisions of a pair get the same marks, so the marks change no field. */
+export function markDeleted(data: { expense: SavedExpense; deleted: ReadonlySet<string> }): SavedExpense {
+  const mark = <P extends { readonly participantId: string; readonly name: string }>(p: P): P => ({ ...p, name: savedLabel({ id: p.participantId, name: p.name, deleted: data.deleted }) })
+  return { ...data.expense, payers: data.expense.payers.map(mark), shares: data.expense.shares.map(mark) }
+}
+
 /** An edit's saved revision and the one before it, as panel text. Undefined unless both are saved expense states. */
-export function revisionPair(activity: typeof Activity.Type): RevisionPair | undefined {
+export function revisionPair(activity: typeof Activity.Type, deleted: ReadonlySet<string> = new Set()): RevisionPair | undefined {
   if (activity.snapshot?._tag !== 'expense' || activity.previousSnapshot?._tag !== 'expense') return undefined
-  return { previous: describeRevision(activity.previousSnapshot.expense), current: describeRevision(activity.snapshot.expense) }
+  return {
+    previous: describeRevision(markDeleted({ expense: activity.previousSnapshot.expense, deleted })),
+    current: describeRevision(markDeleted({ expense: activity.snapshot.expense, deleted })),
+  }
 }
 
 export const changedFields = (pair: RevisionPair): ReadonlyArray<RevisionField> =>

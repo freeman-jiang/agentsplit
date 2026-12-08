@@ -1,12 +1,15 @@
 // The saved-revision panel of a Log event, as in the current app's
 // activity-revision.tsx: every field, the changes from the revision before,
 // and links to saved attachments.
+import { useQuery } from '@tanstack/react-query'
+import { groupQuery } from '~/client/queries/groups'
 import { DisclosureSummary } from '~/client/ui/disclosure'
 import type { Activity } from '~/shared/api'
 import { describeRevision, isBaseline, REVISION_FIELDS } from '~/shared/history'
 import { RECEIPT_URL_PREFIX, receiptDownloadPath } from '~/shared/paths'
+import { deletedIds, savedLabel } from '../people'
 import { tombstoneText } from '../receipt-files'
-import { changedFields, revisionPair } from './revision-diff'
+import { changedFields, markDeleted, revisionPair } from './revision-diff'
 
 type ActivityItem = typeof Activity.Type
 
@@ -36,6 +39,9 @@ function author(activity: ActivityItem) {
 }
 
 export function ActivityRevision({ activity, groupId }: { activity: ActivityItem; groupId: string }) {
+  // The group layout has already loaded the group, so this reads the cache.
+  const { data: group } = useQuery(groupQuery(groupId))
+  const deletedPeople = deletedIds(group?.participants ?? [])
   const state = activity.snapshot ?? activity.previousSnapshot
   // Opening a panel must not follow the event's link (P-HIST-79).
   const stop = (event: React.SyntheticEvent) => event.stopPropagation()
@@ -51,15 +57,15 @@ export function ActivityRevision({ activity, groupId }: { activity: ActivityItem
           </p>
           {g.information && <p className="whitespace-pre-wrap">{g.information}</p>}
           {g.slug && <p>/{g.slug}</p>}
-          <p>{g.participants.map((p) => p.name).join(', ')}</p>
+          <p>{g.participants.map((p) => savedLabel({ id: p.id, name: p.name, deleted: deletedPeople })).join(', ')}</p>
           {!activity.verified && <p className="text-muted-foreground">The author name is not verified.</p>}
         </div>
       </details>
     )
   }
   const saved = state.expense
-  const pair = revisionPair(activity)
-  const current = pair?.current ?? describeRevision(saved)
+  const pair = revisionPair(activity, deletedPeople)
+  const current = pair?.current ?? describeRevision(markDeleted({ expense: saved, deleted: deletedPeople }))
   const previous = pair?.previous
   // The same changes as the label on the event's Log row.
   const changes = new Set(pair ? changedFields(pair) : [])
