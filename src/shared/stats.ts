@@ -71,8 +71,8 @@ export function summary(expenses: readonly StatsExpense[]) {
   }
 }
 
-export function byParticipant(data: { participants: ReadonlyArray<{ id: string; name: string }>; expenses: readonly StatsExpense[] }) {
-  const rows = new Map(data.participants.map((p) => [p.id, { participantId: p.id, name: p.name, paid: 0n, count: 0, share: 0n }]))
+export function byParticipant(data: { participants: ReadonlyArray<{ id: string; name: string; deletedAt: string | null }>; expenses: readonly StatsExpense[] }) {
+  const rows = new Map(data.participants.map((p) => [p.id, { participantId: p.id, name: p.name, deletedAt: p.deletedAt, paid: 0n, count: 0, share: 0n }]))
   for (const e of spending(data.expenses)) {
     for (const p of e.payers) {
       const row = rows.get(p.participantId)
@@ -86,7 +86,10 @@ export function byParticipant(data: { participants: ReadonlyArray<{ id: string; 
       if (row) row.share += s.amount
     }
   }
-  return [...rows.values()].sort((a, b) => (b.paid > a.paid ? 1 : b.paid < a.paid ? -1 : 0))
+  // A deleted person is listed only while the selected expenses name them.
+  return [...rows.values()]
+    .filter((r) => r.deletedAt === null || r.count > 0 || r.share !== 0n)
+    .sort((a, b) => (b.paid > a.paid ? 1 : b.paid < a.paid ? -1 : 0))
 }
 
 export function byCategory(expenses: readonly StatsExpense[]) {

@@ -2,7 +2,7 @@
 // email-bound invitations. Every function checks access itself, so the RPC
 // handlers and the MCP tools cannot skip it. Ported from the current app's
 // createGroup and updateGroup (src/lib/api.ts) and src/lib/group-access.ts.
-import { and, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, eq, ne, or, sql, type SQL } from 'drizzle-orm'
 import { groups, invitations, memberships, participants } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
 import { Conflict, Forbidden, groupAccessDenied, Invalid, NotFound } from '../shared/api'
@@ -38,7 +38,7 @@ type ChangesInput = typeof GroupChanges.Type
  */
 const groupPage = (data: { principal: Principal; offset: number; limit: number; refs?: SQL }) => sql`page AS (
   SELECT g.id, g.slug, g.name, g.information, g.revision, g.default_currency, g.created_at,
-    (SELECT count(*)::int FROM participants p WHERE p.group_id = g.id) AS participant_count
+    (SELECT count(*)::int FROM participants p WHERE p.group_id = g.id AND p.deleted_at IS NULL) AS participant_count
   FROM ${myMemberships(data.principal.userId)} m JOIN groups g ON g.id = m.group_id
   WHERE g.kind = 'named'
     ${data.refs ? sql`AND g.id IN (SELECT ${groupIdOf(sql`r.ref`)} FROM ${data.refs})` : sql``}
@@ -144,6 +144,7 @@ type DetailsRow = {
     invitedEmail: string | null
     inExpenses: boolean
     reserved: boolean
+    deletedAt: string | null
   }[]
   unbound: { userId: string; name: string; email: string; role: Role }[]
   members: { userId: string; name: string; email: string; role: Role; participantId: string | null }[]
@@ -152,14 +153,18 @@ type DetailsRow = {
   created: string
 }
 
-/** Whether participant `person` pays or shares in any expense; such a person cannot be removed. */
+/** Whether participant `person` pays or shares in any expense, deleted ones included. */
 const inExpenses = (person: SQL) =>
   sql`(EXISTS (SELECT 1 FROM expense_payers x WHERE x.participant_id = ${person}) OR EXISTS (SELECT 1 FROM expense_shares x WHERE x.participant_id = ${person}))`
 
-/** Whether participant `person` of group `group` is bound to an account or invited; such a person cannot be renamed or removed. */
+/**
+ * Whether participant `person` of group `group` is bound to an account, now
+ * or before, or named by an open invitation; such a person keeps their name.
+ * A revoked or expired invitation reserves nothing.
+ */
 const reserved = (data: { group: SQL; person: SQL }) =>
   sql`(EXISTS (SELECT 1 FROM memberships r WHERE r.group_id = ${data.group} AND r.participant_id = ${data.person})
-    OR EXISTS (SELECT 1 FROM invitations r WHERE r.group_id = ${data.group} AND r.participant_id = ${data.person}))`
+    OR EXISTS (SELECT 1 FROM invitations r WHERE r.group_id = ${data.group} AND r.participant_id = ${data.person} AND ${openInvitation(sql`r`)}))`
 
 /**
  * The Settings tab and MCP's get_group in one statement that also checks the
@@ -179,7 +184,8 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
           'memberEmail', u.email, 'memberRole', m.role, 'userId', m.user_id,
           'invitedEmail', (SELECT pi.email FROM pending pi WHERE pi.participant_id = p.id LIMIT 1),
           'inExpenses', ${inExpenses(sql`p.id`)},
-          'reserved', ${reserved({ group: sql`g.id`, person: sql`p.id` })}
+          'reserved', ${reserved({ group: sql`g.id`, person: sql`p.id` })},
+          'deletedAt', d.deleted_at
         ) ORDER BY p.created_at, p.id)
         FROM participants p
         JOIN (${displayNames(sql`g.id`)}) d ON d.id = p.id
@@ -217,6 +223,7 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
       userId: p.userId,
       inExpenses: p.inExpenses,
       reserved: p.reserved,
+      deletedAt: p.deletedAt,
     })),
     unboundMembers: g.unbound,
     invitations: g.invitations,
@@ -254,11 +261,11 @@ async function claimSlug(tx: Db, data: { slug: string; groupId: string }) {
   if (taken) throw new Invalid({ message: 'This group URL is already in use.', field: 'slug' })
 }
 
-/** The group and its participants as they are now, for a history snapshot. */
+/** The group and its people as they are now, for a history snapshot. Deleted people leave the saved settings. */
 async function currentSnapshot(tx: Db, groupId: string) {
   const [group] = await tx.select().from(groups).where(eq(groups.id, groupId))
   if (!group) throw new NotFound({ entity: 'group', id: groupId })
-  const people = await tx.execute<{ id: string; name: string }>(sql`${displayNames(sql`${groupId}`)} ORDER BY p.created_at, p.id`)
+  const people = await tx.execute<{ id: string; name: string }>(sql`${displayNames(sql`${groupId}`)} AND p.deleted_at IS NULL ORDER BY p.created_at, p.id`)
   return groupSnapshot({ group, participants: people.rows })
 }
 
@@ -338,9 +345,9 @@ async function lockGroup(tx: Db, groupId: string) {
 
 /**
  * Changes group settings and people. Only admins may; `changes` is partial,
- * and `participants`, when given, is the full list (see GroupChanges). People
- * bound to an account or named by an invitation keep their name, and people in
- * any expense cannot be removed.
+ * and `participants`, when given, is the full list of people who are not
+ * deleted (see GroupChanges). People bound to an account or named by an open
+ * invitation keep their name. A person leaves only through deletePerson.
  */
 export async function updateGroup(
   tx: Db,
@@ -378,43 +385,94 @@ export async function updateGroup(
 }
 
 async function replacePeople(tx: Db, data: { groupId: string; people: NonNullable<ChangesInput['participants']> }) {
-  const current = await tx.execute<{ id: string; name: string; reserved: boolean; in_expenses: boolean }>(sql`
-    SELECT d.id, d.name,
-      ${reserved({ group: sql`${data.groupId}`, person: sql`d.id` })} AS reserved,
-      ${inExpenses(sql`d.id`)} AS in_expenses
+  const everyone = await tx.execute<{ id: string; name: string; reserved: boolean; deleted_at: string | null }>(sql`
+    SELECT d.id, d.name, d.deleted_at,
+      ${reserved({ group: sql`${data.groupId}`, person: sql`d.id` })} AS reserved
     FROM (${displayNames(sql`${data.groupId}`)}) d
   `)
-  // Fair use. A group that is over the limit already can still rename or remove people.
-  if (data.people.length > LIMITS.participantsPerGroup && data.people.length > current.rows.length)
+  const current = everyone.rows.filter((p) => p.deleted_at === null)
+  // Fair use. A group that is over the limit already can still rename people.
+  if (data.people.length > LIMITS.participantsPerGroup && data.people.length > current.length)
     throw new Invalid({ message: participantLimitMessage, field: 'participants' })
-  const byId = new Map(current.rows.map((p) => [p.id, p]))
+  const byId = new Map(current.map((p) => [p.id, p]))
+  const deleted = new Map(everyone.rows.filter((p) => p.deleted_at !== null).map((p) => [p.id, p.name]))
   const seen = new Set<string>()
   for (const person of data.people) {
     if (person.id === undefined) continue
+    const deletedName = deleted.get(person.id)
+    if (deletedName !== undefined)
+      throw new Invalid({ message: `${deletedName} was deleted from this group. Leave deleted people out of the list.`, field: 'participants', reason: 'state' })
     if (!byId.has(person.id))
       throw new Invalid({ message: 'Existing participant IDs must belong to this group; omit the ID to add someone new', field: 'participants' })
     if (seen.has(person.id)) throw new Invalid({ message: 'Duplicate participant ID', field: 'participants' })
     seen.add(person.id)
   }
-  // A new name must differ from every other name; two existing people may keep the same name (P-GROUP-72).
+  // A new name must differ from every other name in the list; two existing people may keep the same name (P-GROUP-72). Deleted people do not count.
   data.people.forEach((person, i) => {
     if (data.people.some((other, j) => j !== i && other.name === person.name && (person.id === undefined || other.id === undefined)))
       throw new Invalid({ message: `Another person is already called ${person.name}. Give each person a distinct name.`, field: 'participants' })
   })
   const kept = new Map(data.people.flatMap((p) => (p.id === undefined ? [] : [[p.id, p.name] as const])))
-  for (const person of current.rows) {
+  for (const person of current) {
+    // Leaving a person out never deletes them: deletion revokes access and keeps them in the ledger, so it is its own request.
+    if (!kept.has(person.id))
+      throw new Invalid({ message: `${person.name} is missing from the list. To remove a person, delete them instead.`, field: 'participants', reason: 'state' })
     if (person.reserved && kept.get(person.id) !== person.name)
-      throw new Invalid({ message: 'Members and invited participant identities cannot be renamed or removed.', field: 'participants', reason: 'state' })
-    if (!kept.has(person.id) && person.in_expenses)
-      throw new Invalid({ message: `${person.name} is part of expenses, so they cannot be removed.`, field: 'participants' })
+      throw new Invalid({ message: 'Members and invited participant identities cannot be renamed.', field: 'participants', reason: 'state' })
   }
-  const removed = current.rows.filter((p) => !kept.has(p.id)).map((p) => p.id)
-  if (removed.length) await tx.delete(participants).where(and(eq(participants.groupId, data.groupId), inArray(participants.id, removed)))
   for (const [id, name] of kept)
     if (byId.get(id)?.name !== name) await tx.update(participants).set({ name }).where(and(eq(participants.id, id), eq(participants.groupId, data.groupId)))
   for (const person of data.people)
     if (person.id === undefined)
       await tx.insert(participants).values({ id: randomId(), groupId: data.groupId, name: person.name, createdAt: sql`clock_timestamp()` })
+}
+
+/**
+ * Deletes a person from a named group. Only admins may, and never themselves
+ * (they leave instead). The person's row stays as a tombstone, because the
+ * ledger and the history name them: their expenses and balances keep them,
+ * marked as deleted, and no new expense can include them, except a payment
+ * that settles their balance. Their membership ends and their open
+ * invitations are revoked in the same transaction. The group's revision moves
+ * on, as for any change of its people.
+ */
+export async function deletePerson(
+  tx: Db,
+  data: { principal: Principal; groupId: string; expectedRevision: number; idempotencyKey: string | null; participantId: string },
+): Promise<{ id: string; slug: string | null; revision: number }> {
+  const me = await requireMember(tx, { ...data, admin: 'Only group admins can delete people' })
+  const groupId = me.groupId
+  const request = { op: 'delete_person', groupId, expectedRevision: data.expectedRevision, participantId: data.participantId }
+  return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request }, async () => {
+    const group = await lockGroup(tx, groupId)
+    if (group.kind === 'private') throw new Invalid({ message: 'The people of a private expense cannot be deleted.' })
+    if (group.revision !== data.expectedRevision) throw new Conflict({ entity: 'group', id: groupId, currentRevision: group.revision })
+    const [person] = await tx
+      .execute<{ id: string; name: string; deleted_at: string | null }>(sql`${displayNames(sql`${groupId}`)} AND p.id = ${data.participantId}`)
+      .then((r) => r.rows)
+    if (!person) throw new Invalid({ message: 'Choose a person in this group.', field: 'participantId' })
+    if (person.deleted_at !== null) throw new Invalid({ message: `${person.name} is already deleted.`, field: 'participantId', reason: 'state' })
+    if (person.id === me.participantId) throw new Invalid({ message: 'You cannot delete yourself. Leave the group instead.', field: 'participantId', reason: 'state' })
+    await revokeInvitations(tx, { groupId, participantId: person.id })
+    // The membership keeps its participant, so the ledger still shows the account's name, and that account cannot claim another person here.
+    await tx
+      .update(memberships)
+      .set({ active: false })
+      .where(and(eq(memberships.groupId, groupId), eq(memberships.participantId, person.id), eq(memberships.active, true)))
+    await tx.update(participants).set({ deletedAt: sql`now()` }).where(and(eq(participants.id, person.id), eq(participants.groupId, groupId)))
+    const revision = group.revision + 1
+    await tx.update(groups).set({ revision }).where(eq(groups.id, groupId))
+    await recordGroupEvent(tx, {
+      groupId,
+      type: 'update_group',
+      principal: data.principal,
+      groupRevision: revision,
+      data: accessText.deleted(person.name),
+      participantId: person.id,
+      snapshot: await currentSnapshot(tx, groupId),
+    })
+    return { id: groupId, slug: group.slug, revision }
+  })
 }
 
 // ---------- writes: access ----------
@@ -513,6 +571,7 @@ async function applyAccess(
   if (input.action === 'invite' || input.action === 'bind_member') {
     const [participant] = await tx.select().from(participants).where(and(eq(participants.id, input.participantId), eq(participants.groupId, groupId)))
     if (!participant) throw new Invalid({ message: 'Choose a participant in this group.', field: 'participantId' })
+    if (participant.deletedAt) throw new Invalid({ message: `${participant.name} was deleted from this group.`, field: 'participantId', reason: 'state' })
     if (input.action === 'invite') {
       const { url, ...invitation } = await inviteParticipant(tx, { groupId, participant, email: input.email, principal: me, baseUrl: data.baseUrl })
       return { result: { groupId, joined: true, invitation: { ...invitation, url: null } }, url }

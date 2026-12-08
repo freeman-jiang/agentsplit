@@ -6,6 +6,7 @@ import type { BrowserContext } from '@playwright/test'
 import pg from 'pg'
 import type { ExpenseDraft } from '../src/shared/expense-rules'
 import { randomId } from '../src/shared/ids'
+import { memberships } from '../db/schema/app'
 import { user } from '../db/schema/auth'
 import { createAuth } from '../src/server/auth/auth'
 import type { Principal } from '../src/server/core/access'
@@ -51,6 +52,24 @@ export async function seedHousehold(context: BrowserContext, baseURL: string): P
   })
   await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseURL, httpOnly: true, sameSite: 'Lax' }])
   return household
+}
+
+/** Gives person `index` of the household (not the owner) an account that joined the group as them, as an accepted invitation does. */
+export async function joinAs(household: Household, index: number): Promise<Principal> {
+  const person = household.people[index]
+  if (!person || index === 0) throw new Error(`no placeholder at ${index}`)
+  const account = principal(`u-${person.id}`, { name: person.name })
+  await tx(async (db) => {
+    await db.insert(user).values(userRows([account], { verified: true }))
+    await db.insert(memberships).values({ userId: account.userId, groupId: household.groupId, role: 'member', participantId: person.id })
+  })
+  return account
+}
+
+/** Signs `context` in as `account`. */
+export async function signInAs(context: BrowserContext, baseURL: string, account: Principal): Promise<void> {
+  const cookie = await withDb((db) => signIn(db, { userId: account.userId, secret, baseUrl: baseURL }))
+  await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseURL, httpOnly: true, sameSite: 'Lax' }])
 }
 
 /** An account with no group and no expense, signed in, as its first Google sign-in leaves it. */

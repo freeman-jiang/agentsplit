@@ -103,7 +103,7 @@ A receipt counts against the account that uploaded it until someone deletes it f
 
 ## Tools
 
-The 23 tools, in the order that `tools/list` gives them. Read tools need `agentsplit:read`; write tools also need `agentsplit:write`.
+The 24 tools, in the order that `tools/list` gives them. Read tools need `agentsplit:read`; write tools also need `agentsplit:write`.
 
 A `groupId` argument takes the group's ID or its current slug in any case. A slug the group gave up names no group, and any group can claim it. Every result names the group by its ID.
 
@@ -115,9 +115,10 @@ A `groupId` argument takes the group's ID or its current slug in any case. A slu
 | `get_expense_options` | read | The caller's named groups, the verified people who share access with the caller, and the caller's account ID. |
 | `update_profile` | write | Set the caller's one global display name. History keeps the old names. |
 | `list_groups` | read | The caller's named groups, with pagination. |
-| `get_group` | read | A group or private context: revision, participants, members and roles, pending invitations (admins), links, and referenced participant IDs. |
+| `get_group` | read | A group or private context: revision, participants, deleted participants, members and roles, pending invitations (admins), links, and referenced participant IDs. |
 | `create_group` | write | Create a group. The creator becomes admin and a participant. |
 | `update_group` | write | Admins: change settings, the slug or participants, with the current `expectedRevision`. |
+| `delete_participant` | write | Admins: delete a participant; their access ends, and their expenses, balances and history keep them. |
 | `manage_group_access` | write | Join with an invitation, leave, and (admins) invite, revoke, remove members, set roles, bind a legacy member, or renew a private invitation. |
 | `list_expenses` | read | A group's expenses, with filters and pagination, now or at a past point in history. `filter` matches the title, the vendor or the notes. |
 | `get_expense` | read | One expense with payers, splits, attribution and receipt download URLs, now or at a past revision. A receipt that was deleted for good has `deleted` and no download URL. |

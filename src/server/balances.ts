@@ -111,10 +111,10 @@ export const totalsJson = sql`coalesce((SELECT json_agg(json_build_object('curre
 
 /** Every participant of the group, by display name, and the balances per currency, in one statement that also checks membership. */
 export async function groupBalances(db: Db, data: { principal: Principal; groupId: string; currency?: CurrencyCode | undefined }) {
-  const result = await db.execute<{ active: boolean; participants: string[]; sums: BalanceSum[] }>(sql`
+  const result = await db.execute<{ active: boolean; participants: { id: string; deleted: boolean }[]; sums: BalanceSum[] }>(sql`
     WITH ${memberCte(data)}
     SELECT g.active,
-      coalesce((SELECT json_agg(p.id ORDER BY p.name, p.id) FROM (${displayNames(sql`g.id`)}) p), '[]') AS participants,
+      coalesce((SELECT json_agg(json_build_object('id', p.id, 'deleted', p.deleted_at IS NOT NULL) ORDER BY p.name, p.id) FROM (${displayNames(sql`g.id`)}) p), '[]') AS participants,
       ${balanceSums({ group: sql`g.id`, currency: data.currency })} AS sums
     FROM g
   `)
@@ -125,7 +125,8 @@ export async function groupBalances(db: Db, data: { principal: Principal; groupI
 /**
  * Balances and suggested settlements per currency (P-BAL-01..22, P-BAL-24,
  * P-BAL-26). Every participant of the group is listed in each currency, at
- * zero when they have no part in it (P-BAL-44).
+ * zero when they have no part in it (P-BAL-44). A deleted person is listed
+ * only in a currency where their balance is not settled.
  */
 export async function listBalances(db: Db, data: { principal: Principal; groupId: string; currency?: CurrencyCode }) {
   const { participants, balances } = await groupBalances(db, data)
@@ -135,9 +136,9 @@ export async function listBalances(db: Db, data: { principal: Principal; groupId
       const text = (amount: bigint) => formatMinor({ amount: minor(amount), currency })
       return {
         currency,
-        balances: participants.map((participantId) => {
+        balances: participants.flatMap(({ id: participantId, deleted }) => {
           const b = byPerson.get(participantId) ?? zero
-          return { participantId, paid: text(b.paid), owed: text(b.owed), net: text(b.net) }
+          return deleted && b.net === 0n ? [] : [{ participantId, paid: text(b.paid), owed: text(b.owed), net: text(b.net) }]
         }),
         settlements: transfersOf({ currency, byPerson }),
       }

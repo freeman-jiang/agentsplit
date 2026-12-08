@@ -240,5 +240,5 @@ function PrivateExpense(props: { id: string; people: readonly Person[]; selfId: 
       else await navigate({ to: '/expenses/$expenseId', params: { expenseId: id } })
     },
   }
-  return <ExpenseForm mode="create" expenseId={id} participants={people.map((p) => ({ id: p.id, name: p.name }))} reference={props.reference} target={target} initial={initial} />
+  return <ExpenseForm mode="create" expenseId={id} participants={people.map((p) => ({ id: p.id, name: p.name, deletedAt: null }))} reference={props.reference} target={target} initial={initial} />
 }

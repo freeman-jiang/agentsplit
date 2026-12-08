@@ -207,8 +207,9 @@ describe('tool advertisement', () => {
   it('advertises the current names, annotations, scopes and input fields', async () => {
     const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
     const tools = (r.body as { result: { tools: Advertised[] } }).result.tools
-    // v2 adds the storage tools at the end; every current tool keeps its place.
-    expect(tools.map((t) => t.name)).toEqual([...current.tools.map((t) => t.name), 'get_storage_usage', 'list_receipts', 'delete_receipts'])
+    // v2 adds delete_participant after update_group and the storage tools at the end; every current tool keeps its order.
+    const names = current.tools.flatMap((t) => (t.name === 'update_group' ? [t.name, 'delete_participant'] : [t.name]))
+    expect(tools.map((t) => t.name)).toEqual([...names, 'get_storage_usage', 'list_receipts', 'delete_receipts'])
     for (const before of current.tools as unknown as Advertised[]) {
       const now = tools.find((t) => t.name === before.name)
       if (!now) throw new Error(before.name)

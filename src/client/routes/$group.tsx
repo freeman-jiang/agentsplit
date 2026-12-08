@@ -16,6 +16,7 @@ import type { FileRoutesById } from '~/client/routeTree.gen'
 import { Skeleton } from '~/client/ui/skeleton'
 import type { CurrencyBalances, Participant } from '~/shared/api'
 import { groupPath, groupRef } from '~/shared/groups'
+import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 export const Route = createFileRoute('/$group')({
   /** Every group page reads the group by its ID, from `groupId` in the route context. */
@@ -233,15 +234,17 @@ function BalanceDetails(props: { entry: Entry; participants: ReadonlyArray<typeo
   const { entry, participants, participantId } = props
   const currency = entry.currency
   const nets = new Map(entry.balances.map((b) => [b.participantId, b.net]))
+  // The balances list a deleted person only while they have a balance to settle.
+  const people = selectable({ people: participants, keep: nets.keys() })
   return (
     <div className="space-y-4">
       <ul className="space-y-3" aria-label={`${currency} balance of each person`}>
-        {participants.map((person) => {
+        {people.map((person) => {
           const total = nets.get(person.id) ?? '0'
           return (
             <li key={person.id} className="space-y-0.5" data-testid="summary-participant" data-participant={person.name}>
               <div className="text-sm font-medium break-words">
-                {person.name}
+                {personLabel(person)}
                 {person.id === participantId && <span className="font-normal text-muted-foreground"> (you)</span>}
               </div>
               <div className={cn('text-sm tabular-nums', NET_CLASS[netTone(total)])} data-testid="summary-net">
@@ -252,7 +255,7 @@ function BalanceDetails(props: { entry: Entry; participants: ReadonlyArray<typeo
           )
         })}
       </ul>
-      <RailSettlements currency={currency} settlements={entry.settlements} names={new Map(participants.map((p) => [p.id, p.name]))} viewer={participantId} />
+      <RailSettlements currency={currency} settlements={entry.settlements} names={labelsOf(participants)} viewer={participantId} />
     </div>
   )
 }

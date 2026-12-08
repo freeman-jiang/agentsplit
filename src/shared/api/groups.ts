@@ -51,10 +51,12 @@ export const Person = Schema.Struct({
   email: Schema.NullOr(Schema.String),
   role: Schema.NullOr(RoleSchema),
   userId: Schema.NullOr(Schema.String),
-  /** Pays or shares in any expense, deleted ones included: the person cannot be removed. */
+  /** Pays or shares in any expense, deleted ones included. */
   inExpenses: Schema.Boolean,
-  /** Bound to an account, now or before, or named by an invitation: cannot be renamed or removed. */
+  /** Bound to an account, now or before, or named by an open invitation: cannot be renamed. */
   reserved: Schema.Boolean,
+  /** When an admin deleted the person; null for the people of the group now. */
+  deletedAt: Schema.NullOr(Timestamp),
 })
 
 export const Invitation = Schema.Struct({
@@ -100,8 +102,9 @@ export const GroupChanges = Schema.Struct({
   information: Schema.optionalKey(Information),
   defaultCurrency: Schema.optionalKey(CurrencyCodeSchema),
   /**
-   * The full list of people: entries with an ID keep that person (and may rename
-   * them), entries without one add a person, and people left out are removed.
+   * The full list of people who are not deleted: entries with an ID keep that
+   * person (and may rename them), and entries without one add a person. Every
+   * current person must be in the list; groups.deletePerson removes one.
    */
   participants: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: Schema.optionalKey(Id), name: PersonName })).check(Schema.isBetweenLength(1, LIMITS.participantsPerGroup)),
@@ -159,6 +162,12 @@ export class GroupsApi extends RpcGroup.make(
   }),
   Rpc.make('groups.update', {
     payload: { groupId: Id, expectedRevision: Schema.Number, idempotencyKey: IdempotencyKey, changes: GroupChanges },
+    success: GroupWritten,
+    error: WriteError,
+  }),
+  /** Deletes a person (admins only): their access ends, and the ledger keeps them, marked as deleted. */
+  Rpc.make('groups.deletePerson', {
+    payload: { groupId: Id, expectedRevision: Schema.Number, idempotencyKey: IdempotencyKey, participantId: Id },
     success: GroupWritten,
     error: WriteError,
   }),

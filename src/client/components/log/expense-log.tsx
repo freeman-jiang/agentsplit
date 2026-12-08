@@ -11,7 +11,8 @@ import type { Activity } from '~/shared/api'
 import { isBaseline } from '~/shared/history'
 import { ActivityRevision } from './revision'
 
-type Props = { groupId: string; expenseId: string }
+/** `deletedPeople`: the IDs of the group's deleted people (see ActivityRevision). */
+type Props = { groupId: string; expenseId: string; deletedPeople: ReadonlySet<string> }
 
 export function ExpenseLog(props: Props) {
   const [open, setOpen] = useState(false)
@@ -31,7 +32,7 @@ function what(entry: typeof Activity.Type) {
   return `${action} by ${entry.actorName ?? (entry.source === 'system' ? 'the recurring schedule' : 'unknown author')}`
 }
 
-function Entries({ groupId, expenseId }: Props) {
+function Entries({ groupId, expenseId, deletedPeople }: Props) {
   // Pages after the first reuse its boundary, and an open log does not read again on focus, so edits made while it is open do not shift it (P-HIST-83).
   const query = useInfiniteQuery({ ...activitiesQuery(groupId, { expenseId }), refetchOnWindowFocus: false })
   if (query.error && !query.data)
@@ -57,7 +58,7 @@ function Entries({ groupId, expenseId }: Props) {
               <time dateTime={entry.time}>{formatMoment.dateTime(entry.time)}</time>
             </p>
             <p className="my-1 text-sm">{what(entry)}</p>
-            <ActivityRevision activity={entry} groupId={groupId} />
+            <ActivityRevision activity={entry} groupId={groupId} deletedPeople={deletedPeople} />
           </li>
         ))}
       </ol>

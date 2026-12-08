@@ -267,6 +267,28 @@ describe('groups and access', () => {
     expect(member).toMatchObject({ code: 'FORBIDDEN', message: 'Only group admins can edit group settings' })
   })
 
+  it('deletes a participant: get_group lists them apart, and expenses can no longer add them', async () => {
+    const hh = await household('delete')
+    const owner = hh.owner.headers
+    await create({ groupId: hh.groupId, headers: owner, expense: mcpExpense({ paidBy: hh.pa, people: [hh.pa, hh.pb] }) })
+    const before = await checked('get_group', { groupId: hh.groupId }, owner)
+    const revision = (before['group'] as { revision: number }).revision
+    const member = await h.mcp.failure({ name: 'delete_participant', args: { groupId: hh.groupId, participantId: hh.pc, expectedRevision: revision }, headers: hh.member.headers })
+    expect(member).toMatchObject({ code: 'FORBIDDEN', message: 'Only group admins can delete people' })
+
+    const deleted = await checked('delete_participant', { groupId: hh.groupId, participantId: hh.pb, expectedRevision: revision }, owner)
+    const group = deleted['group'] as { revision: number; participants: { id: string; name: string }[]; deletedParticipants: { id: string; name: string; deletedAt: string }[] }
+    expect(group.revision).toBe(revision + 1)
+    expect(group.participants.map((p) => p.id)).toEqual([hh.pa, hh.pc])
+    expect(group.deletedParticipants).toEqual([{ id: hh.pb, name: 'Bob', groupId: hh.groupId, deletedAt: expect.any(String) }])
+    // The member's keys lose access with the membership.
+    expect((await h.mcp.failure({ name: 'get_group', args: { groupId: hh.groupId }, headers: hh.member.headers })).code).toBe('FORBIDDEN')
+    // update_group takes the current participants back as they are.
+    await checked('update_group', { groupId: hh.groupId, expectedRevision: revision + 1, changes: { participants: group.participants.map((p) => ({ id: p.id, name: p.name })) } }, owner)
+    const refused = await h.mcp.failure({ name: 'create_expense', args: { groupId: hh.groupId, expenseId: newExpenseId(), expense: mcpExpense({ paidBy: hh.pa, people: [hh.pa, hh.pb] }) }, headers: owner })
+    expect(refused).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('Bob was deleted from this group') })
+  })
+
   it('invites by email, joins with the link, and answers joined only for a join', async () => {
     const hh = await household('invite')
     const { groupId, pc } = hh

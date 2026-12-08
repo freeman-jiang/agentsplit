@@ -77,7 +77,12 @@ export const Me = Schema.Struct({
   email: Schema.String,
 })
 
-export const Participant = Schema.Struct({ id: Schema.String, name: Schema.String })
+/**
+ * A person of a group. `deletedAt` is set when an admin deleted them: their
+ * expenses, balances and history keep naming them, but no new expense can
+ * include them, except a payment that settles their balance.
+ */
+export const Participant = Schema.Struct({ id: Schema.String, name: Schema.String, deletedAt: Schema.NullOr(Timestamp) })
 
 export const GroupSummary = Schema.Struct({
   id: Schema.String,

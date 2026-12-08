@@ -1,5 +1,5 @@
-// Group tools: list_groups, get_group, create_group, update_group and
-// manage_group_access, with the current app's inputs and output shapes
+// Group tools: list_groups, get_group, create_group, update_group,
+// delete_participant and manage_group_access, with the current app's inputs and output shapes
 // (src/trpc/routers/groups/*, src/lib/group-access.ts). They call the groups
 // and ungrouped services, which check access and write the log.
 import { Result, Schema } from 'effect'
@@ -17,7 +17,7 @@ import type { Principal } from '../../core/access'
 import { renewPrivateInvitation } from '../../ungrouped'
 import { defineTool } from './registry'
 import { PageLimit, trimmed } from './inputs'
-import { DateTime, GroupFields, groupFields, GroupParticipant, Id, NonNegativeInt, NullableString, optional } from './wire'
+import { DateTime, DeletedParticipant, GroupFields, groupFields, GroupParticipant, Id, NonNegativeInt, NullableString, optional } from './wire'
 
 export const listGroups = defineTool({
   name: 'list_groups',
@@ -45,17 +45,32 @@ export const listGroups = defineTool({
   },
 })
 
-/** A group as get_group and the group writes show it, from the groups service (which checks the membership). */
+/**
+ * A group as get_group and the group writes show it, from the groups service
+ * (which checks the membership). `participants` are the people now, the list
+ * update_group takes back; deleted people, whom expenses and balances may
+ * still name, are apart in `deletedParticipants`.
+ */
 async function readGroup(db: Db, data: { principal: Principal; groupId: string }) {
   const g = await groups.getGroupDetails(db, data)
-  return { ...g, wire: { ...groupFields(g), participants: g.people.map((p) => ({ id: p.id, name: p.name, groupId: g.id })) } }
+  const person = (p: (typeof g.people)[number]) => ({ id: p.id, name: p.name, groupId: g.id })
+  return {
+    ...g,
+    wire: {
+      ...groupFields(g),
+      participants: g.people.filter((p) => p.deletedAt === null).map(person),
+      deletedParticipants: g.people.flatMap((p) => (p.deletedAt === null ? [] : [{ ...person(p), deletedAt: p.deletedAt }])),
+    },
+  }
 }
+
+const GroupWire = Schema.Struct({ ...GroupFields, participants: Schema.Array(GroupParticipant), deletedParticipants: Schema.Array(DeletedParticipant) })
 
 export const getGroup = defineTool({
   name: 'get_group',
   kind: 'read',
   description:
-    'Read group or private accounting-context details (context.kind and context.expenseId distinguish them), its revision, participant IDs, member roles, pending invitations (admins only), group/export links, and participant IDs referenced by expenses. access.participantId is your fixed identity (null means an admin must bind a legacy account). Each member is tied to one participant, but any member may record another participant as payer; authenticated authorship remains separate.',
+    'Read group or private accounting-context details (context.kind and context.expenseId distinguish them), its revision, participant IDs, member roles, pending invitations (admins only), group/export links, and participant IDs referenced by expenses. group.deletedParticipants lists people an admin deleted, with deletedAt: expenses, balances and history may still name them, but do not add them to new expenses (a payment that settles their balance is allowed) or to update_group. access.participantId is your fixed identity (null means an admin must bind a legacy account). Each member is tied to one participant, but any member may record another participant as payer; authenticated authorship remains separate.',
   input: Schema.Struct({ groupId: IdInput }),
   strict: [''],
   output: Schema.Struct({
@@ -69,7 +84,7 @@ export const getGroup = defineTool({
         Schema.Struct({ id: Id, email: Schema.String, expiresAt: DateTime, participantId: NullableString, participantName: NullableString }),
       ),
     }),
-    group: Schema.Struct({ ...GroupFields, participants: Schema.Array(GroupParticipant) }),
+    group: GroupWire,
     participantsWithExpenses: Schema.Array(Id),
     links: Schema.Struct({ share: Schema.String, csv: Schema.String, json: Schema.String }),
   }),
@@ -97,7 +112,7 @@ export const getGroup = defineTool({
 
 // ---------- writes ----------
 
-const GroupWritten = Schema.Struct({ groupId: Id, group: Schema.Struct({ ...GroupFields, participants: Schema.Array(GroupParticipant) }) })
+const GroupWritten = Schema.Struct({ groupId: Id, group: GroupWire })
 
 /** The group as a write leaves it, in the same transaction. */
 const written = async (db: Db, data: { principal: Principal; groupId: string }): Promise<typeof GroupWritten.Encoded> => {
@@ -175,7 +190,7 @@ export const updateGroup = defineTool({
   name: 'update_group',
   kind: 'write',
   description:
-    'Admins only: edit group settings (including optional unique slug) or participants using a partial changes object and the current expectedRevision from get_group. Omitted fields stay unchanged. Existing participant IDs preserve identities; entries without IDs create participants. Historical participants cannot be erased. currencyCode must be a supported code.',
+    'Admins only: edit group settings (including optional unique slug) or participants using a partial changes object and the current expectedRevision from get_group. Omitted fields stay unchanged. changes.participants is the full list of current participants (group.participants, never deletedParticipants): existing participant IDs preserve identities and may be renamed, and entries without IDs create participants. A participant left out is an error; use delete_participant to remove one. currencyCode must be a supported code.',
   input: Schema.Struct({
     groupId: IdInput,
     changes: Schema.Struct({
@@ -203,6 +218,20 @@ export const updateGroup = defineTool({
     }
     const updated = await groups.updateGroup(db, { principal, groupId: input.groupId, expectedRevision: input.expectedRevision, idempotencyKey: null, changes })
     return written(db, { principal, groupId: updated.id })
+  },
+})
+
+export const deleteParticipant = defineTool({
+  name: 'delete_participant',
+  kind: 'write',
+  description:
+    'Admins only: delete a participant from a named group with the current expectedRevision from get_group. Their membership ends and their open invitations are revoked. Their expenses, balances and history stay unchanged and keep naming them; get_group then lists them in group.deletedParticipants. You cannot delete yourself (leave with manage_group_access instead), and this cannot be undone.',
+  input: Schema.Struct({ groupId: IdInput, participantId: IdInput, expectedRevision: NonNegativeInt }),
+  strict: [''],
+  output: GroupWritten,
+  run: async ({ db, principal }, input) => {
+    const deleted = await groups.deletePerson(db, { principal, groupId: input.groupId, participantId: input.participantId, expectedRevision: input.expectedRevision, idempotencyKey: null })
+    return written(db, { principal, groupId: deleted.id })
   },
 })
 

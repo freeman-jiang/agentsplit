@@ -12,7 +12,6 @@ import { balanceDrift, listBalances } from '~/server/balances'
 import { makeDb } from '~/server/core/db'
 import { emptyDatabase } from '../kit/database'
 import { principal, userRows } from '../kit/people'
-import { seedGroup } from '../kit/seed'
 
 let database: Awaited<ReturnType<typeof emptyDatabase>>
 let before = ''
@@ -44,9 +43,12 @@ describe('migration 0020', () => {
     try {
       const db = makeDb(client)
       await db.insert(user).values(userRows([alice]))
-      await db.transaction((tx) =>
-        seedGroup(tx, { groupId: 'mg', slug: null, name: 'Home', people: [{ id: 'mg-a', name: 'Alice' }, { id: 'mg-b', name: 'Bob' }], creator: alice, members: [{ userId: alice.userId, participantId: 'mg-a', role: 'admin' }] }),
-      )
+      // Plain SQL, because the app's code writes the columns of the newest schema (participants.deleted_at, 0023).
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`INSERT INTO groups (id, kind, name, default_currency, revision) VALUES ('mg', 'named', 'Home', 'USD', 1)`)
+        await tx.execute(sql`INSERT INTO participants (id, group_id, name) VALUES ('mg-a', 'mg', 'Alice'), ('mg-b', 'mg', 'Bob')`)
+        await tx.execute(sql`INSERT INTO memberships (user_id, group_id, role, participant_id) VALUES (${alice.userId}, 'mg', 'admin', 'mg-a')`)
+      })
       // Expenses from before history (revision 0), as imported rows are: live in two currencies, and one deleted.
       await db.transaction(async (tx) => {
         for (const [id, currency, amount, deleted] of [['mg-1', 'USD', 9000, false], ['mg-2', 'EUR', 500, false], ['mg-3', 'USD', 7000, true]] as const) {

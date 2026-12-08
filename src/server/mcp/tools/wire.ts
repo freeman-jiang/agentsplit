@@ -232,6 +232,8 @@ export const GroupFields = {
   createdAt: DateTime,
 }
 export const GroupParticipant = Schema.Struct({ id: Id, name: Schema.String, groupId: Id })
+/** A participant an admin deleted: expenses, balances and history may still name them. */
+export const DeletedParticipant = Schema.Struct({ ...GroupParticipant.fields, deletedAt: DateTime })
 
 // ---------- expenses ----------
 

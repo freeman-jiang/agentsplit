@@ -17,6 +17,7 @@ export const MCP_TOOL_NAMES = [
   'get_group',
   'create_group',
   'update_group',
+  'delete_participant',
   'manage_group_access',
   'list_expenses',
   'get_expense',

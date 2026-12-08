@@ -5,6 +5,7 @@ import { SuggestedPayments } from '~/client/components/balance/settlements'
 import { balancesQuery } from '~/client/queries/expenses'
 import { groupQuery } from '~/client/queries/groups'
 import { Skeleton } from '~/client/ui/skeleton'
+import { labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/$group/balances')({
   // Fresh balances each time the tab opens (P-BAL-50).
@@ -24,7 +25,7 @@ function BalancesTab() {
   const { groupId } = Route.useRouteContext()
   const { data: g } = useSuspenseQuery(groupQuery(groupId))
   const { data } = useSuspenseQuery(balancesQuery(groupId))
-  const names = new Map(g.participants.map((p) => [p.id, p.name]))
+  const names = labelsOf(g.participants)
   return (
     <div className="flex flex-col gap-6">
       <SuggestedPayments currencies={data.currencies} names={names} group={group} viewer={g.participantId} />

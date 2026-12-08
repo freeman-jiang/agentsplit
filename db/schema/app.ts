@@ -88,6 +88,8 @@ export const participants = pgTable(
       .references(() => groups.id, { onDelete: 'restrict' }),
     name: text().notNull(),
     createdAt: now(),
+    // Nullable: set when an admin deletes the person (a tombstone; rows are never removed, because the ledger and the history name them).
+    deletedAt: timestamp({ withTimezone: true, mode: 'date' }),
   },
   (t) => [unique('participants_id_group').on(t.id, t.groupId), index().on(t.groupId)],
 )
