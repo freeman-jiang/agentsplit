@@ -3,7 +3,8 @@
 
   # The revision that ~/dots/flake.lock pinned when this was set. Dots moves its own
   # pin, so the two can differ; bump this one only on purpose. It also fixes Bun,
-  # which @types/bun follows (scripts/check-bun-version.ts).
+  # which @types/bun follows (scripts/check-bun-version.ts). Bun is also the type
+  # checker (`bun check`, from Bun 1.4.3), so a new Bun can change the type errors.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
   # The operating system of the host (nix/host). The lock holds one revision of
   # its release branch; deploy-host moves it to the head of the branch

@@ -11,7 +11,7 @@ Run every command inside the dev shell, from the repository root: `direnv exec .
 | Install the dependencies | `bun install --frozen-lockfile` |
 | Production build (client, server bundle, migrations) | `bun run build` |
 | Bundle budget and no Effect in the client (after the build) | `bun scripts/check-bundle.ts` |
-| Type check (after the build, which generates the route tree) | `bun run check-types` |
+| Type check with `bun check` (after the build, which generates the route tree) | `bun run check-types` |
 | Unit and database tests | `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5437/agentsplit_test_<area> bun run test` |
 | End-to-end tests, built server | `./scripts/e2e.sh` |
 | Apply migrations locally | `DATABASE_URL=postgresql://postgres@127.0.0.1:5437/<db> bun db/migrate.ts` |
