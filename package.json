@@ -7,7 +7,7 @@
     "dev": "vite",
     "dev:server": "bun --watch src/server/main/server.ts",
     "build": "vite build && bun scripts/build-server.ts",
-    "check-types": "tsc --noEmit -p tsconfig.json",
+    "check-types": "bun check --no-script -p tsconfig.json",
     "test": "vitest run"
   },
   "trustedDependencies": [],
@@ -51,7 +51,6 @@
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
     "tailwindcss": "4.3.3",
-    "typescript": "7.0.2",
     "vite": "8.3.5",
     "vitest": "5.0.5"
   }

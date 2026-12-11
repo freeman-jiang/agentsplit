@@ -26,8 +26,8 @@ let
   # reports. The x86_64 hash was taken on aarch64 with `--cpu=x64`
   # (`nix build .#agentsplit.nodeModules-x86_64`), which installs the same files.
   nodeModulesHashes = {
-    aarch64-linux = "sha256-YGpJa+ALzEGvbdm5zRXZblt4zRA9eNKiWtJ842KFLWg=";
-    x86_64-linux = "sha256-IAsTvSkGz+wXKjixynYFBAvh9xgYovXhqQ/vfpy0/W8=";
+    aarch64-linux = "sha256-wFYIO23zmhEsCmsH7URLCkeOkWk7MGQ4hRYonLRWHps=";
+    x86_64-linux = "sha256-PxKolttvl3xtiALeFkkUEfbuzSy1/eM1+JzeORQpWWg=";
   };
   bunCpu = {
     aarch64-linux = "arm64";
