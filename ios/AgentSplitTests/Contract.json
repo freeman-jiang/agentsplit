@@ -1,0 +1,311 @@
+{
+  "expense": {
+    "id": "weekend-bill-12",
+    "groupId": "weekend",
+    "title": "Dinner by the lake",
+    "vendor": "The Boathouse",
+    "amount": "128.50",
+    "currencyCode": "USD",
+    "createdAt": "2026-12-12T20:54:57.421Z",
+    "categoryId": 8,
+    "paidById": "weekend0",
+    "originalAmount": null,
+    "originalCurrency": null,
+    "conversionRate": null,
+    "notes": "Pasta, dessert and tip.",
+    "recurringExpenseLinkId": null,
+    "deletedAt": null,
+    "revision": 1,
+    "isReimbursement": false,
+    "splitMode": "EVENLY",
+    "recurrenceRule": "NONE",
+    "expenseDate": "2026-12-12T00:00:00.000Z",
+    "attribution": {
+      "createdAt": "2026-12-12T20:54:57.425Z",
+      "createdBy": {
+        "userId": "alex",
+        "name": "Alex",
+        "source": "web"
+      },
+      "updatedBy": null
+    },
+    "paidBy": {
+      "id": "weekend0",
+      "name": "Alex",
+      "groupId": "weekend"
+    },
+    "payers": [
+      {
+        "participantId": "weekend0",
+        "name": "Alex",
+        "amount": "128.50"
+      }
+    ],
+    "paidFor": [
+      {
+        "expenseId": "weekend-bill-12",
+        "participantId": "weekend0",
+        "shares": "1"
+      },
+      {
+        "expenseId": "weekend-bill-12",
+        "participantId": "weekend1",
+        "shares": "1"
+      },
+      {
+        "expenseId": "weekend-bill-12",
+        "participantId": "weekend2",
+        "shares": "1"
+      },
+      {
+        "expenseId": "weekend-bill-12",
+        "participantId": "weekend3",
+        "shares": "1"
+      }
+    ],
+    "category": {
+      "id": 8,
+      "name": "Dining Out",
+      "grouping": "Food and Drink"
+    },
+    "documents": [],
+    "recurringExpenseLink": null
+  },
+  "summary": {
+    "id": "weekend-bill-12",
+    "title": "Dinner by the lake",
+    "vendor": "The Boathouse",
+    "amount": "128.50",
+    "currencyCode": "USD",
+    "createdAt": "2026-12-12T20:54:57.421Z",
+    "originalAmount": null,
+    "originalCurrency": null,
+    "isReimbursement": false,
+    "splitMode": "EVENLY",
+    "recurrenceRule": "NONE",
+    "expenseDate": "2026-12-12T00:00:00.000Z",
+    "attribution": {
+      "createdAt": "2026-12-12T20:54:57.425Z",
+      "createdBy": {
+        "userId": "alex",
+        "name": "Alex",
+        "source": "web"
+      },
+      "updatedBy": null
+    },
+    "paidBy": {
+      "id": "weekend0",
+      "name": "Alex"
+    },
+    "payers": [
+      {
+        "participant": {
+          "id": "weekend0",
+          "name": "Alex"
+        },
+        "amount": "128.50"
+      }
+    ],
+    "paidFor": [
+      {
+        "participant": {
+          "id": "weekend0",
+          "name": "Alex"
+        },
+        "shares": "1"
+      },
+      {
+        "participant": {
+          "id": "weekend1",
+          "name": "Maya"
+        },
+        "shares": "1"
+      },
+      {
+        "participant": {
+          "id": "weekend2",
+          "name": "Theo"
+        },
+        "shares": "1"
+      },
+      {
+        "participant": {
+          "id": "weekend3",
+          "name": "Sam"
+        },
+        "shares": "1"
+      }
+    ],
+    "category": {
+      "id": 8,
+      "name": "Dining Out",
+      "grouping": "Food and Drink"
+    },
+    "_count": {
+      "documents": 0
+    }
+  },
+  "bucket": {
+    "currencyCode": "USD",
+    "balances": {
+      "weekend3": {
+        "paid": "0.00",
+        "paidFor": "180.71",
+        "total": "-180.71"
+      },
+      "weekend0": {
+        "paid": "436.34",
+        "paidFor": "0.00",
+        "total": "436.34"
+      },
+      "weekend2": {
+        "paid": "0.00",
+        "paidFor": "188.51",
+        "total": "-188.51"
+      },
+      "weekend1": {
+        "paid": "0.00",
+        "paidFor": "67.12",
+        "total": "-67.12"
+      }
+    },
+    "reimbursements": [
+      {
+        "from": "weekend3",
+        "to": "weekend0",
+        "amount": "180.71"
+      },
+      {
+        "from": "weekend2",
+        "to": "weekend0",
+        "amount": "188.51"
+      },
+      {
+        "from": "weekend1",
+        "to": "weekend0",
+        "amount": "67.12"
+      }
+    ]
+  },
+  "get_group": {
+    "group": {
+      "id": "weekend",
+      "name": "Lake weekend",
+      "slug": "weekend",
+      "information": null,
+      "revision": 1,
+      "currency": "$",
+      "currencyCode": "USD",
+      "createdAt": "2026-12-12T20:54:57.393Z",
+      "participants": [
+        {
+          "id": "weekend0",
+          "name": "Alex",
+          "groupId": "weekend"
+        },
+        {
+          "id": "weekend1",
+          "name": "Maya",
+          "groupId": "weekend"
+        },
+        {
+          "id": "weekend2",
+          "name": "Theo",
+          "groupId": "weekend"
+        },
+        {
+          "id": "weekend3",
+          "name": "Sam",
+          "groupId": "weekend"
+        }
+      ],
+      "deletedParticipants": []
+    },
+    "access": {
+      "participantId": "weekend0"
+    }
+  },
+  "list_groups": {
+    "groups": [
+      {
+        "id": "weekend",
+        "name": "Lake weekend",
+        "slug": "weekend",
+        "information": null,
+        "revision": 1,
+        "currency": "$",
+        "currencyCode": "USD",
+        "createdAt": "2026-12-12T20:54:57.393Z",
+        "_count": {
+          "participants": 4
+        }
+      },
+      {
+        "id": "apartment",
+        "name": "Apartment",
+        "slug": "apartment",
+        "information": null,
+        "revision": 1,
+        "currency": "$",
+        "currencyCode": "USD",
+        "createdAt": "2026-12-12T20:54:57.383Z",
+        "_count": {
+          "participants": 3
+        }
+      },
+      {
+        "id": "studio",
+        "name": "Studio",
+        "slug": "studio",
+        "information": null,
+        "revision": 1,
+        "currency": "$",
+        "currencyCode": "USD",
+        "createdAt": "2026-12-12T20:54:57.359Z",
+        "_count": {
+          "participants": 2
+        }
+      }
+    ],
+    "hasMore": false,
+    "nextCursor": 100
+  },
+  "get_participant_balances": {
+    "totals": [
+      {
+        "currencyCode": "USD",
+        "amount": "360.19"
+      }
+    ],
+    "unboundGroupIds": [],
+    "balances": [
+      {
+        "groupId": "apartment",
+        "groupName": "Apartment",
+        "currency": "$",
+        "currencyCode": "USD",
+        "participantId": "apartment0",
+        "participantName": "Alex",
+        "amount": "-52.15"
+      },
+      {
+        "groupId": "weekend",
+        "groupName": "Lake weekend",
+        "currency": "$",
+        "currencyCode": "USD",
+        "participantId": "weekend0",
+        "participantName": "Alex",
+        "amount": "436.34"
+      },
+      {
+        "groupId": "studio",
+        "groupName": "Studio",
+        "currency": "$",
+        "currencyCode": "USD",
+        "participantId": "studio0",
+        "participantName": "Alex",
+        "amount": "-24.00"
+      }
+    ]
+  }
+}
