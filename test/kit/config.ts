@@ -8,6 +8,7 @@ export const testSettings = (over: Partial<AppSettings> = {}): AppSettings => ({
   baseUrl: BASE,
   secret: SECRET,
   googleClientId: 'test-google',
+  googleIosClientId: undefined,
   googleClientSecret: 'test-google-secret',
   bootstrapEmail: undefined,
   perfInstrumentation: false,

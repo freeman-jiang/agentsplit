@@ -9,6 +9,8 @@ export type AuthSettings = {
   readonly secret: string
   readonly googleClientId: string
   readonly googleClientSecret: string
+  /** GOOGLE_IOS_CLIENT_ID: the iPhone app's OAuth client, whose ID tokens sign in too; unset, only the web client signs in. */
+  readonly googleIosClientId: string | undefined
   /** The verified email that may claim the groups created before accounts existed. */
   readonly bootstrapEmail: string | undefined
 }
@@ -74,6 +76,7 @@ export function readSettings(env: Env): ServerSettings {
       secret,
       googleClientId: required('GOOGLE_CLIENT_ID'),
       googleClientSecret: required('GOOGLE_CLIENT_SECRET'),
+      googleIosClientId: optional('GOOGLE_IOS_CLIENT_ID'),
       bootstrapEmail: optional('AUTH_BOOTSTRAP_EMAIL'),
       // Off in every deployment; only performance runs set it, as in the current app.
       perfInstrumentation: flag('PERF_INSTRUMENTATION'),

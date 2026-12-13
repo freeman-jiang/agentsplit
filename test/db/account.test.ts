@@ -341,6 +341,72 @@ describe('sign-in destination', () => {
     expect([...new Set(google.searchParams.get('scope')?.split(' '))].sort()).toEqual(['email', 'openid', 'profile'])
     for (const bad of ['/\\evil.example', '//evil.example', 'https://evil.example/']) expect({ bad, status: (await start(bad)).status }).toEqual({ bad, status: 403 })
   })
+
+  it('keeps the web client for the browser sign-in when the iPhone client is set too', async () => {
+    await db.delete(auth.rateLimit)
+    const both = createAuth({ ...testSettings({ googleIosClientId: 'test-google-ios' }), db })
+    const started = await both.handler(
+      new Request(`${BASE}/api/auth/sign-in/social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE },
+        body: JSON.stringify({ provider: 'google', callbackURL: '/' }),
+      }),
+    )
+    expect(started.status).toBe(200)
+    const { url } = (await started.json()) as { url: string }
+    expect(new URL(url).searchParams.get('client_id')).toBe('test-google')
+  })
+
+  it("accepts a Google ID token for the iPhone app's client only when that client is set", async () => {
+    // A stand-in for Google's signing key: the server fetches it from Google's key URL.
+    const keys = await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )
+    const jwk = { ...(await crypto.subtle.exportKey('jwk', keys.publicKey)), kid: 'test-key', alg: 'RS256', use: 'sig' }
+    const realFetch = globalThis.fetch
+    const certs = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      return url === 'https://www.googleapis.com/oauth2/v3/certs' ? Promise.resolve(Response.json({ keys: [jwk] })) : realFetch(input, init)
+    })
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const idToken = async (audience: string) => {
+      const now = Math.floor(Date.now() / 1000)
+      const unsigned = `${part({ alg: 'RS256', kid: 'test-key', typ: 'JWT' })}.${part({
+        iss: 'https://accounts.google.com',
+        sub: 'google-iphone-user',
+        aud: audience,
+        iat: now,
+        exp: now + 600,
+        nonce: 'test-nonce',
+        email: 'iphone-user@example.com',
+        email_verified: true,
+        name: 'iPhone User',
+      })}`
+      const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(unsigned))
+      return `${unsigned}.${Buffer.from(signature).toString('base64url')}`
+    }
+    const signInWith = async (data: { iosClient: string | undefined; audience: string }) => {
+      await db.delete(auth.rateLimit)
+      const server = createAuth({ ...testSettings({ googleIosClientId: data.iosClient }), db })
+      const answer = await server.handler(
+        new Request(`${BASE}/api/auth/sign-in/social`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: BASE },
+          body: JSON.stringify({ provider: 'google', idToken: { token: await idToken(data.audience), nonce: 'test-nonce' } }),
+        }),
+      )
+      return { status: answer.status, session: answer.headers.getSetCookie().some((c) => c.includes('better-auth.session_token=')) }
+    }
+    try {
+      expect(await signInWith({ iosClient: undefined, audience: 'test-google-ios' })).toEqual({ status: 401, session: false })
+      expect(await signInWith({ iosClient: 'test-google-ios', audience: 'another-client' })).toEqual({ status: 401, session: false })
+      expect(await signInWith({ iosClient: 'test-google-ios', audience: 'test-google-ios' })).toEqual({ status: 200, session: true })
+    } finally {
+      certs.mockRestore()
+    }
+  })
 })
 
 describe('security headers and readiness', () => {

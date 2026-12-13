@@ -108,6 +108,7 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | `BASE_URL` | The public origin. OAuth issuers, cookies and upload targets use it. |
 | `BETTER_AUTH_SECRET` | Signs session cookies and decrypts the imported signing keys. It must stay the production value (AUTH.md). It must have at least 32 characters, or the server does not start. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google sign-in client. |
+| `GOOGLE_IOS_CLIENT_ID` | Optional. The iPhone app's Google client (AUTH.md). Unset, the iPhone app cannot sign in. |
 | `S3_UPLOAD_ENDPOINT`, `S3_UPLOAD_REGION`, `S3_UPLOAD_BUCKET` | The receipt bucket ("Receipts on R2"). |
 | `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET` | The bucket's access key and secret. |
 | `AUTH_BOOTSTRAP_EMAIL` | Optional. The owner email for the one-time bootstrap (AUTH.md). |
