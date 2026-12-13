@@ -139,20 +139,24 @@ export type FormEdit =
   | { readonly type: 'payerAmount'; readonly participantId: string; readonly amount: string }
   | { readonly type: 'fields'; readonly fields: Partial<Pick<FormState, 'kind' | 'title' | 'vendor' | 'notes' | 'categoryId' | 'expenseDate' | 'payer' | 'recurrence' | 'documents' | 'saveDefault'>> }
 
-/** The form after one edit. Changing the mode, the amount, the currency or who shares forgets which amounts were typed (P-MONEY-85). */
+/** The form after one edit. Changing the mode, the amount, the currency or who shares forgets which amounts were typed (P-MONEY-85).
+ * Picking the mode or the currency that is already set changes nothing. */
 export function editForm(state: FormState, order: readonly string[], edit: FormEdit): FormState {
   switch (edit.type) {
     case 'amount':
       return { ...state, amount: edit.amount, edits: {}, ...(isIncome(edit.amount) ? { kind: 'expense' as const } : {}) }
     case 'splitMode':
+      if (edit.splitMode === state.splitMode) return state
       return { ...state, splitMode: edit.splitMode, edits: {} }
     case 'currency':
+      if (edit.currency === state.currency) return state
       return { ...state, currency: edit.currency, edits: {} }
     case 'payerMode':
       if (edit.payerMode === state.payerMode) return state
       return edit.payerMode === 'several'
         ? { ...state, payerMode: 'several', payerAmounts: state.payer ? { [state.payer]: state.amount } : {} }
-        : { ...state, payerMode: 'one', payer: Object.keys(state.payerAmounts).find((id) => state.payerAmounts[id]?.trim()) ?? state.payer }
+        : // The first person in the group's order who paid, so the result does not depend on the order of the object's keys.
+          { ...state, payerMode: 'one', payer: order.find((id) => state.payerAmounts[id]?.trim()) ?? state.payer }
     case 'selectAll':
       return { ...state, selected: Object.fromEntries(order.map((id) => [id, edit.selected])), edits: {} }
     case 'select':
