@@ -54,18 +54,53 @@ import XCTest
         add(shot)
     }
 
-    /// Replaces a field's text.
+    /// Replaces a field's text. The tap at the right edge puts the cursor after the text. The deletes
+    /// also run when the value looks like the placeholder: a shares field holds "1" with the placeholder "1",
+    /// and on an empty field they do nothing.
     func enter(_ field: XCUIElement, _ text: String) {
         wait(field)
-        field.tap()
-        if let value = field.value as? String, !value.isEmpty, value != field.placeholderValue {
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        if let value = field.value as? String, !value.isEmpty {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
         }
         field.typeText(text)
     }
 
+    /// Scrolls the front screen up until the element is on screen: a Form makes its lower rows only when they scroll in.
+    @discardableResult
+    func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        for _ in 0..<8 where !(element.exists && element.isHittable) {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Not on screen after 8 swipes: \(element)", file: file, line: line)
+        return element
+    }
+
     func text(_ value: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", value)).firstMatch
+    }
+
+    /// Any element whose label has the text: a list row combines its texts into one button.
+    func labelled(_ value: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", value)).firstMatch
+    }
+
+    /// Pulls the group page down to refresh, then waits for the text on the open tab. A slow press-and-drag
+    /// from the upper part of the window arms the refresh control; a fast swipe can end before it does.
+    /// If the text does not come, the journey switches tabs and back (a tab change reads again too), so the
+    /// failure says if only the pull failed to read or if nothing showed the new data.
+    func pullShows(_ value: String, tab: String, file: StaticString = #filePath, line: UInt = #line) {
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)),
+                   withVelocity: .slow, thenHoldForDuration: 0.6)
+        if labelled(value).waitForExistence(timeout: 15) { return }
+        capture("Pull did not show \(value)")
+        app.segmentedControls.buttons[tab == "Payments" ? "Balances" : "Payments"].tap()
+        app.segmentedControls.buttons[tab].tap()
+        let afterTabChange = labelled(value).waitForExistence(timeout: 15)
+        XCTFail(afterTabChange ? "The pull did not read again; a tab change showed \(value)" : "Neither the pull nor a tab change showed \(value)",
+                file: file, line: line)
     }
 
     func choose(_ picker: String, _ option: String) {
@@ -189,7 +224,7 @@ final class Journeys: Journey {
         tap(app.buttons["addEntry"])
         tap(app.buttons["saveEntry"])
         wait(app.staticTexts["error-title"])
-        wait(app.staticTexts["Fix the fields marked above, then save again."])
+        reveal(app.staticTexts["Fix the fields marked above, then save again."])
         capture("16 Invalid expense")
         tap(app.buttons["Cancel"])
     }
@@ -261,7 +296,7 @@ final class ConflictJourney: Journey {
         capture("20 Latest version")
 
         // A save from the reloaded form keeps both shares.
-        enter(app.descendants(matching: .any).matching(identifier: "notes").firstMatch, "Checked")
+        enter(reveal(app.descendants(matching: .any).matching(identifier: "notes").firstMatch), "Checked")
         tap(app.buttons["saveEntry"])
         gone(app.navigationBars["Edit expense"])
         let read = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": paymentId])
@@ -299,13 +334,11 @@ final class RefreshJourney: Journey {
 
         // A tab's view reads its data when it opens, so each pull happens on the tab it checks.
         try await add("Ferry")
-        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
-        wait(text("Ferry"))
+        pullShows("Ferry", tab: "Expenses")
         app.segmentedControls.buttons["Log"].tap()
-        wait(text("Ferry"))
+        wait(labelled("Ferry"))
         try await add("Museum")
-        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
-        wait(text("Museum"))
+        pullShows("Museum", tab: "Log")
         capture("22 Refreshed")
     }
 }
