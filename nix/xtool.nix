@@ -35,7 +35,7 @@ let
     installPhase = "mkdir -p $out && cp -a usr $out/";
   };
 
-  xtoolApp = appimageTools.extractType2 {
+  xtoolApp = appimageTools.extract {
     pname = "xtool";
     version = "2.0.0-beta.2";
     src = fetchurl {
