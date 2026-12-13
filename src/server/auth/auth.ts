@@ -30,7 +30,12 @@ export function createAuth(config: AuthSettings & { readonly db: Db }) {
     telemetry: { enabled: false },
     trustedOrigins: [new URL(config.baseUrl).origin],
     socialProviders: {
-      google: { clientId: config.googleClientId, clientSecret: config.googleClientSecret, scope: ['openid', 'email', 'profile'] },
+      // The web client comes first: it runs the browser sign-in. The iPhone app signs in with an ID token for its own client.
+      google: {
+        clientId: config.googleIosClientId ? [config.googleClientId, config.googleIosClientId] : config.googleClientId,
+        clientSecret: config.googleClientSecret,
+        scope: ['openid', 'email', 'profile'],
+      },
     },
     account: { accountLinking: { enabled: false } },
     session: { expiresIn: LIMITS.sessionDays * DAY_SECONDS, updateAge: DAY_SECONDS, cookieCache: { enabled: false } },
