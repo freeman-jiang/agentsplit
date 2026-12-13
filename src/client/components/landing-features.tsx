@@ -7,7 +7,7 @@ import { ChartColumn, Download, History, type LucideIcon, Receipt, Repeat, Scale
 type Feature = { readonly icon: LucideIcon; readonly title: string; readonly text: string }
 
 const FEATURES = [
-  { icon: Users, title: 'Groups', text: 'Private groups for a home, a trip or a couple. Invite people by their Google email.' },
+  { icon: Users, title: 'Groups', text: 'Private groups for a home, a trip or a couple. Invite people by their email.' },
   { icon: SplitSquareHorizontal, title: 'Any split', text: 'Evenly, by shares, by percent or by exact amounts. More than one person can pay.' },
   { icon: Scale, title: 'Balances and payments', text: 'See who owes whom in every currency, and the payments that settle it.' },
   { icon: Repeat, title: 'Recurring expenses', text: 'Rent and bills add themselves every day, week or month.' },

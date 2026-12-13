@@ -43,7 +43,7 @@ function AgentSetup() {
   )
   const instructions = `Use AgentSplit at ${endpoint} through MCP. Use the OAuth connection or API key already configured in my client.
 
-Start with ${tool('list_groups')}. A group URL alone does not grant access. If I provide an invitation link addressed to my Google email, use ${tool('manage_group_access')} with action=join and shareUrl. Read ${tool('get_group')} for members, roles and participant IDs, and ${tool('get_reference_data')} for currencies, categories and split modes.
+Start with ${tool('list_groups')}. A group URL alone does not grant access. If I provide an invitation link addressed to my account's email, use ${tool('manage_group_access')} with action=join and shareUrl. Read ${tool('get_group')} for members, roles and participant IDs, and ${tool('get_reference_data')} for currencies, categories and split modes.
 
 Use exact decimal strings for money and keep currencies separate. Read the current revision before editing or deleting. Record payments with ${tool('create_expense')} and isReimbursement=true. For private receipt downloadUrl values, use the same connection credentials: OAuth Authorization header or ${API_KEY_HEADER}. Only make changes I request, and confirm the committed result.`
   return (
@@ -59,7 +59,7 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
               <h2 className="pe-6 font-medium">OAuth · Recommended</h2>
               <ArrowDown aria-hidden="true" className="absolute top-5 right-4 h-4 w-4 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
-                For ChatGPT, Claude, and clients with browser sign-in. Sign in with Google and approve access.
+                For ChatGPT, Claude, and clients with browser sign-in. Sign in to AgentSplit and approve access.
               </p>
             </a>
             <a href="#api-key" className="relative space-y-2 rounded-2xl border bg-card p-4 transition-colors hover:bg-accent">
@@ -79,7 +79,7 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
             <h2 id="oauth-title" className="text-xl font-semibold tracking-tight">
               Connect with OAuth
             </h2>
-            <p className="text-sm text-muted-foreground">No API key needed. You sign in with Google.</p>
+            <p className="text-sm text-muted-foreground">No API key needed. You sign in to AgentSplit.</p>
           </div>
           <div className="divide-y border-y">
             <ClaudeCodeGuide endpoint={endpoint} />
@@ -180,7 +180,7 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
             </h2>
             <p className="text-sm text-muted-foreground">
               Ask: “Show my AgentSplit groups and balances.” Your agent can also create a group or accept an invitation link. An invitation
-              works only for the Google email it was sent to.
+              works only for the account with the email it was sent to.
             </p>
           </div>
           <div className="divide-y border-y">

@@ -1,8 +1,11 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
+import { signInProvidersQuery } from '~/client/queries/account'
+import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
 
-const FAILED = 'Could not start Google sign-in. Try again.'
+const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER_LABELS[provider]} sign-in. Try again.`
 
 /**
  * Google's standard "G" in its four colors, unchanged, as Google's own
@@ -20,42 +23,81 @@ function GoogleMark() {
   )
 }
 
-/** Starts Google sign-in at once, as the current app's login button does (P-AUTH-59, P-AUTH-60). */
+/**
+ * The Apple logo in the text color, as Apple's white button with an outline
+ * shows it. Apple's guidelines allow a custom button of the same size as the
+ * other sign-in buttons, with the logo and "Continue with Apple".
+ */
+function AppleMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0" fill="currentColor">
+      <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+    </svg>
+  )
+}
+
+/** Each provider's mark, and its own parameters for a sign-in that must let the person pick an account. */
+const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readonly selectAccount: Record<string, string> }> = {
+  google: { mark: GoogleMark, selectAccount: { prompt: 'select_account' } },
+  // Apple's sheet always shows the Apple ID it signs in with.
+  apple: { mark: AppleMark, selectAccount: {} },
+}
+
+/** The class of every provider's button: the same size and rank for each. */
+export const PROVIDER_BUTTON =
+  'inline-flex h-12 items-center gap-3 rounded-full border border-input bg-background px-6 text-[15px] font-medium transition-colors duration-150 ring-offset-background hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
+
+export function ProviderMark(props: { provider: SignInProvider }) {
+  const Mark = PROVIDERS[props.provider].mark
+  return <Mark />
+}
+
+/**
+ * A button per sign-in provider of this deployment. Each starts sign-in at
+ * once, as the current app's login button does (P-AUTH-59, P-AUTH-60).
+ * Google shows until the providers are read, and alone if the read fails.
+ */
 export function LoginButton(props: { selectAccount: boolean; callbackURL: string; errorCallbackURL: string }) {
-  const [pending, setPending] = useState(false)
+  const providers = useQuery(signInProvidersQuery).data ?? ['google']
+  const [pending, setPending] = useState<SignInProvider | null>(null)
   const [error, setError] = useState('')
-  async function start() {
-    setPending(true)
+  async function start(provider: SignInProvider) {
+    setPending(provider)
     setError('')
     // Better Auth checks the callback on the server too: only this origin's paths pass.
     const result = await authCall({
       run: () =>
         authClient.signIn.social({
-          provider: 'google',
+          provider,
           callbackURL: props.callbackURL,
           errorCallbackURL: props.errorCallbackURL,
-          ...(props.selectAccount ? { additionalParams: { prompt: 'select_account' } } : {}),
+          ...(props.selectAccount ? { additionalParams: PROVIDERS[provider].selectAccount } : {}),
         }),
-      refused: FAILED,
-      failed: FAILED,
+      refused: failed(provider),
+      failed: failed(provider),
     })
     if ('error' in result) {
       setError(result.error)
-      setPending(false)
+      setPending(null)
     }
   }
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        aria-busy={pending}
-        disabled={pending}
-        onClick={() => void start()}
-        className="inline-flex h-12 items-center gap-3 rounded-full border border-input bg-background px-6 text-[15px] font-medium transition-colors duration-150 ring-offset-background hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
-      >
-        <GoogleMark />
-        Continue with Google
-      </button>
+      <div className="flex flex-wrap gap-3">
+        {providers.map((provider) => (
+          <button
+            key={provider}
+            type="button"
+            aria-busy={pending === provider}
+            disabled={pending !== null}
+            onClick={() => void start(provider)}
+            className={PROVIDER_BUTTON}
+          >
+            <ProviderMark provider={provider} />
+            Continue with {SIGN_IN_PROVIDER_LABELS[provider]}
+          </button>
+        ))}
+      </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

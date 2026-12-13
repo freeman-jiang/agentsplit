@@ -18,7 +18,7 @@ test('an admin deletes a placeholder and a joined member with expenses; the ledg
   await page.getByRole('button', { name: 'Add person' }).click()
   const dee = people.getByRole('listitem', { name: 'Dee Example' })
   await dee.getByRole('button', { name: 'Invite' }).click()
-  await dee.getByLabel('Google email for Dee Example').fill('dee@example.com')
+  await dee.getByLabel('Email for Dee Example').fill('dee@example.com')
   await dee.getByRole('button', { name: 'Create invitation' }).click()
   await expect(dee.getByText('Invited', { exact: true })).toBeVisible()
   await dee.getByRole('button', { name: 'Revoke invitation' }).click()

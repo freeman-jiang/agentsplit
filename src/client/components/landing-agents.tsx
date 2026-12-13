@@ -12,7 +12,7 @@ export function LandingAgents() {
             Connect your agent.
           </h2>
           <p className="mt-4 text-pretty text-muted-foreground sm:text-lg">
-            Add AgentSplit to your client with this URL. The client asks you to sign in with Google and approve access.
+            Add AgentSplit to your client with this URL. The client asks you to sign in to AgentSplit and approve access.
           </p>
         </div>
         <div className="mt-10 space-y-6">

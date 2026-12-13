@@ -26,11 +26,12 @@ function InvitationPage() {
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: invitation } = useSuspenseQuery(invitationQuery(token))
   const valid = invitation.status === 'valid' ? invitation : null
+  const invitedEmail = invitation.status === 'other-account' ? invitation.invitedEmail : null
   const personal = valid?.kind === 'private'
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 px-4 py-16">
       <h1 className="font-display text-4xl">{personal ? 'View a private expense' : 'Accept invitation'}</h1>
-      <p>This invitation is for one Google account. Make sure you are signed in with that account.</p>
+      <p>This invitation is for one email address. Make sure you are signed in with the account that has it.</p>
       <p className="text-sm text-muted-foreground">Signed in as {me?.email}</p>
       {valid ? (
         <>
@@ -51,14 +52,21 @@ function InvitationPage() {
             </p>
           </div>
         </>
-      ) : (
+      ) : invitedEmail !== null ? (
         <div className="space-y-3">
           <Alert>
             <AlertDescription>
-              You cannot use this invitation with this account. It is for another Google email, or it expired, or an admin revoked it.
+              This invitation is for <strong className="break-all">{invitedEmail}</strong>. You are signed in with another account.
             </AlertDescription>
           </Alert>
-          <p className="text-sm">Sign in with the invited Google account. If you already use that account, ask for a new invitation link.</p>
+          <p className="text-sm">Sign out, then sign in with the account that has that email. If you do not have that account, ask for an invitation to the email of this one.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Alert>
+            <AlertDescription>You cannot use this invitation. It expired, or an admin revoked it.</AlertDescription>
+          </Alert>
+          <p className="text-sm">Ask for a new invitation link.</p>
         </div>
       )}
       <SwitchAccount token={token} />
@@ -120,7 +128,7 @@ function SwitchAccount({ token }: { token: string }) {
           }
         }}
       >
-        {pending ? 'Signing out…' : 'Use a different Google account'}
+        {pending ? 'Signing out…' : 'Sign in with a different account'}
       </Button>
       {error && (
         <p role="alert" className="text-sm text-destructive">

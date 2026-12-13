@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/react-query'
 export const keys = {
   me: ['me'],
   account: ['account'],
+  signInProviders: ['sign-in-providers'],
   consentClient: (clientId: string) => ['consent-client', clientId],
   reference: ['reference'],
   storageUsage: ['storage', 'usage'],
