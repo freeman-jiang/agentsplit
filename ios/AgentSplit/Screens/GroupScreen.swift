@@ -31,8 +31,10 @@ struct GroupScreen: View {
     @State private var stats = false
     private struct Reload: Equatable { let changes: Int; let tab: Tab }
     private var current: Reload { Reload(changes: app.changes, tab: tab) }
-    /// The read that the balances on screen come from. A suggestion records only from the current one.
-    @State private var readFor: Reload?
+    /// The number of the newest read, and of the read that the screen shows. Only the newest read's answer
+    /// is shown, and a suggestion records only while no newer read runs.
+    @State private var started = 0
+    @State private var shown = -1
 
     var body: some View {
         ScrollView {
@@ -41,7 +43,7 @@ struct GroupScreen: View {
                     ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("tabs")
                 if let failure {
-                    Retry(message: failure) { Task { await load(current) } }
+                    Retry(message: failure) { Task { await load() } }
                 } else if let group {
                     personal(group)
                     switch tab {
@@ -49,11 +51,11 @@ struct GroupScreen: View {
                         header("Expenses", action: "Add expense") { editor = .newExpense }
                         EntryList(group: group, kind: nil, open: open)
                     case .payments:
-                        Settlements(group: group, balances: balances, ready: readFor == current) { transfer, currency in editor = .newPayment(transfer, currency) }
+                        Settlements(group: group, balances: balances, ready: shown == started) { transfer, currency in editor = .newPayment(transfer, currency) }
                         header("Payments", action: "Record payment") { editor = .newPayment(nil, nil) }
                         EntryList(group: group, kind: .payment, open: open)
                     case .balances:
-                        Settlements(group: group, balances: balances, ready: readFor == current) { transfer, currency in editor = .newPayment(transfer, currency) }
+                        Settlements(group: group, balances: balances, ready: shown == started) { transfer, currency in editor = .newPayment(transfer, currency) }
                         BalanceTable(group: group, balances: balances)
                     case .log:
                         ActivityLog(group: group)
@@ -87,26 +89,29 @@ struct GroupScreen: View {
         .refreshable { await app.changed() }
         // Opening a tab reads the balances again too, as the web does, so a payment that someone else
         // recorded meanwhile does not leave a suggestion that would reverse the debt.
-        .task(id: current) { await load(current) }
+        .task(id: current) { await load() }
     }
 
     private func open(_ id: String) -> EntryLink { EntryLink(id: id) }
 
-    private func load(_ key: Reload) async {
+    private func load() async {
+        started += 1
+        let read = started
         do {
             async let loaded = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: groupId))
             async let sums = app.client.call(Api.Rpc.BalancesList.self, .init(groupId: groupId))
-            let (read, totals) = try await (loaded, sums)
-            group = read
+            let (current, totals) = try await (loaded, sums)
+            guard read == started else { return }
+            group = current
             balances = totals.currencies
-            readFor = key
+            shown = read
             failure = nil
         } catch let described as Failure where described.gone {
             // The account left the group, or someone deleted it.
             dismiss()
         } catch {
-            // A tab switch cancels the read it replaces; that is no failure.
-            guard !Task.isCancelled else { return }
+            // A newer read replaces this one (a tab switch also cancels it); its failure no longer matters.
+            guard read == started, !Task.isCancelled else { return }
             failure = error.localizedDescription
         }
     }

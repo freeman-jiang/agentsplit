@@ -65,7 +65,7 @@ import XCTest
     }
 
     func text(_ value: String) -> XCUIElement {
-        app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", value)).firstMatch
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", value)).firstMatch
     }
 
     func choose(_ picker: String, _ option: String) {
@@ -160,7 +160,7 @@ final class Journeys: Journey {
         tap(app.buttons["editEntry"])
         enter(app.textFields["amount"], "33.00")
         tap(app.buttons["saveEntry"])
-        wait(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH '$33.00'")).firstMatch)
+        wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$33.00'")).firstMatch)
         capture("13 Edited")
 
         // Delete it.

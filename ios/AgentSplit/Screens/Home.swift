@@ -24,6 +24,8 @@ struct Home: View {
     @State private var loadingMore = false
     /// Counts the reads of the first page, so a later page that comes back after a refresh is dropped.
     @State private var reads = 0
+    /// True while the first page reads again: a next page asked for then would use the older list's offset.
+    @State private var refreshing = false
     @State private var creating = false
     @State private var showAccount = false
     @State private var path = NavigationPath()
@@ -54,7 +56,7 @@ struct Home: View {
                                 // The directory comes in pages, as on the web.
                                 if let next = directory.nextOffset {
                                     Button(loadingMore ? "Loading…" : "Show more groups") { Task { await more(from: Int(next)) } }
-                                        .buttonStyle(Pill()).disabled(loadingMore).frame(maxWidth: .infinity).accessibilityIdentifier("moreGroups")
+                                        .buttonStyle(Pill()).disabled(loadingMore || refreshing).frame(maxWidth: .infinity).accessibilityIdentifier("moreGroups")
                                 }
                             }
                         }
@@ -86,21 +88,26 @@ struct Home: View {
 
     private func load() async {
         reads += 1
+        let read = reads
+        refreshing = true
+        defer { if read == reads { refreshing = false } }
         do {
             async let directory = app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
             async let balances = app.client.call(Api.Rpc.FeedBalances.self)
             let (groups, account) = try await (directory, balances)
+            guard read == reads else { return }
             self.directory = groups
             self.account = account
             failure = nil
         } catch {
+            guard read == reads else { return }
             failure = error.localizedDescription
         }
     }
 
     /// Adds the next page of groups; the totals and the balances stay as the first page read them.
     private func more(from offset: Int) async {
-        guard !loadingMore, directory != nil else { return }
+        guard !loadingMore, !refreshing, directory != nil else { return }
         loadingMore = true
         defer { loadingMore = false }
         let read = reads
