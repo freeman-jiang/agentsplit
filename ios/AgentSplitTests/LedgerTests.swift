@@ -101,6 +101,45 @@ final class RecordedServer: URLProtocol {
         XCTAssertTrue(payload["cursor"] is NSNull)
     }
 
+    /// A receipt loads from the server's downloadUrl; its `url` is a storage pointer that no client can fetch.
+    func testAReceiptLoadsFromItsDownloadUrl() async throws {
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.receipt"
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        let document = try XCTUnwrap(detail.documents.first)
+        XCTAssertEqual(Receipt.source(document, base: base)?.absoluteString,
+                       "http://localhost:8790/api/receipts?groupId=syn-household&url=r2%3A%2F%2Fagentsplit-receipts%2Fsyn-household%2Fsyn-receipt-1.jpg")
+    }
+
+    /// The server may redirect a receipt to presigned storage; the session cookie stays on the server's host.
+    func testAReceiptRedirectKeepsTheCookieHome() async throws {
+        let task = URLSession.shared.dataTask(with: URL(string: "http://localhost:8790/api/receipts?groupId=g")!)
+        let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(task.originalRequest?.url), statusCode: 307, httpVersion: nil, headerFields: nil))
+        var storage = URLRequest(url: URL(string: "https://storage.example/receipt.jpg?signature=s")!)
+        storage.setValue("better-auth.session_token=test", forHTTPHeaderField: "Cookie")
+        let followed = await ReceiptRedirect().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: storage)
+        XCTAssertEqual(followed?.url, storage.url)
+        XCTAssertNil(followed?.value(forHTTPHeaderField: "Cookie"))
+        var same = URLRequest(url: URL(string: "http://localhost:8790/api/receipts?groupId=h")!)
+        same.setValue("better-auth.session_token=test", forHTTPHeaderField: "Cookie")
+        let home = await ReceiptRedirect().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: same)
+        XCTAssertEqual(home?.value(forHTTPHeaderField: "Cookie"), "better-auth.session_token=test")
+    }
+
+    /// Each later Log page names the activity the first page started at, as the web's activitiesQuery does.
+    func testLogPagesKeepTheFirstPagesBoundary() async throws {
+        let first = Api.Rpc.HistoryActivities.Payload(groupId: "syn-household", limit: Limits.logPage)
+        var page = try await client.call(Api.Rpc.HistoryActivities.self, first)
+        page.hasMore = true
+        page.nextCursor = 50
+        page.atActivityId = "syn-activity-900"
+        let second = try XCTUnwrap(ActivityLog.request(after: page, of: first))
+        XCTAssertEqual(second.cursor, 50)
+        XCTAssertEqual(second.atActivityId, "syn-activity-900")
+        XCTAssertEqual(second.groupId, "syn-household")
+        page.hasMore = false
+        XCTAssertNil(ActivityLog.request(after: page, of: second))
+    }
+
     /// A declared error arrives as the web words it, and a conflict is its own kind.
     func testAConflictReadsAsTheWebSaysIt() async throws {
         RecordedServer.answers["expenses.delete"] = "conflict"
@@ -254,6 +293,47 @@ final class RecordedServer: URLProtocol {
         XCTAssertTrue(EntryEditor.isSimplePayment(payment))
         payment.shares = Array(detail.expense.shares.prefix(2))
         XCTAssertFalse(EntryEditor.isSimplePayment(payment))
+    }
+
+    /// A people change keeps the typed settings, and moves their revision on only when it expected the same one.
+    func testAPeopleChangeKeepsTheSettingsDraft() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.GroupDetails }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "groups.details", withExtension: "json"))
+        let details = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        var draft = SettingsDraft(details)
+        draft.name = "Typed name"
+        draft.peopleSaved(expected: details.revision, revision: details.revision + 1)
+        XCTAssertEqual(draft.name, "Typed name")
+        XCTAssertEqual(draft.revision, details.revision + 1)
+        // Someone else saved in between: the save still names the revision the form opened at, and gets the conflict.
+        draft.peopleSaved(expected: details.revision + 5, revision: details.revision + 6)
+        XCTAssertEqual(draft.revision, details.revision + 1)
+    }
+
+    /// A group where the account has no person shows that, not "Settled up".
+    func testAnUnlinkedGroupIsNotSettledUp() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.AccountBalances }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "feed.balances", withExtension: "json"))
+        var account = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        guard case .open(let lines) = Standing.of("syn-household", in: account) else { return XCTFail("The household has an open balance") }
+        XCTAssertFalse(lines.isEmpty)
+        XCTAssertEqual(Standing.of("syn-other", in: account), .settled)
+        account.unboundGroupIds = ["syn-other"]
+        XCTAssertEqual(Standing.of("syn-other", in: account), .unlinked)
+    }
+
+    /// The same month of two years makes two bars, which the axis labels alike.
+    func testTheStatsChartKeepsEachYearsMonths() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.StatsOverview }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "stats.overview", withExtension: "json"))
+        var months = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value.months
+        var earlier = try XCTUnwrap(months.first)
+        earlier.month = "2025-01"
+        months.insert(earlier, at: 0)
+        let bars = StatsScreen.bars(months)
+        XCTAssertEqual(bars.count, months.count)
+        XCTAssertEqual(Set(bars.map(\.id)).count, bars.count)
+        XCTAssertEqual(Words.month(bars[0].id, style: .short), Words.month(bars[1].id, style: .short))
     }
 
     /// A create that an earlier attempt saved says so: an expense opens in its editor, a payment leaves.

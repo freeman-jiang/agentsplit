@@ -78,7 +78,8 @@ struct GroupScreen: View {
         }
         .sheet(isPresented: $settings) { if let group { GroupSettings(groupId: group.id) } }
         .sheet(isPresented: $stats) { if let group { StatsScreen(group: group) } }
-        .refreshable { await load() }
+        // A refresh reads everything again, as after a write: the group, the active tab's list and the Log.
+        .refreshable { app.changed() }
         .task(id: app.changes) { await load() }
     }
 
@@ -387,12 +388,13 @@ private struct BalanceTable: View {
 }
 
 /// The group Log: every change, newest first, in date groups (the web's Log tab).
-private struct ActivityLog: View {
+struct ActivityLog: View {
     let group: Api.Group
     @Environment(AppState.self) private var app
     @State private var activities: [Api.Activity] = []
     @State private var lines: [Bridge.Calls.Activities.OutputItem] = []
-    @State private var next: Int?
+    /// The request for the next page, or nil after the last one.
+    @State private var next: Api.Rpc.HistoryActivities.Payload?
     @State private var failure: String?
     @State private var loading = true
 
@@ -439,17 +441,29 @@ private struct ActivityLog: View {
         return result
     }
 
+    /// The page after `page`. It names the activity that the first page started at,
+    /// so changes made meanwhile do not shift the pages (activitiesQuery).
+    static func request(after page: Api.ActivityPage, of request: Api.Rpc.HistoryActivities.Payload) -> Api.Rpc.HistoryActivities.Payload? {
+        guard page.hasMore else { return nil }
+        var next = request
+        next.cursor = page.nextCursor.whole
+        next.atActivityId = page.atActivityId
+        return next
+    }
+
     private func load(reset: Bool) async {
+        let request = reset ? Api.Rpc.HistoryActivities.Payload(groupId: group.id, limit: Limits.logPage) : next
+        guard let request else { return }
         loading = true
         defer { loading = false }
         do {
-            let page = try await app.client.call(Api.Rpc.HistoryActivities.self, .init(groupId: group.id, cursor: reset ? nil : next, limit: Limits.logPage))
+            let page = try await app.client.call(Api.Rpc.HistoryActivities.self, request)
             activities = (reset ? [] : activities) + page.activities
             lines = try Ledger.run(Bridge.Calls.Activities.self, activities.map {
                 .init(id: $0.id, time: $0.time, type: $0.type, actorName: $0.actorName, data: $0.data,
                       expenseRevision: $0.expenseRevision, source: $0.source)
             })
-            next = page.hasMore ? page.nextCursor.whole : nil
+            next = Self.request(after: page, of: request)
             failure = nil
         } catch {
             failure = error.localizedDescription

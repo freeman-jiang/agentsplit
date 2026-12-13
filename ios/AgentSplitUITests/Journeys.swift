@@ -257,6 +257,78 @@ final class ConflictJourney: Journey {
     }
 }
 
+/// A pull on the group page reads everything again: the active tab's list and the Log too.
+final class RefreshJourney: Journey {
+    func testPullToRefreshShowsSomeoneElsesExpense() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Refresh \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        let group = try await other.call("groups.get", ["groupId": groupId])
+        let me = try XCTUnwrap(group["participantId"] as? String)
+        let ben = try XCTUnwrap((group["participants"] as? [[String: Any]])?.first { $0["name"] as? String == "Ben" }?["id"] as? String)
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        wait(app.buttons["addEntry"])
+        func add(_ title: String) async throws {
+            _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": SecondWriter.recordID(), "idempotencyKey": SecondWriter.key(), "expense": [
+                "kind": "expense", "title": title, "vendor": NSNull(), "notes": "", "categoryId": 0, "expenseDate": "2026-12-13", "currency": "USD", "amount": "12.00",
+                "payers": [["participantId": ben, "amount": "12.00"]], "splitMode": "evenly",
+                "shares": [["participantId": me, "weight": "1"], ["participantId": ben, "weight": "1"]], "recurrence": "none",
+            ]])
+        }
+
+        // A tab's view reads its data when it opens, so each pull happens on the tab it checks.
+        try await add("Ferry")
+        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
+        wait(text("Ferry"))
+        app.segmentedControls.buttons["Log"].tap()
+        wait(text("Ferry"))
+        try await add("Museum")
+        app.scrollViews.firstMatch.swipeDown(velocity: .fast)
+        wait(text("Museum"))
+        capture("22 Refreshed")
+    }
+}
+
+/// The group settings: people changes leave the typed settings alone.
+final class SettingsJourney: Journey {
+    func testPeopleChangesKeepTheTypedSettings() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Settings \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        let group = try await other.call("groups.get", ["groupId": groupId])
+        let ben = try XCTUnwrap((group["participants"] as? [[String: Any]])?.first { $0["name"] as? String == "Ben" }?["id"] as? String)
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        tap(app.buttons["settings"])
+        enter(app.textFields["groupName"], "Typed but not saved")
+
+        enter(app.textFields["newPerson"], "Dee")
+        tap(app.buttons["addPerson"])
+        wait(app.staticTexts["Dee"])
+        XCTAssertEqual(app.textFields["groupName"].value as? String, "Typed but not saved")
+
+        // The rename dialog closes before its save runs; the save still has its person.
+        tap(app.buttons["person-" + ben])
+        tap(app.buttons["Edit name"])
+        let field = app.alerts.textFields.firstMatch
+        enter(field, "Benjamin")
+        tap(app.alerts.buttons["Save name"])
+        wait(app.staticTexts["Benjamin"])
+        XCTAssertEqual(app.textFields["groupName"].value as? String, "Typed but not saved")
+        capture("21 Settings keep the draft")
+        tap(app.buttons["Done"])
+    }
+}
+
 /// Signing out ends the test session, so it runs on its own, after the journeys.
 final class SignOutJourney: Journey {
     func testSignOut() {

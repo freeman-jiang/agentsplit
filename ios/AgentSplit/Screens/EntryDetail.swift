@@ -117,12 +117,17 @@ struct EntryDetail: View {
 }
 
 /// One receipt image, read with the session.
-private struct Receipt: View {
+struct Receipt: View {
     let document: Api.ExpenseDocument
     @Environment(AppState.self) private var app
     @State private var image: UIImage?
     @State private var failed = false
     @State private var full = false
+
+    /// Where the image loads from: the server's downloadUrl, as the web's receiptDownloadPath. `url` is a storage pointer.
+    static func source(_ document: Api.ExpenseDocument, base: URL) -> URL? {
+        URL(string: document.downloadUrl, relativeTo: base)?.absoluteURL
+    }
 
     var body: some View {
         Group {
@@ -139,8 +144,8 @@ private struct Receipt: View {
         }
         .frame(width: 120, height: 160).clipShape(RoundedRectangle(cornerRadius: 12)).background(Color.wash, in: RoundedRectangle(cornerRadius: 12))
         .task {
-            guard document.deleted == nil, image == nil, let url = URL(string: document.url, relativeTo: app.client.base) else { return }
-            do { image = UIImage(data: try await app.client.image(url.absoluteURL)) } catch { failed = true }
+            guard document.deleted == nil, image == nil, let url = Self.source(document, base: app.client.base) else { return }
+            do { image = UIImage(data: try await app.client.image(url)) } catch { failed = true }
         }
         .fullScreenCover(isPresented: $full) {
             NavigationStack {

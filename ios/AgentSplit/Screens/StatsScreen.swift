@@ -11,6 +11,16 @@ struct StatsScreen: View {
     @State private var stats: Api.StatsOverview?
     @State private var failure: String?
 
+    /// One bar a month. The bar's key is the month ("2026-01"), so the same month of two years stays two bars; only its axis label is short.
+    struct Bar: Identifiable, Equatable {
+        let id: String
+        let total: Double
+    }
+
+    static func bars(_ months: [Api.StatsOverview.Month]) -> [Bar] {
+        months.map { Bar(id: $0.month, total: Double($0.total) ?? 0) }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -52,9 +62,14 @@ struct StatsScreen: View {
             if !stats.months.isEmpty {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Each month").eyebrow()
-                    Chart(stats.months, id: \.month) { month in
-                        BarMark(x: .value("Month", Words.month(month.month, style: .short)), y: .value("Total", Double(month.total) ?? 0))
+                    Chart(Self.bars(stats.months)) { bar in
+                        BarMark(x: .value("Month", bar.id), y: .value("Total", bar.total))
                             .foregroundStyle(Color.ink.opacity(0.75))
+                    }
+                    .chartXAxis {
+                        AxisMarks { value in
+                            AxisValueLabel { if let key = value.as(String.self) { Text(Words.month(key, style: .short)) } }
+                        }
                     }
                     .frame(height: 180)
                     .accessibilityLabel("Spending each month")

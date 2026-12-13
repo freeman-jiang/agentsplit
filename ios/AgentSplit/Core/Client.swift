@@ -153,10 +153,11 @@ struct Failure: LocalizedError, Equatable {
     }
 
     /// A receipt image, read with the session like any other request.
+    /// A receipt's bytes from its downloadUrl, which may redirect to storage.
     func image(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         authorize(&request)
-        let (data, response) = try await http.data(for: request)
+        let (data, response) = try await http.data(for: request, delegate: ReceiptRedirect())
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw Failure(kind: .unknown, message: "Could not load the receipt.", declared: nil)
         }
@@ -172,4 +173,14 @@ func newRecordID() -> String {
     let alphabet = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
     var generator = SystemRandomNumberGenerator()
     return String((0..<21).map { _ in alphabet[Int.random(in: 0..<alphabet.count, using: &generator)] })
+}
+
+/// Follows a receipt's redirect to storage without the session cookie: the
+/// presigned storage URL needs none, and the cookie must not leave the server's host.
+final class ReceiptRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+        var next = request
+        if next.url?.host != task.originalRequest?.url?.host { next.setValue(nil, forHTTPHeaderField: "Cookie") }
+        return next
+    }
 }

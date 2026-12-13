@@ -1,14 +1,28 @@
 import SwiftUI
 
+/// The caller's standing in one group, for its card.
+enum Standing: Equatable {
+    /// The account has no person in the group, so the app knows no balance.
+    case unlinked
+    case settled
+    case open([Api.AccountBalances.BalanceItem])
+
+    static func of(_ groupId: String, in account: Api.AccountBalances) -> Standing {
+        if account.unboundGroupIds.contains(groupId) { return .unlinked }
+        let lines = account.balances.filter { $0.kind == .named && $0.groupId == groupId && !Words.net($0.amount, you: true).zero }
+        return lines.isEmpty ? .settled : .open(lines)
+    }
+}
+
 /// The groups directory with the caller's balances: the web's /groups page.
 struct Home: View {
     let session: Session
     @Environment(AppState.self) private var app
     @State private var directory: Api.Directory?
-    @State private var nets: [String: [Api.AccountBalances.BalanceItem]] = [:]
+    @State private var account: Api.AccountBalances?
     @State private var failure: String?
     @State private var creating = false
-    @State private var account = false
+    @State private var showAccount = false
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -45,7 +59,7 @@ struct Home: View {
             .toolbar {
                 ToolbarItem(placement: .principal) { Mark(height: 30) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Account", systemImage: "person.crop.circle") { account = true }
+                    Button("Account", systemImage: "person.crop.circle") { showAccount = true }
                         .font(.title3).accessibilityIdentifier("account")
                 }
             }
@@ -56,7 +70,7 @@ struct Home: View {
                     path.append(id)
                 }
             }
-            .sheet(isPresented: $account) { AccountScreen(session: session) }
+            .sheet(isPresented: $showAccount) { AccountScreen(session: session) }
             .refreshable { await load() }
             .task(id: app.changes) { await load() }
         }
@@ -68,7 +82,7 @@ struct Home: View {
             async let balances = app.client.call(Api.Rpc.FeedBalances.self)
             let (groups, account) = try await (directory, balances)
             self.directory = groups
-            nets = Dictionary(grouping: account.balances.filter { $0.kind == .named }, by: \.groupId)
+            self.account = account
             failure = nil
         } catch {
             failure = error.localizedDescription
@@ -79,19 +93,20 @@ struct Home: View {
         let open = directory.totals.filter { !Words.net($0.net, you: true).zero }
         return VStack(alignment: .leading, spacing: 12) {
             Text("Your balance in groups").font(.headline)
-            if open.isEmpty && directory.unboundGroupCount == 0 {
-                Text("Settled up").font(.title2.weight(.medium))
-            }
-            ForEach(open, id: \.currency) { total in NetLine(net: total.net, currency: total.currency, large: true) }
-            if directory.unboundGroupCount > 0 {
-                Text("Partial balance. An admin needs to link you to a person in each missing group.")
+            // The web's TotalBalance texts (src/client/routes/groups.index.tsx).
+            let unbound = directory.unboundGroupCount.whole
+            if unbound > 0 {
+                Text("Your account is not linked to a person in \(unbound) \(unbound == 1 ? "group" : "groups"). The total leaves \(unbound == 1 ? "it" : "them") out.")
                     .font(.footnote).foregroundStyle(Color.muted)
             }
+            if open.isEmpty {
+                Text(unbound > 0 ? "Settled up in the linked groups." : "Settled up in all your groups.").font(.title3.weight(.medium))
+            }
+            ForEach(open, id: \.currency) { total in NetLine(net: total.net, currency: total.currency, large: true) }
         }.panel(18)
     }
 
     private func card(_ group: Api.DirectoryGroup) -> some View {
-        let lines = (nets[group.id] ?? []).filter { !Words.net($0.amount, you: true).zero }
         let count = group.participantCount.whole
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -101,12 +116,15 @@ struct Home: View {
             }
             Label("\(count) \(count == 1 ? "person" : "people")", systemImage: "person.2")
                 .font(.subheadline).foregroundStyle(Color.muted)
-            if nets[group.id] == nil {
-                Text("Settled up").font(.subheadline.weight(.medium))
-            } else if lines.isEmpty {
-                Text("Settled up").font(.subheadline.weight(.medium))
-            } else {
-                ForEach(lines, id: \.currency) { line in NetLine(net: line.amount, currency: line.currency) }
+            if let account {
+                switch Standing.of(group.id, in: account) {
+                case .unlinked:
+                    Text("Your account isn’t linked to a person here.").font(.subheadline).foregroundStyle(Color.muted)
+                case .settled:
+                    Text("Settled up").font(.subheadline.weight(.medium))
+                case .open(let lines):
+                    ForEach(lines, id: \.currency) { line in NetLine(net: line.amount, currency: line.currency) }
+                }
             }
         }.panel().contentShape(Rectangle()).accessibilityElement(children: .combine)
     }

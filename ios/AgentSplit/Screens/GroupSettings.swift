@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// The settings form's draft and the revision its save names, as the web's
+/// settings page keeps them (src/client/routes/$group/edit.tsx). A people change
+/// does not replace the draft; it moves the revision on when the draft had the
+/// revision that change expected.
+struct SettingsDraft: Equatable {
+    var name: String
+    var information: String
+    var currency: Api.CurrencyCode
+    private(set) var revision: Double
+
+    init(_ details: Api.GroupDetails) {
+        name = details.name
+        information = details.information
+        currency = details.defaultCurrency
+        revision = details.revision
+    }
+
+    mutating func peopleSaved(expected: Double, revision: Double) {
+        if self.revision == expected { self.revision = revision }
+    }
+}
+
 /// A group's settings and people, as the web's group settings page: admins
 /// change the name, information and default currency, add, rename, invite and
 /// delete people; everyone sees the people and can leave the group.
@@ -7,12 +29,10 @@ struct GroupSettings: View {
     let groupId: String
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// The group as last read, for the people list.
     @State private var details: Api.GroupDetails?
-    /// The revision the settings form opened at; a people change moves it on.
-    @State private var revision: Double = 0
-    @State private var name = ""
-    @State private var information = ""
-    @State private var currency = Api.CurrencyCode(rawValue: "USD")
+    /// The settings as the form opened them; nil until the first read.
+    @State private var draft: SettingsDraft?
     @State private var newName = ""
     @State private var renaming: Api.Person?
     @State private var rename = ""
@@ -29,8 +49,8 @@ struct GroupSettings: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let details {
-                    form(details)
+                if let details, let draft = Binding($draft) {
+                    form(details, draft: draft)
                 } else if let loadFailure {
                     Retry(message: loadFailure) { Task { await load() } }
                 } else {
@@ -43,21 +63,21 @@ struct GroupSettings: View {
         }
     }
 
-    private func form(_ details: Api.GroupDetails) -> some View {
+    private func form(_ details: Api.GroupDetails, draft: Binding<SettingsDraft>) -> some View {
         let admin = details.role == .admin
         let people = details.people.filter { $0.deletedAt == nil }
         return Form {
             if admin {
                 Section("Group") {
-                    TextField("Group name", text: $name).accessibilityIdentifier("groupName")
-                    TextField("Information", text: $information, axis: .vertical).lineLimit(2...6)
+                    TextField("Group name", text: draft.name).accessibilityIdentifier("groupName")
+                    TextField("Information", text: draft.information, axis: .vertical).lineLimit(2...6)
                     HStack {
                         Text("Default currency")
                         Spacer()
-                        CurrencyChoice(currencies: app.reference.currencies, code: $currency)
+                        CurrencyChoice(currencies: app.reference.currencies, code: draft.currency)
                     }
                     Button(saved ? "Saved" : "Save settings") { Task { await saveSettings(details) } }
-                        .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("saveSettings")
+                        .disabled(busy || draft.wrappedValue.name.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("saveSettings")
                 }
             }
             Section("People") {
@@ -81,24 +101,24 @@ struct GroupSettings: View {
             }
         }
         .disabled(busy)
-        .alert("Name for \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        // Each dialog hands its person to the action: closing the dialog clears the
+        // state before the action's task runs.
+        .alert("Name for \(renaming?.name ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { person in
             TextField("Name", text: $rename)
-            Button("Save name") { Task { await renamePerson(details) } }
-            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Save name") { Task { await renamePerson(person, details) } }
+            Button("Cancel", role: .cancel) {}
         }
-        .alert("Google email for \(inviting?.name ?? "")", isPresented: Binding(get: { inviting != nil }, set: { if !$0 { inviting = nil } })) {
+        .alert("Google email for \(inviting?.name ?? "")", isPresented: Binding(get: { inviting != nil }, set: { if !$0 { inviting = nil } }), presenting: inviting) { person in
             TextField("name@gmail.com", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Create invitation") { Task { await invite(details) } }
-            Button("Cancel", role: .cancel) { inviting = nil }
-        } message: {
-            Text("Only this Google account can join as \(inviting?.name ?? ""). The link expires in \(Limits.invitationDays) days.")
+            Button("Create invitation") { Task { await invite(person, details) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { person in
+            Text("Only this Google account can join as \(person.name). The link expires in \(Limits.invitationDays) days.")
         }
-        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete person", role: .destructive) { Task { await deletePerson(details) } }
-        } message: {
-            if let deleting {
-                Text(Ledger.must(Bridge.Calls.DeleteConsequences.self, .init(status: .init(rawValue: deleting.status.rawValue), inExpenses: deleting.inExpenses)))
-            }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { person in
+            Button("Delete person", role: .destructive) { Task { await deletePerson(person, details) } }
+        } message: { person in
+            Text(Ledger.must(Bridge.Calls.DeleteConsequences.self, .init(status: .init(rawValue: person.status.rawValue), inExpenses: person.inExpenses)))
         }
         .confirmationDialog("Leave this group?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave group", role: .destructive) { Task { await leave(details) } }
@@ -137,18 +157,25 @@ struct GroupSettings: View {
 
     // MARK: Writes
 
+    /// Reads the group and opens the settings form as it is now.
     private func load() async {
         do {
             let loaded = try await app.client.call(Api.Rpc.GroupsDetails.self, .init(groupId: groupId))
             details = loaded
-            revision = loaded.revision
-            name = loaded.name
-            information = loaded.information
-            currency = loaded.defaultCurrency
+            draft = SettingsDraft(loaded)
             failure = nil
             loadFailure = nil
         } catch {
             loadFailure = error.localizedDescription
+        }
+    }
+
+    /// Reads the group for the people list; the settings draft stays as typed.
+    private func refresh() async {
+        do {
+            details = try await app.client.call(Api.Rpc.GroupsDetails.self, .init(groupId: groupId))
+        } catch {
+            failure = Failure.describe(nil, write: false)
         }
     }
 
@@ -162,10 +189,10 @@ struct GroupSettings: View {
     }
 
     private func saveSettings(_ details: Api.GroupDetails) async {
+        guard let draft else { return }
         await run {
-            let result = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: revision, idempotencyKey: newIdempotencyKey(),
-                changes: .init(name: name, information: information, defaultCurrency: currency)))
-            revision = result.revision
+            _ = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: draft.revision, idempotencyKey: newIdempotencyKey(),
+                changes: .init(name: draft.name, information: draft.information, defaultCurrency: draft.currency)))
             saved = true
             await load()
         }
@@ -175,8 +202,8 @@ struct GroupSettings: View {
     private func savePeople(_ details: Api.GroupDetails, _ people: [Api.GroupChanges.ParticipantItem]) async throws {
         let expected = details.revision
         let result = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: expected, idempotencyKey: newIdempotencyKey(), changes: .init(participants: people)))
-        if revision == expected { revision = result.revision }
-        await load()
+        draft?.peopleSaved(expected: expected, revision: result.revision)
+        await refresh()
     }
 
     private func current(_ details: Api.GroupDetails) -> [Api.GroupChanges.ParticipantItem] {
@@ -191,31 +218,27 @@ struct GroupSettings: View {
         }
     }
 
-    private func renamePerson(_ details: Api.GroupDetails) async {
-        guard let person = renaming else { return }
+    private func renamePerson(_ person: Api.Person, _ details: Api.GroupDetails) async {
         let changed = rename.trimmingCharacters(in: .whitespaces)
-        renaming = nil
         guard !changed.isEmpty else { return }
         await run { try await savePeople(details, current(details).map { $0.id == person.id ? .init(id: person.id, name: changed) : $0 }) }
     }
 
-    private func deletePerson(_ details: Api.GroupDetails) async {
-        guard let person = deleting else { return }
-        deleting = nil
+    private func deletePerson(_ person: Api.Person, _ details: Api.GroupDetails) async {
         await run {
-            _ = try await app.client.call(Api.Rpc.GroupsDeletePerson.self, .init(groupId: details.id, expectedRevision: details.revision, idempotencyKey: newIdempotencyKey(), participantId: person.id))
-            await load()
+            let expected = details.revision
+            let result = try await app.client.call(Api.Rpc.GroupsDeletePerson.self, .init(groupId: details.id, expectedRevision: expected, idempotencyKey: newIdempotencyKey(), participantId: person.id))
+            draft?.peopleSaved(expected: expected, revision: result.revision)
+            await refresh()
         }
     }
 
-    private func invite(_ details: Api.GroupDetails) async {
-        guard let person = inviting else { return }
-        inviting = nil
+    private func invite(_ person: Api.Person, _ details: Api.GroupDetails) async {
         await run {
             let result = try await app.client.call(Api.Rpc.GroupsAccess.self, .init(idempotencyKey: newIdempotencyKey(),
                 request: .invite(.init(groupId: details.id, email: email.trimmingCharacters(in: .whitespaces), participantId: person.id))))
             link = result.invitation?.url.flatMap(URL.init(string:))
-            await load()
+            await refresh()
         }
     }
 
@@ -223,7 +246,7 @@ struct GroupSettings: View {
         await run {
             _ = try await app.client.call(Api.Rpc.GroupsAccess.self, .init(idempotencyKey: newIdempotencyKey(), request: request))
             link = nil
-            await load()
+            await refresh()
         }
     }
 

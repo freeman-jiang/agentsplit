@@ -81,7 +81,8 @@ struct AccountScreen: View {
     private func signOut() async {
         busy = true
         defer { busy = false }
-        _ = await session.signOut()
+        // A sign-out that could not clear the Keychain keeps the session, and says why here.
+        problem = await session.signOut()
     }
 
     private func deleteAccount() async {
