@@ -1,0 +1,180 @@
+import SwiftUI
+
+/// The groups directory with the caller's balances: the web's /groups page.
+struct Home: View {
+    let session: Session
+    @Environment(AppState.self) private var app
+    @State private var directory: Api.Directory?
+    @State private var nets: [String: [Api.AccountBalances.BalanceItem]] = [:]
+    @State private var failure: String?
+    @State private var creating = false
+    @State private var account = false
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Text("Groups").font(.display()).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button("Create group", systemImage: "plus") { creating = true }
+                            .buttonStyle(Pill()).accessibilityIdentifier("createGroup")
+                    }
+                    if let failure {
+                        Retry(message: failure) { Task { await load() } }
+                    } else if let directory {
+                        totals(directory)
+                        if directory.groups.isEmpty {
+                            ContentUnavailableView("No groups yet", systemImage: "person.2", description: Text("Create a group to start splitting expenses."))
+                        } else {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Your groups").eyebrow()
+                                ForEach(directory.groups) { group in
+                                    NavigationLink(value: group.id) { card(group) }
+                                        .buttonStyle(.plain).accessibilityIdentifier("group-" + group.id)
+                                }
+                            }
+                        }
+                    } else {
+                        ProgressView("Loading groups…").frame(maxWidth: .infinity).padding(.top, 80)
+                    }
+                }.padding(18)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) { Mark(height: 30) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Account", systemImage: "person.crop.circle") { account = true }
+                        .font(.title3).accessibilityIdentifier("account")
+                }
+            }
+            .navigationDestination(for: String.self) { id in GroupScreen(groupId: id) }
+            .sheet(isPresented: $creating) {
+                CreateGroup { id in
+                    creating = false
+                    path.append(id)
+                }
+            }
+            .sheet(isPresented: $account) { AccountScreen(session: session) }
+            .refreshable { await load() }
+            .task(id: app.changes) { await load() }
+        }
+    }
+
+    private func load() async {
+        do {
+            async let directory = app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
+            async let balances = app.client.call(Api.Rpc.FeedBalances.self)
+            let (groups, account) = try await (directory, balances)
+            self.directory = groups
+            nets = Dictionary(grouping: account.balances.filter { $0.kind == .named }, by: \.groupId)
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func totals(_ directory: Api.Directory) -> some View {
+        let open = directory.totals.filter { !Words.net($0.net, you: true).zero }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Your balance in groups").font(.headline)
+            if open.isEmpty && directory.unboundGroupCount == 0 {
+                Text("Settled up").font(.title2.weight(.medium))
+            }
+            ForEach(open, id: \.currency) { total in NetLine(net: total.net, currency: total.currency, large: true) }
+            if directory.unboundGroupCount > 0 {
+                Text("Partial balance. An admin needs to link you to a person in each missing group.")
+                    .font(.footnote).foregroundStyle(Color.muted)
+            }
+        }.panel(18)
+    }
+
+    private func card(_ group: Api.DirectoryGroup) -> some View {
+        let lines = (nets[group.id] ?? []).filter { !Words.net($0.amount, you: true).zero }
+        let count = group.participantCount.whole
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(group.name).font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.muted)
+            }
+            Label("\(count) \(count == 1 ? "person" : "people")", systemImage: "person.2")
+                .font(.subheadline).foregroundStyle(Color.muted)
+            if nets[group.id] == nil {
+                Text("Settled up").font(.subheadline.weight(.medium))
+            } else if lines.isEmpty {
+                Text("Settled up").font(.subheadline.weight(.medium))
+            } else {
+                ForEach(lines, id: \.currency) { line in NetLine(net: line.amount, currency: line.currency) }
+            }
+        }.panel().contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+/// A new group: its name, currency and people, as the web's create form.
+struct CreateGroup: View {
+    let created: (String) -> Void
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = newIdempotencyKey()
+    @State private var name = ""
+    @State private var currency = Api.CurrencyCode.usd
+    @State private var people: [String] = [""]
+    @State private var currencies: [Api.Reference.Currency] = []
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Group name", text: $name).accessibilityIdentifier("groupName")
+                    HStack {
+                        Text("Default currency")
+                        Spacer()
+                        CurrencyChoice(currencies: currencies, code: $currency)
+                    }
+                }
+                Section {
+                    ForEach(people.indices, id: \.self) { index in
+                        TextField("Name", text: $people[index]).accessibilityLabel("Person \(index + 1)").accessibilityIdentifier("person\(index + 1)")
+                    }.onDelete { people.remove(atOffsets: $0) }
+                    Button("Add person", systemImage: "plus") { people.append("") }
+                } header: { Text("Other people") } footer: {
+                    Text("You’re included automatically. Invite people by email from the group’s settings.")
+                }
+                Problem(message: failure)
+            }
+            .navigationTitle("Create group").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else {
+                        Button("Create") { Task { await submit() } }.fontWeight(.semibold).accessibilityIdentifier("saveGroup")
+                            .disabled(name.trimmingCharacters(in: .whitespaces).count < Limits.groupNameMin)
+                    }
+                }
+            }
+            .disabled(busy).interactiveDismissDisabled(busy)
+            .task { currencies = (try? await app.loadReference().currencies) ?? [] }
+        }
+    }
+
+    private func submit() async {
+        busy = true
+        defer { busy = false }
+        let others = people.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let input = Api.GroupCreateInput(
+            name: name.trimmingCharacters(in: .whitespaces), slug: nil, information: "", defaultCurrency: currency,
+            participants: others.map { .init(name: $0) })
+        do {
+            // The key stays with this draft, so a retry after no answer cannot create a second group.
+            let result = try await app.client.call(Api.Rpc.GroupsCreate.self, .init(idempotencyKey: key, group: input))
+            app.changed()
+            created(result.id)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}

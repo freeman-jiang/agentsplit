@@ -1,0 +1,97 @@
+import SwiftUI
+
+/// The account, as the web's settings page: the display name, signing out,
+/// and deleting the account.
+struct AccountScreen: View {
+    let session: Session
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var account: Api.Account?
+    @State private var name = ""
+    @State private var saved = false
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let account {
+                    Section {
+                        TextField("Display name", text: $name).textContentType(.name).accessibilityIdentifier("displayName")
+                        Button(saved ? "Saved" : "Save name") { Task { await saveName() } }
+                            .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || name == account.profile.name)
+                            .accessibilityIdentifier("saveName")
+                    } header: {
+                        Text("Profile")
+                    } footer: {
+                        Text("Signed in as \(account.profile.email). Your name shows in groups and expenses.")
+                    }
+                } else if problem == nil {
+                    ProgressView()
+                }
+                if let problem { Section { Problem(message: problem) } }
+                Section {
+                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await signOut() } }
+                        .disabled(busy).accessibilityIdentifier("signOut")
+                }
+                Section {
+                    Button("Delete account", role: .destructive) { confirmDelete = true }.disabled(busy).accessibilityIdentifier("deleteAccount")
+                } footer: {
+                    Text("Your name, email, sign-in, API keys and agent connections are deleted, and you leave every group. Expenses stay, because the other members’ balances depend on them: they show you as “Deleted person”, with the same amounts. You cannot undo this.")
+                }
+            }
+            .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
+            } message: {
+                Text("You leave every group, and every agent loses access. Expenses show you as “Deleted person”. You cannot undo this.")
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        do {
+            let loaded = try await app.client.call(Api.Rpc.AccountGet.self)
+            account = loaded
+            name = loaded.profile.name
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func saveName() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await app.client.call(Api.Rpc.AccountUpdateProfile.self, .init(name: name.trimmingCharacters(in: .whitespaces)))
+            account?.profile = result.profile
+            name = result.profile.name
+            saved = true
+            problem = nil
+            app.changed()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func signOut() async {
+        busy = true
+        defer { busy = false }
+        _ = await session.signOut()
+    }
+
+    private func deleteAccount() async {
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await app.client.call(Api.Rpc.AccountDelete.self)
+            session.forget()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}

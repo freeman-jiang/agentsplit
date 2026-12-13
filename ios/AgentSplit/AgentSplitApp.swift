@@ -1,95 +1,107 @@
 import SwiftUI
-import AuthenticationServices
 
 @main
 struct AgentSplitApp: App {
+    @State private var session = Session()
+
     var body: some Scene {
-        WindowGroup { Root().tint(.ink) }
+        WindowGroup {
+            Root(session: session).tint(.ink)
+        }
     }
 }
 
+/// What every signed-in screen shares: the client, the account and the
+/// reference data. A write calls `changed()`, and every screen that shows
+/// ledger data reloads: the one rule for what a write makes stale (afterWrite).
+@MainActor @Observable final class AppState {
+    let client: Client
+    let me: Api.Me
+    private(set) var reference: Api.Reference?
+    private(set) var changes = 0
+
+    init(client: Client, me: Api.Me) {
+        self.client = client
+        self.me = me
+    }
+
+    func changed() { changes += 1 }
+
+    func loadReference() async throws -> Api.Reference {
+        if let reference { return reference }
+        let loaded = try await client.call(Api.Rpc.ReferenceGet.self)
+        reference = loaded
+        return loaded
+    }
+
+    func category(_ id: Double) -> Api.Category? { reference?.categories.first { $0.id == id } }
+}
+
 private struct Root: View {
-    @Environment(\.webAuthenticationSession) private var browser
-    @State private var connection = Connection()
-    @State private var store: (any Store)?
-    @State private var working = false
-    @State private var failure: String?
-    @State private var generation = UUID()
+    let session: Session
+    @State private var app: AppState?
 
     var body: some View {
-        GroupContent()
-            .task { restore() }
+        content
+            .task { await session.restore() }
+            .onChange(of: session.state) { _, state in
+                if case .signedIn(let me) = state, let client = session.client {
+                    app = AppState(client: client, me: me)
+                } else {
+                    app = nil
+                }
+            }
     }
 
-    @ViewBuilder private func GroupContent() -> some View {
-        if let store {
-            Groups(store: store, disconnect: disconnect)
-                .id(generation)
-                .alert("Could not disconnect", isPresented: .init(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                    Button("OK") { failure = nil }
-                } message: { Text(failure ?? "") }
-        } else {
-            VStack(spacing: 24) {
-                Spacer()
-                Image("Mark").resizable().scaledToFit().frame(width: 82, height: 82).accessibilityHidden(true)
-                Text("AgentSplit").font(.display(48))
-                Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
-                Spacer()
-                if let failure { Text(failure).foregroundStyle(Color.owe).font(.callout) }
-                Button {
-                    Task {
-                        working = true
-                        failure = nil
-                        defer { working = false }
-                        do {
-                            try await connection.connect(browser: browser)
-                            store = Server(connection: connection)
-                        } catch ASWebAuthenticationSessionError.canceledLogin {
-                            return
-                        } catch { failure = error.localizedDescription }
-                    }
-                } label: {
-                    HStack {
-                        if working { ProgressView().tint(.paper) }
-                        Text("Continue with Google")
-                    }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
-                }.buttonStyle(Pill()).disabled(working)
-                Text("Sign in on agentsplit.net and allow access to your groups.")
-                    .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+    @ViewBuilder private var content: some View {
+        switch session.state {
+        case .restoring:
+            ProgressView().controlSize(.large)
+        case .signedOut(let message):
+            SignIn(session: session, message: message)
+        case .unreachable(let message):
+            VStack(spacing: 18) {
+                Mark(height: 34)
+                Retry(message: message) { Task { await session.restore() } }
             }.padding(30)
+        case .signedIn:
+            if let app {
+                Home(session: session).environment(app)
+            } else {
+                ProgressView().controlSize(.large)
+            }
         }
     }
+}
 
-    private func restore() {
-        guard store == nil else { return }
-#if DEBUG
-        let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-sample") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
-            let sample = SampleStore()
-            sample.failNextSave = arguments.contains("-fail-save")
-            store = sample
-            return
-        }
-#endif
-        do {
-            try connection.restore()
-            if connection.connected { store = Server(connection: connection) }
-        } catch { failure = error.localizedDescription }
-    }
+private struct SignIn: View {
+    let session: Session
+    let message: String?
+    @Environment(\.webAuthenticationSession) private var browser
+    @State private var working = false
 
-    private func disconnect() {
-#if DEBUG
-        if store is SampleStore {
-            store = SampleStore()
-            generation = UUID()
-            return
-        }
-#endif
-        do {
-            try connection.forget()
-            store = nil
-            connection = Connection()
-            generation = UUID()
-        } catch { failure = error.localizedDescription }
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            Image("Mark").resizable().scaledToFit().frame(width: 82, height: 82).accessibilityHidden(true)
+            Text("AgentSplit").font(.display(48))
+            Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
+            Spacer()
+            if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
+            Button {
+                Task {
+                    working = true
+                    defer { working = false }
+                    await session.signIn(browser: browser)
+                }
+            } label: {
+                HStack {
+                    if working { ProgressView().tint(.paper) }
+                    Text("Continue with Google")
+                }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
+            }.buttonStyle(Pill()).disabled(working).accessibilityIdentifier("signIn")
+            Text("Use the Google account of your AgentSplit account.")
+                .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+        }.padding(30)
     }
 }

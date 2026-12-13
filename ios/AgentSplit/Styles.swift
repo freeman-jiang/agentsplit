@@ -20,8 +20,15 @@ extension Color {
     })
 }
 
-extension Net {
-    var color: Color { zero ? .secondary : negative ? .owe : .owed }
+extension Color {
+    /// A net balance's tone: zero is muted, a debt red, a credit green (NET_CLASS).
+    static func tone(_ tone: Bridge.Calls.Net.Output.Tone) -> Color {
+        switch tone {
+        case .owe: .owe
+        case .owed: .owed
+        default: .secondary
+        }
+    }
 }
 
 extension Font {
@@ -73,9 +80,9 @@ struct Mark: View {
 }
 
 struct Initial: View {
-    let person: Person
+    let name: String
     var body: some View {
-        Text(person.name.prefix(1).uppercased()).font(.subheadline.weight(.medium))
+        Text(name.prefix(1).uppercased()).font(.subheadline.weight(.medium))
             .frame(width: 36, height: 36).background(Color.wash, in: Circle()).accessibilityHidden(true)
     }
 }
@@ -91,26 +98,29 @@ struct Retry: View {
     }
 }
 
+/** One net balance: "You owe · USD  $12.30". */
 struct NetLine: View {
-    let net: Net
-    let reference: Reference
+    let net: String
+    let currency: Api.CurrencyCode
+    var you = true
     var large = false
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
+        let words = Words.net(net, you: you)
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         layout {
-            Text(net.label + " · " + net.currencyCode).font(.subheadline).foregroundStyle(Color.muted)
+            Text(words.label + " · " + currency.rawValue).font(.subheadline).foregroundStyle(Color.muted)
             if !size.isAccessibilitySize { Spacer(minLength: 0) }
-            Text(reference.money(net.amount, net.currencyCode, absolute: true))
-                .font(large ? .title.bold() : .headline).monospacedDigit().foregroundStyle(net.color)
+            Text(Words.money(words.magnitude, currency))
+                .font(large ? .title.bold() : .headline).monospacedDigit().foregroundStyle(Color.tone(words.tone))
                 .lineLimit(1).minimumScaleFactor(0.65)
         }.accessibilityElement(children: .combine)
     }
 }
 
 struct CurrencyChoice: View {
-    let reference: Reference
-    @Binding var code: String
+    let currencies: [Api.Reference.Currency]
+    @Binding var code: Api.CurrencyCode
     @State private var showing = false
     @State private var query = ""
 
@@ -120,21 +130,21 @@ struct CurrencyChoice: View {
             showing = true
         } label: {
             HStack(spacing: 6) {
-                Text(code).font(.subheadline.weight(.semibold))
+                Text(code.rawValue).font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold))
             }.padding(.horizontal, 14).frame(minHeight: 44).background(Color.wash, in: Capsule())
-        }.buttonStyle(.plain).accessibilityLabel("Currency").accessibilityValue(code)
+        }.buttonStyle(.plain).accessibilityLabel("Currency").accessibilityValue(code.rawValue).accessibilityIdentifier("currency")
         .sheet(isPresented: $showing) {
             NavigationStack {
-                List(reference.currencies.filter {
-                    query.isEmpty || "\($0.code) \($0.name)".localizedCaseInsensitiveContains(query)
-                }) { item in
+                List(currencies.filter {
+                    query.isEmpty || "\($0.code.rawValue) \($0.name)".localizedCaseInsensitiveContains(query)
+                }, id: \.code) { item in
                     Button {
                         code = item.code
                         showing = false
                     } label: {
                         HStack {
-                            Text(item.code).fontWeight(.medium)
+                            Text(item.code.rawValue).fontWeight(.medium)
                             Text(item.name).foregroundStyle(Color.muted)
                             Spacer()
                             if code == item.code { Image(systemName: "checkmark") }
@@ -147,4 +157,32 @@ struct CurrencyChoice: View {
             }
         }
     }
+}
+
+/** A failure under a form, or nothing. */
+struct Problem: View {
+    let message: String?
+    var body: some View {
+        if let message {
+            Label(message, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.owe)
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("problem")
+        }
+    }
+}
+
+extension Binding where Value == String {
+    /// The server accepts a period only, so a comma typed as the decimal separator becomes one.
+    var decimalInput: Binding<String> {
+        let separator = Locale.current.decimalSeparator ?? "."
+        return Binding(get: { wrappedValue.replacingOccurrences(of: ".", with: separator) }, set: { text in
+            var value = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: separator, with: ".")
+            if value.hasPrefix(".") { value = "0" + value }
+            wrappedValue = value
+        })
+    }
+}
+
+extension Double {
+    /// A count or an ID that the contract sends as a JSON number.
+    var whole: Int { Int(self) }
 }

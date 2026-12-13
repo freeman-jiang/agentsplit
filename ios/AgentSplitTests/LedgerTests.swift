@@ -1,165 +1,246 @@
 import XCTest
 @testable import AgentSplit
 
-// Replay synthetic server responses through the shipping client, including its
-// request encoder. No authentication or network transport exists in this test.
-@MainActor private struct RecordedTransport: Transport {
-    let writable = true
-    let data: Data
+/// Answers each RPC request with an answer that a local server gave for that
+/// procedure (Fixtures/<tag>.json, recorded from synthetic data), and keeps the requests.
+final class RecordedServer: URLProtocol {
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// The answer for a tag, when a test wants another one than the recorded success.
+    nonisolated(unsafe) static var answers: [String: String] = [:]
 
-    func send(_ request: URLRequest, write: Bool) async throws -> (Data, URLResponse) {
-        let body = try XCTUnwrap(request.httpBody)
-        let call = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        let params = try XCTUnwrap(call["params"] as? [String: Any])
-        let name = try XCTUnwrap(params["name"] as? String)
-        let args = try XCTUnwrap(params["arguments"] as? [String: Any])
-        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let output: Any
-        XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(call["method"] as? String, "tools/call")
-        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        switch name {
-        case "get_balances":
-            output = ["currencies": [try XCTUnwrap(fixture["bucket"])]]
-        case "list_expenses":
-            XCTAssertEqual(args["filter"] as? String, "Dinner")
-            output = ["expenses": [try XCTUnwrap(fixture["summary"])], "hasMore": false, "nextCursor": 30] as [String: Any]
-        case "get_expense":
-            output = ["expense": try XCTUnwrap(fixture["expense"])]
-        case "update_expense":
-            XCTAssertTrue(write)
-            XCTAssertEqual(args["expectedRevision"] as? Int, 1)
-            let patch = try XCTUnwrap(args["changes"] as? [String: Any])
-            XCTAssertNil(patch["documents"])
-            XCTAssertNil(patch["recurrenceRule"])
-            XCTAssertEqual(patch["amount"] as? String, "128.50")
-            XCTAssertEqual(patch["title"] as? String, "Dinner and dessert")
-            output = ["expenseId": "weekend-bill-12", "revision": 2] as [String: Any]
-        default:
-            output = try XCTUnwrap(fixture[name])
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        var request = request
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var body = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                body.append(buffer, count: count)
+            }
+            stream.close()
+            request.httpBody = body
         }
-        let envelope: [String: Any] = [
-            "jsonrpc": "2.0", "id": try XCTUnwrap(call["id"]),
-            "result": ["content": [], "structuredContent": output] as [String: Any]
-        ]
-        let json = try JSONSerialization.data(withJSONObject: envelope)
-        let response = try XCTUnwrap(HTTPURLResponse(url: Connection.resource, statusCode: 200, httpVersion: nil,
-                                                     headerFields: ["Content-Type": "text/event-stream"]))
-        return (Data("event: message\ndata: ".utf8) + json + Data("\n\n".utf8), response)
+        Self.requests.append(request)
+        do {
+            let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
+            guard let tag = calls?.first?["tag"] as? String else { throw URLError(.badURL) }
+            let name = Self.answers[tag] ?? tag
+            guard let url = Bundle(for: Self.self).url(forResource: name, withExtension: "json") else { throw URLError(.fileDoesNotExist) }
+            let data = try Data(contentsOf: url)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+@MainActor final class ContractTests: XCTestCase {
+    private let base = URL(string: "http://localhost:8790")!
+    private var client: Client!
+
+    override func setUp() {
+        RecordedServer.requests = []
+        RecordedServer.answers = [:]
+        client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
+    }
+
+    /// Each screen's procedure decodes the server's real answer with the generated types.
+    func testEveryScreenDecodesTheServersAnswers() async throws {
+        let me = try await client.call(Api.Rpc.SessionMe.self)
+        XCTAssertEqual(me?.email, "alice@example.com")
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        XCTAssertTrue(reference.currencies.contains { $0.code == .usd })
+        XCTAssertEqual(reference.splitModes, [.evenly, .shares, .percentage, .amount])
+        let directory = try await client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
+        XCTAssertEqual(directory.groups.first?.id, "syn-household")
+        _ = try await client.call(Api.Rpc.FeedBalances.self)
+        let group = try await client.call(Api.Rpc.GroupsGet.self, .init(groupId: "syn-household"))
+        XCTAssertEqual(group.participantId, "syn-alice-p")
+        let page = try await client.call(Api.Rpc.ExpensesList.self, .init(groupId: group.id, filter: .init(sort: .date), limit: Limits.expensePage))
+        XCTAssertEqual(page.expenses.count, Limits.expensePage)
+        let balances = try await client.call(Api.Rpc.BalancesList.self, .init(groupId: group.id))
+        XCTAssertFalse(balances.currencies.isEmpty)
+        let log = try await client.call(Api.Rpc.HistoryActivities.self, .init(groupId: group.id, limit: Limits.logPage))
+        XCTAssertFalse(log.activities.isEmpty)
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(detail.expense.amount, "144.11")
+        _ = try await client.call(Api.Rpc.GroupsDetails.self, .init(groupId: group.id))
+        _ = try await client.call(Api.Rpc.AccountGet.self)
+        _ = try await client.call(Api.Rpc.StatsOverview.self, .init(groupId: group.id))
+    }
+
+    /// The request is the web client's: one Effect RPC message, the session cookie, and the app's origin.
+    func testRequestsCarryTheSessionAndOrigin() async throws {
+        _ = try await client.call(Api.Rpc.ExpensesList.self, .init(groupId: "syn-household", filter: .init(sort: .date), limit: 30))
+        let request = try XCTUnwrap(RecordedServer.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "http://localhost:8790/api/rpc")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "better-auth.session_token=test")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "http://localhost:8790")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [[String: Any]])
+        XCTAssertEqual(body.first?["_tag"] as? String, "Request")
+        XCTAssertEqual(body.first?["tag"] as? String, "expenses.list")
+        let payload = try XCTUnwrap(body.first?["payload"] as? [String: Any])
+        // The server needs the key of a nullable field, even when its value is null.
+        XCTAssertTrue(payload.keys.contains("cursor"))
+        XCTAssertTrue(payload["cursor"] is NSNull)
+    }
+
+    /// A declared error arrives as the web words it, and a conflict is its own kind.
+    func testAConflictReadsAsTheWebSaysIt() async throws {
+        RecordedServer.answers["expenses.delete"] = "conflict"
+        do {
+            _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191", expectedRevision: 99, idempotencyKey: "k"))
+            XCTFail("The delete saved")
+        } catch let failure as Failure {
+            XCTAssertEqual(failure.kind, .conflict)
+            XCTAssertEqual(failure.message, "Someone changed this after you opened it. Load the latest version, then make your change again.")
+        }
     }
 }
 
-final class LedgerTests: XCTestCase {
-    @MainActor func testProductionClientAgainstRecordedLedger() async throws {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Contract", withExtension: "json"))
-        let server = Server(connection: RecordedTransport(data: try Data(contentsOf: url)))
-        let directory = try await server.directory()
-        XCTAssertEqual(try directory.totals().first?.amount, "360.19")
-        let group = try await server.group("weekend")
-        XCTAssertEqual(group.viewer, "weekend0")
-        let balances = try await server.balances(group.id)
-        XCTAssertEqual(balances.first?.net("weekend0").amount, "436.34")
-        let page = try await server.list(group: group, cursor: 0, search: "Dinner", payments: false)
-        let row = try XCTUnwrap(page.entries.first)
-        var detail = try await server.detail(group: group, id: row.id)
-        detail.draft.title = "Dinner and dessert"
-        try await server.save(group: group, entry: detail, expense: Ledger.evaluate(detail.draft, group: group).expense)
+@MainActor final class BridgeTests: XCTestCase {
+    private let people: [Api.Participant] = [.init(id: "a", name: "Ana"), .init(id: "b", name: "Ben"), .init(id: "c", name: "Cy")]
+
+    private func edit(_ state: Bridge.FormState, _ change: Bridge.FormEdit) throws -> Bridge.FormState {
+        try Ledger.run(Bridge.Calls.Edit.self, .init(state: state, people: people, edit: change))
     }
 
-    func testStatelessMCPReplyMatchesTheRequest() throws {
-        struct Written: Decodable { let revision: Int }
-        let body = #"{"result":{"content":[],"structuredContent":{"revision":2}},"jsonrpc":"2.0","id":"write"}"#
-        let event = Data("event: message\ndata: \(body)\n\n".utf8)
-        let written = try ToolResponse<Written>.decode(event, mime: "text/event-stream", request: "write")
-        XCTAssertEqual(written.revision, 2)
-        XCTAssertThrowsError(try ToolResponse<Written>.decode(event, mime: "text/event-stream", request: "other"))
-        let json = try ToolResponse<Written>.decode(Data(body.utf8), mime: "application/json", request: "write")
-        XCTAssertEqual(json.revision, written.revision)
+    private func evaluate(_ state: Bridge.FormState) throws -> Bridge.Calls.Evaluate.Output {
+        try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: "c", documents: []))
     }
 
-    @MainActor func testWebLedgerAndBothExpenseShapesAgree() async throws {
-        struct Sample: Decodable { let expense, summary: WireEntry; let bucket: Bucket }
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Contract", withExtension: "json"))
-        let sample = try JSONDecoder().decode(Sample.self, from: Data(contentsOf: url))
-        let store = SampleStore()
-        let group = try await store.group("weekend")
-        for wire in [sample.expense, sample.summary] {
-            let entry = try wire.entry(in: group)
-            let result = try Ledger.evaluate(entry.draft, group: group)
-            XCTAssertEqual(result.portions, ["weekend0": "32.13", "weekend1": "32.13", "weekend2": "32.12", "weekend3": "32.12"])
-            XCTAssertEqual(result.figures?.personal.amount, "96.37")
-            XCTAssertEqual(result.figures?.personal.label, "you lent")
-            XCTAssertEqual(result.expense.expenseDate, "2026-12-12")
+    private func newExpense() throws -> Bridge.FormState {
+        try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: "bridge-test-\(UUID().uuidString)", people: people, viewer: "c", defaultCurrency: .usd))
+    }
+
+    /// Each split mode gives the shares the web form gives, and a payload the server accepts.
+    func testEverySplitMode() throws {
+        var state = try newExpense()
+        state = try edit(state, .fields(.init(fields: .init(title: "Dinner"))))
+        state = try edit(state, .amount(.init(amount: "10.00")))
+        let even = try evaluate(state)
+        XCTAssertEqual(even.issues, [])
+        XCTAssertEqual(Set(even.preview?.values.map { $0 } ?? []), ["3.33", "3.34"])
+        XCTAssertEqual(even.input?.splitMode, .evenly)
+
+        state = try edit(state, .splitMode(.init(splitMode: .shares)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "2")))
+        state = try edit(state, .weight(.init(participantId: "b", weight: "1")))
+        state = try edit(state, .weight(.init(participantId: "c", weight: "1")))
+        XCTAssertEqual(try evaluate(state).preview, ["a": "5.00", "b": "2.50", "c": "2.50"])
+
+        state = try edit(state, .splitMode(.init(splitMode: .percentage)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "50")))
+        state = try edit(state, .weight(.init(participantId: "b", weight: "30")))
+        state = try edit(state, .weight(.init(participantId: "c", weight: "20")))
+        XCTAssertEqual(try evaluate(state).preview, ["a": "5.00", "b": "3.00", "c": "2.00"])
+
+        state = try edit(state, .splitMode(.init(splitMode: .amount)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "4.00")))
+        let amounts = try evaluate(state)
+        XCTAssertEqual(amounts.preview?["a"], "4.00")
+        // The other people's amounts fill themselves in with the rest.
+        XCTAssertEqual(amounts.preview, ["a": "4.00", "b": "3.00", "c": "3.00"])
+        XCTAssertEqual(amounts.amounts["b"]?.value, "3.00")
+        XCTAssertEqual(amounts.input?.splitMode, .amount)
+    }
+
+    /// Several payers must add up; a negative amount is income.
+    func testSeveralPayersAndARefund() throws {
+        var state = try newExpense()
+        state = try edit(state, .fields(.init(fields: .init(title: "Refund"))))
+        state = try edit(state, .amount(.init(amount: "-6.00")))
+        XCTAssertTrue(try evaluate(state).income)
+        state = try edit(state, .payerMode(.init(payerMode: .several)))
+        state = try edit(state, .payerAmount(.init(participantId: "a", amount: "-2.00")))
+        XCTAssertEqual(try evaluate(state).remainder, "Left to assign: $2.00")
+        XCTAssertFalse(try evaluate(state).issues.isEmpty)
+        state = try edit(state, .payerAmount(.init(participantId: "c", amount: "-4.00")))
+        let result = try evaluate(state)
+        XCTAssertNil(result.remainder)
+        XCTAssertEqual(result.issues, [])
+        XCTAssertEqual(result.input?.payers.map(\.participantId), ["a", "c"])
+    }
+
+    /// A draft the server would refuse shows the web's field messages and builds no payload.
+    func testAnInvalidDraftHasIssuesAndNoInput() throws {
+        let result = try evaluate(try newExpense())
+        XCTAssertNil(result.input)
+        XCTAssertTrue(result.issues.contains { $0.field == "title" })
+        XCTAssertTrue(result.issues.contains { $0.field == "amount" })
+    }
+
+    func testAPaymentChecksItsPeopleAndAmount() throws {
+        func payment(from: String, to: String, amount: String) throws -> Bridge.Calls.Payment.Output {
+            try Ledger.run(Bridge.Calls.Payment.self, .init(fields: .init(from: from, to: to, amount: amount, currency: .usd, date: "2026-12-13", note: ""), people: people, documents: []))
         }
-        let accounts = try await store.directory()
-        XCTAssertEqual(try accounts.totals().first?.amount, "360.19")
-        let balances = try await store.balances(group.id)
-        XCTAssertEqual(balances.first?.balances.mapValues(\.total), sample.bucket.balances.mapValues(\.total))
-        XCTAssertEqual(balances.first?.reimbursements.map(\.amount), ["180.71", "188.51", "67.12"])
+        XCTAssertEqual(try payment(from: "a", to: "a", amount: "5").message, "Sender and recipient must be different people.")
+        XCTAssertEqual(try payment(from: "a", to: "b", amount: "0").message, "Enter an amount greater than zero.")
+        let ok = try payment(from: "a", to: "b", amount: "5.00")
+        XCTAssertNil(ok.message)
+        XCTAssertEqual(ok.input?.kind, .payment)
+        XCTAssertEqual(ok.input?.payers.first?.participantId, "a")
+        XCTAssertEqual(ok.input?.shares.map(\.participantId), ["b"])
     }
 
-    @MainActor func testPayerPreferenceWeightsAndExactAmounts() async throws {
-        let group = try await SampleStore().group("weekend")
-        let ids = group.active.map(\.id)
-        var draft = Draft(group: group, day: "2026-01-01")
-        draft.amount = "10.01"
-        draft.title = "Test"
-        draft.multiple = true
-        draft.payerAmounts = [ids[1]: "4", ids[3]: "6.01"]
-        func result() throws -> Evaluation { try Ledger.evaluate(draft, group: group) }
-        XCTAssertEqual(try result().portions[ids[3]], "2.51")
-        draft.selected = [ids[1], ids[3]]
-        draft.splitMode = .percentage
-        draft.weights = [ids[1]: "75", ids[3]: "25"]
-        XCTAssertEqual(try result().portions[ids[3]], "2.51")
-        draft.weights[ids[3]] = "24.999"
-        XCTAssertFalse(try result().issues.isEmpty)
-        draft.splitMode = .shares
-        draft.weights = [ids[1]: "1.5", ids[3]: "0.5"]
-        XCTAssertEqual(try result().portions[ids[1]], "7.50")
-        draft.splitMode = .amount
-        draft.weights = [ids[1]: "3.50"]
-        let exact = try result()
-        XCTAssertEqual(exact.portions[ids[3]], "6.51")
-        XCTAssertEqual(exact.expense.paidFor.last?.shares, "6.51")
-        XCTAssertEqual(exact.expense.splitMode, "BY_AMOUNT")
-        draft.payerAmounts[ids[1]] = "4.01"
-        XCTAssertFalse(try result().issues.isEmpty)
+    /// The texts the screens show come from the web's own functions.
+    func testTexts() throws {
+        XCTAssertEqual(Words.money("1234.5", .usd), "$1,234.5")
+        let owe = Words.net("-12.30", you: true)
+        XCTAssertEqual(owe.tone, .owe)
+        XCTAssertEqual(owe.magnitude, "12.30")
+        XCTAssertTrue(Words.net("0.00", you: true).zero)
+        XCTAssertFalse(Words.day("2026-12-13").isEmpty)
+        XCTAssertEqual(Words.title("Dinner", vendor: "Cafe"), try Ledger.run(Bridge.Calls.Title.self, .init(title: "Dinner", vendor: "Cafe")))
+        let labels = try Ledger.run(Bridge.Calls.Labels.self, Api.NoPayload())
+        XCTAssertEqual(labels.splitModes["evenly"], "Evenly")
+        XCTAssertEqual(labels.recurrences["monthly"], "Monthly")
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Headings.self, .init(dates: ["2999-01-01"])), ["Upcoming"])
+        XCTAssertFalse(try Ledger.run(Bridge.Calls.Moment.self, .init(time: "2026-12-13T12:00:00.000Z")).isEmpty)
+        XCTAssertTrue(try Ledger.run(Bridge.Calls.DeleteConsequences.self, .init(status: .init(rawValue: "joined"), inExpenses: false)).hasPrefix("Their access to the group ends now."))
+        let deleted = [Api.Participant(id: "d", name: "Dee", deletedAt: "2026-12-01T00:00:00.000Z")] + people
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Selectable.self, .init(people: deleted, keep: [])), ["a", "b", "c"])
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Selectable.self, .init(people: deleted, keep: ["d"])), ["d", "a", "b", "c"])
+        XCTAssertFalse(try Ledger.run(Bridge.Calls.Currencies.self, Api.NoPayload()).isEmpty)
     }
 
-    @MainActor func testYenRefundAndSeparateSettlement() async throws {
-        let store = SampleStore()
-        let group = try await store.group("weekend")
-        var draft = Draft(group: group, day: "2026-12-12", currency: "JPY")
-        draft.title = "Refund"
-        draft.amount = "-101.5"
-        XCTAssertFalse(try Ledger.evaluate(draft, group: group).issues.isEmpty)
-        draft.amount = "-101"
-        let result = try Ledger.evaluate(draft, group: group)
-        XCTAssertEqual(result.portions["weekend0"], "-26")
-        let entry = Entry(id: "refund", revision: nil, draft: draft)
-        try await store.save(group: group, entry: entry, expense: result.expense)
-        let before = try await store.balances(group.id)
-        XCTAssertEqual(before.map(\.currencyCode), ["JPY", "USD"])
-        let transfer = try XCTUnwrap(before.last?.reimbursements.first)
-        let payment = Draft(group: group, day: "2026-12-12", payment: true, transfer: transfer)
-        let input = try Ledger.evaluate(payment, group: group).expense
-        XCTAssertTrue(input.isReimbursement)
-        try await store.save(group: group, entry: Entry(id: "paid", revision: nil, draft: payment), expense: input)
-        let after = try await store.balances(group.id)
-        XCTAssertEqual(after.first?.net("weekend0").amount, "-75")
-        XCTAssertEqual(after.last?.net(transfer.from).amount, "0.00")
-        do {
-            try await store.delete(group: group, id: "paid", revision: 0)
-            XCTFail("A stale revision must not remove a payment")
-        } catch let error as Problem { XCTAssertEqual(error.code, "CONFLICT") }
+    /// The Log lines read as the web's Log tab.
+    func testActivityLines() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "history.activities", withExtension: "json"))
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.ActivityPage }; let exit: Exit }
+        let page = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        let lines = try Ledger.run(Bridge.Calls.Activities.self, page.activities.map {
+            .init(id: $0.id, time: $0.time, type: $0.type, actorName: $0.actorName, data: $0.data, expenseRevision: $0.expenseRevision, source: $0.source)
+        })
+        XCTAssertEqual(lines.count, page.activities.count)
+        XCTAssertTrue(lines.allSatisfy { !$0.parts.isEmpty && !$0.group.isEmpty })
     }
 
-    @MainActor func testAuthorizationResponseMustBelongToThisSignIn() throws {
-        let callback = try XCTUnwrap(URL(string: "net.agentsplit.ios:/oauth/callback?state=first&code=sample"))
-        XCTAssertEqual(try Connection.callbackCode(callback, state: "first"), "sample")
-        XCTAssertThrowsError(try Connection.callbackCode(callback, state: "second"))
-        let different = try XCTUnwrap(URL(string: "net.agentsplit.ios:/other?state=first&code=sample"))
-        XCTAssertThrowsError(try Connection.callbackCode(different, state: "first"))
+    /// The editor opens a saved expense as the web editor does, and saving the default split keeps it for the group.
+    func testSavedExpenseAndSplitDefaults() throws {
+        let groupId = "bridge-defaults-\(UUID().uuidString)"
+        var state = try Ledger.run(Bridge.Calls.FromExpense.self, .init(
+            expense: .init(kind: .expense, title: "Rent", notes: "", categoryId: 0, expenseDate: "2026-12-01", currency: .usd, amount: "100.00",
+                           splitMode: .shares, payers: [.init(participantId: "a", amount: "100.00")],
+                           shares: [.init(participantId: "a", weight: "3"), .init(participantId: "b", weight: "1")], recurrence: .monthly),
+            people: people, documents: []))
+        XCTAssertEqual(state.weights["a"], "3")
+        XCTAssertEqual(state.selected["c"], false)
+        XCTAssertEqual(try evaluate(state).preview, ["a": "75.00", "b": "25.00"])
+        state = try edit(state, .fields(.init(fields: .init(saveDefault: true))))
+        XCTAssertTrue(try Ledger.run(Bridge.Calls.SaveDefaults.self, .init(groupId: groupId, state: state, people: people)))
+        let next = try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: groupId, people: people, viewer: "c", defaultCurrency: .usd))
+        XCTAssertEqual(next.splitMode, .shares)
+        XCTAssertEqual(next.weights["a"], "3")
     }
 }

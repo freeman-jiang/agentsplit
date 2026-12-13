@@ -1,65 +1,100 @@
-// JavaScriptCore runs the same pure rules as the browser. Only JSON crosses the boundary.
-import { check, type FormState } from '../src/client/components/expense-form-state'
-import { expenseRowFigures } from '../src/client/components/expense-row/figures'
-import { type CurrencyCode } from '../src/shared/currencies'
-import { formatMinor, minorOf, sumMinor } from '../src/shared/minor'
-import { LIMITS } from '../src/shared/limits'
-import { SPLIT_MODE_NAMES } from '../src/shared/vocabulary'
+// The web client's own rules for the iPhone app, run in JavaScriptCore: the
+// expense form (state, edits, checks, the split preview, the RPC payload), the
+// payment form, and the texts and figures that the screens show. Swift sends
+// JSON to one entry point and reads JSON back; SwiftUI owns every control.
+// scripts/ios-bridge.ts declares each call's types; only types come from it,
+// so no Effect runtime ships in the bundle.
+import { attributionLine, expenseRowFigures } from '../src/client/components/expense-row/figures'
+import { isZero, magnitude, netLabel, netTone } from '../src/client/components/balance/net'
+import { amountInput, autoAmounts, check, editForm, isIncome, newExpenseState, payerRemainderText, saveSplitDefaults, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
+import { money } from '../src/client/components/money'
+import { paymentDraft } from '../src/client/components/payment-draft'
+import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
+import { describeError, UNCONFIRMED } from '../src/client/errors'
+import { activityParts, DATE_GROUPS, dateGroup } from '../src/client/components/log/activity-text'
+import { DATE_GROUPS as LIST_GROUPS, dateGroup as listGroup } from '../src/client/routes/$group/-date-groups'
+import { formatDay, formatMoment, formatMonth, localDate } from '../src/client/dates'
+import { titleWithVendor } from '../src/shared/history'
+import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
+import { todayUtc } from '../src/shared/dates'
+import { RECURRENCE_LABELS, SPLIT_MODE_LABELS } from '../src/shared/vocabulary'
+import type { Bridge, BridgeCalls } from './ios-bridge'
 
-type Editor = Omit<FormState, 'edits' | 'saveDefault' | 'documents' | 'recurrence' | 'payerMode' | 'selected'> & {
-  multiple: boolean
-  selected: string[]
+type Bridged = Bridge['newExpense']['output']['Type']
+// The bridge's FormState and the web form's are the same type: each is assignable to the other.
+const toWeb = (state: Bridged): FormState => state
+const fromWeb = (state: FormState): Bridged => state
+
+const ids = (people: ReadonlyArray<{ readonly id: string }>) => people.map((p) => p.id)
+
+const calls: BridgeCalls = {
+  newExpense: (data) => fromWeb(newExpenseState({ groupId: data.groupId, participants: ids(data.people), viewer: data.viewer, defaultCurrency: data.defaultCurrency, prefill: {} })),
+  fromExpense: (data) => fromWeb(stateFromExpense({ expense: data.expense, documents: data.documents, participants: ids(data.people) })),
+  edit: (data) => fromWeb(editForm(toWeb(data.state), ids(data.people), data.edit)),
+  evaluate: (data) => {
+    const state = toWeb(data.state)
+    const order = ids(data.people)
+    const result = check(state, order)
+    const auto = state.splitMode === 'amount' ? autoAmounts(state, order) : new Map<string, string>()
+    const names = new Map(data.people.map((p) => [p.id, personLabel(p)]))
+    const shares = [...(result.preview ?? [])].map(([participantId, amount]) => ({ participantId, amount }))
+    return {
+      issues: result.issues.map((i) => ({ message: i.message, field: i.field, row: i.row ?? null })),
+      preview: result.preview ? Object.fromEntries(result.preview) : null,
+      amounts: Object.fromEntries(order.map((id) => [id, amountInput(state, auto, id)])),
+      remainder: state.payerMode === 'several' ? payerRemainderText(state, order) : null,
+      income: isIncome(state.amount),
+      figures: result.preview ? expenseRowFigures({ expense: { ...result.draft, shares }, names, viewer: data.viewer }) : null,
+      input: result.resolved ? toInput({ draft: result.draft, resolved: result.resolved, documents: data.documents }) : null,
+    }
+  },
+  saveDefaults: (data) => {
+    saveSplitDefaults({ groupId: data.groupId, state: toWeb(data.state), participants: ids(data.people) })
+    return true
+  },
+  payment: (data) => {
+    const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)) })
+    return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
+  },
+  selectable: (data) => ids(selectable({ people: data.people, keep: data.keep })),
+  failure: (data) => describeError(data.error, data.write ? UNCONFIRMED : undefined),
+  money: (data) => money(data.amount, data.currency),
+  net: (data) => ({ label: netLabel(data.net, data.person), tone: netTone(data.net), zero: isZero(data.net), magnitude: magnitude(data.net) }),
+  row: (data) => ({
+    ...expenseRowFigures({ expense: data.expense, names: new Map(data.people.map((p) => [p.id, personLabel(p)])), viewer: data.viewer }),
+    attribution: attributionLine({ addedBy: data.addedBy, editedBy: data.editedBy }),
+  }),
+  title: (data) => titleWithVendor(data),
+  day: (data) => formatDay(data.date),
+  month: (data) => formatMonth(data.month, data.style),
+  activities: (list) => {
+    const now = new Date()
+    const labels = new Map<string, string>(DATE_GROUPS)
+    return list.map((a) => ({
+      id: a.id,
+      parts: activityParts(a),
+      group: labels.get(dateGroup(new Date(a.time), now)) ?? '',
+      date: formatMoment.date(a.time),
+      time: formatMoment.time(a.time),
+    }))
+  },
+  deleteConsequences: (data) => deleteConsequences(data),
+  headings: (data) => {
+    const today = localDate()
+    const labels = new Map<string, string>(LIST_GROUPS)
+    return data.dates.map((date) => labels.get(listGroup({ date, today })) ?? '')
+  },
+  moment: (data) => formatMoment.dateTime(data.time),
+  labels: () => ({ splitModes: SPLIT_MODE_LABELS, recurrences: RECURRENCE_LABELS }),
+  today: () => ({ local: localDate(), utc: todayUtc() }),
+  currencies: () => (Object.keys(CURRENCIES) as CurrencyCode[]).map((code) => ({ code, name: CURRENCIES[code].name, symbol: CURRENCIES[code].symbol, decimals: CURRENCIES[code].decimals })),
 }
-type Input = { form: Editor; people: { id: string; name: string }[]; viewer?: string }
 
-function preview({ form, people, viewer }: Input) {
-  const order = people.map((p) => p.id)
-  const selected = new Set(form.selected)
-  const state: FormState = {
-    ...form,
-    selected: Object.fromEntries(order.map((id) => [id, selected.has(id)])),
-    edits: Object.fromEntries(order.filter((id) => form.weights[id]?.trim()).map((id) => [id, 'edited' as const])),
-    payerMode: form.multiple ? 'several' : 'one',
-    recurrence: 'none',
-    documents: [],
-    saveDefault: false,
-  }
-  const result = check(state, order)
-  const { draft, preview } = result
-  const issues = result.issues.map((i) => i.message)
-  const splitIssue = result.issues.find((i) => i.row || i.field === 'shares' || i.field === 'payers')?.message
-  const decimals = [draft.amount, ...draft.shares.map((s) => s.weight), ...draft.payers.map((p) => p.amount)]
-  if (decimals.some((s) => s.length > LIMITS.decimalMax)) issues.unshift(`Enter at most ${LIMITS.decimalMax} characters per number.`)
-  if (draft.kind === 'payment') {
-    if (draft.payers[0]?.participantId === draft.shares[0]?.participantId) issues.unshift('Choose a different recipient.')
-    if (draft.amount.startsWith('-')) issues.unshift('Enter an amount greater than zero.')
-  }
-  const shares = [...(preview ?? [])].map(([participantId, amount]) => ({ participantId, amount }))
-  return {
-    issues,
-    splitIssue,
-    portions: Object.fromEntries(preview ?? []),
-    figures: preview && expenseRowFigures({
-      expense: { ...draft, shares },
-      names: new Map(people.map((p) => [p.id, p.name])),
-      viewer: viewer ?? null,
-    }),
-    expense: {
-      title: draft.title, vendor: draft.vendor ?? '', notes: draft.notes,
-      category: draft.categoryId, expenseDate: draft.expenseDate,
-      currencyCode: draft.currency, amount: draft.amount, isReimbursement: draft.kind === 'payment',
-      payers: draft.payers.map((p) => ({ participant: p.participantId, amount: p.amount })),
-      paidFor: draft.shares.map((p) => ({ participant: p.participantId, shares: p.weight })),
-      splitMode: SPLIT_MODE_NAMES[draft.splitMode],
-    },
-  }
+/** The one entry point: a call name and its JSON argument; answers JSON, or throws with the message. */
+function call(name: string, argument: string): string {
+  if (!Object.hasOwn(calls, name)) throw new Error(`Unknown bridge call ${name}`)
+  const run = calls[name as keyof BridgeCalls] as (data: unknown) => unknown
+  return JSON.stringify(run(JSON.parse(argument)))
 }
 
-function total({ amounts, currency }: { amounts: string[]; currency: CurrencyCode }) {
-  return formatMinor({ amount: sumMinor(amounts.map((a) => minorOf(a, currency))), currency })
-}
-
-Object.assign(globalThis, {
-  preview: (input: string) => JSON.stringify(preview(JSON.parse(input) as Input)),
-  total: (input: string) => JSON.stringify(total(JSON.parse(input) as Parameters<typeof total>[0])),
-})
+Object.assign(globalThis, { AgentSplit: { call } })

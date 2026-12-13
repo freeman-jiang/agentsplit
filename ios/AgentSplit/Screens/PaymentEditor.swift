@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// Records or edits a payment between two people, as the web's PaymentForm:
+/// the sender pays and the recipient is the only share. paymentDraft checks
+/// the fields and builds the RPC payload through the bridge.
+struct PaymentEditor: View {
+    let group: Api.Group
+    let balances: [Api.CurrencyBalances]
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var opened: Api.ExpenseDetail?
+    @State private var write: EntryWrite
+    @State private var from: String
+    @State private var to: String
+    @State private var amount: String
+    @State private var currency: Api.CurrencyCode
+    @State private var date: String
+    @State private var note: String
+    @State private var message: String?
+    @State private var confirmDelete = false
+    @State private var problem: String?
+    /// A payment may settle a deleted person's balance, so the people it opened with stay offered.
+    private let opening: [String]
+
+    init(group: Api.Group, balances: [Api.CurrencyBalances], detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?) {
+        self.group = group
+        self.balances = balances
+        _opened = State(initialValue: detail)
+        let saved = detail?.expense
+        let start = saved?.payers.first?.participantId ?? transfer?.from ?? group.participantId ?? ""
+        let end = saved?.shares.first?.participantId ?? transfer?.to ?? ""
+        _from = State(initialValue: start)
+        _to = State(initialValue: end)
+        _amount = State(initialValue: saved?.amount ?? transfer?.amount ?? "")
+        _currency = State(initialValue: saved?.currency ?? currency ?? group.defaultCurrency)
+        // Today where the person recording the payment is (P-BAL-73).
+        _date = State(initialValue: saved?.expenseDate ?? Words.today().local)
+        _note = State(initialValue: saved?.notes ?? "")
+        _write = State(initialValue: EntryWrite(groupId: group.id, entry: detail.map { .edit(expenseId: $0.expense.id, revision: $0.expense.revision) } ?? .create(expenseId: newRecordID())))
+        opening = [start, end]
+    }
+
+    private var offered: [Api.Participant] {
+        let open = balances.flatMap { $0.balances.map(\.participantId) }
+        let ids = Set(Ledger.must(Bridge.Calls.Selectable.self, .init(people: group.participants, keep: opening + open)))
+        return group.participants.filter { ids.contains($0.id) }
+    }
+
+    private var suggestion: Api.Transfer? {
+        balances.first { $0.currency == currency }?.settlements.first { $0.from == from && $0.to == to }
+    }
+
+    var body: some View {
+        let offered = offered
+        NavigationStack {
+            Form {
+                if let opened { Section { EntryAttribution(attribution: opened.attribution, createdAt: opened.expense.createdAt) } }
+                Section {
+                    person("From", $from, offered).accessibilityIdentifier("from")
+                    person("To", $to, offered).accessibilityIdentifier("to")
+                }
+                Section {
+                    HStack {
+                        TextField("Amount", text: $amount.decimalInput, prompt: Text("0.00"))
+                            .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
+                            .accessibilityIdentifier("amount")
+                        if let reference = app.reference { CurrencyChoice(currencies: reference.currencies, code: $currency) }
+                    }
+                    if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
+                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
+                            .accessibilityIdentifier("useSuggestion")
+                    }
+                } footer: {
+                    Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")
+                }
+                Section {
+                    DatePicker("Payment date", selection: $date.calendarDay, displayedComponents: .date)
+                        .environment(\.timeZone, TimeZone(identifier: "UTC") ?? .current)
+                    TextField("Note (optional)", text: $note, axis: .vertical).lineLimit(2...5).accessibilityIdentifier("note")
+                }
+                Section {
+                    Problem(message: message)
+                    WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await reload() } })
+                    if let line = summary { Text(line).font(.subheadline).foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
+                    if opened != nil {
+                        Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(opened == nil ? "Record payment" : "Edit payment")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(write.busy).accessibilityIdentifier("saveEntry")
+                }
+            }
+            .confirmationDialog("Delete this payment?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { Task { await remove() } }
+            } message: { Text("The balances update without it.") }
+            .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK") { problem = nil }
+            }
+            .task { _ = try? await app.loadReference() }
+        }
+        .interactiveDismissDisabled(write.busy)
+    }
+
+    private func person(_ title: String, _ selection: Binding<String>, _ offered: [Api.Participant]) -> some View {
+        Picker(title, selection: selection) {
+            Text("Choose a person").tag("")
+            ForEach(offered) { person in Text(person.label).tag(person.id) }
+        }
+    }
+
+    /// "Alice pays Bob $12.30", as the web form's last line.
+    private var summary: String? {
+        let trimmed = amount.trimmingCharacters(in: .whitespaces)
+        guard let first = trimmed.first, first.isNumber, !from.isEmpty, !to.isEmpty, from != to,
+              let payer = group.participants.first(where: { $0.id == from }), let payee = group.participants.first(where: { $0.id == to }) else { return nil }
+        return "\(payer.label) pays \(payee.label) \(Words.money(trimmed, currency))"
+    }
+
+    private func submit() async {
+        write.clearFailure()
+        let saved = opened.map { Bridge.Calls.Payment.Input.Saved(title: $0.expense.title, vendor: $0.expense.vendor, categoryId: $0.expense.categoryId, recurrence: $0.expense.recurrence) }
+        // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
+        let documents = opened?.documents.filter { $0.deleted == nil }.map(\.form) ?? []
+        let checked = Ledger.must(Bridge.Calls.Payment.self, .init(
+            fields: .init(from: from, to: to, amount: amount, currency: currency, date: date, note: note),
+            saved: saved, people: group.participants, documents: documents))
+        guard let input = checked.input else {
+            message = checked.message
+            return
+        }
+        message = nil
+        guard await write.submit(input, client: app.client) != nil else { return }
+        app.changed()
+        dismiss()
+    }
+
+    private func remove() async {
+        do {
+            try await write.remove(client: app.client)
+            app.changed()
+            dismiss()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func reload() async {
+        guard let id = opened?.expense.id else { return }
+        do {
+            let latest = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
+            opened = latest
+            from = latest.expense.payers.first?.participantId ?? ""
+            to = latest.expense.shares.first?.participantId ?? ""
+            amount = latest.expense.amount
+            currency = latest.expense.currency
+            date = latest.expense.expenseDate
+            note = latest.expense.notes
+            write.reopened(at: latest.expense.revision)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
