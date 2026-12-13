@@ -90,6 +90,9 @@ struct GroupScreen: View {
         // Opening a tab reads the balances again too, as the web does, so a payment that someone else
         // recorded meanwhile does not leave a suggestion that would reverse the debt.
         .task(id: current) { await load() }
+        // Opening an editor reads the balances again, as the web's payment form does when it opens,
+        // so its suggested amount comes from the current balances.
+        .onChange(of: editor?.id) { _, opened in if opened != nil { Task { await load() } } }
     }
 
     private func open(_ id: String) -> EntryLink { EntryLink(id: id) }
@@ -107,7 +110,8 @@ struct GroupScreen: View {
             shown = read
             failure = nil
         } catch let described as Failure where described.gone {
-            // The account left the group, or someone deleted it.
+            // The account left the group, or someone deleted it; a newer read that succeeded says otherwise.
+            guard read == started, !Task.isCancelled else { return }
             dismiss()
         } catch {
             // A newer read replaces this one (a tab switch also cancels it); its failure no longer matters.
