@@ -5,7 +5,7 @@
 // keys that an Xcode build writes: the icon keys from actool, the real Xcode version, the build
 // number and the Google iOS client ID.
 //   bun scripts/ios-package.ts <build number> <output folder>
-// Environment: GOOGLE_IOS_CLIENT_ID. xtool (the flake's sandboxed wrapper) must be on PATH.
+// Environment: GOOGLE_IOS_CLIENT_ID. aarch64-linux only: the flake's xtool (nix/xtool.nix) runs there.
 // Output: <output folder>/AgentSplit.app, with an XML Info.plist.
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,8 +19,7 @@ const clientId = process.env['GOOGLE_IOS_CLIENT_ID'] ?? ''
 if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('Set GOOGLE_IOS_CLIENT_ID to the iOS client ID.')
 
 const repository = process.cwd()
-const assets = join(repository, 'ios/release/Assets')
-// The xtool wrapper keeps xtool's state here (flake.nix, xtool).
+// nix/xtool.nix keeps xtool's state here.
 const xtoolHome = process.env['AGENTSPLIT_XTOOL_HOME'] ?? join(homedir(), '.local/state/agentsplit-xtool')
 const xcode = join(xtoolHome, '.config/xtool/darwin.xtoolsdk/Xcode.app/Contents/version.plist')
 
@@ -41,7 +40,9 @@ if ((await run({ command: ['git', 'status', '--porcelain', '--', 'ios'], stdout:
   throw new Error('ios/ has uncommitted changes. Commit them first.')
 }
 
+const xtool = (await run({ command: ['nix', 'build', '--no-link', '--print-out-paths', `${repository}#xtool`], stdout: 'pipe' })).trim()
 const work = mkdtempSync(join(tmpdir(), 'agentsplit-package-'))
+const assets = join(work, 'ios/release/Assets')
 try {
   await run({ command: ['sh', '-c', `git archive HEAD ios | tar -x -C '${work}'`] })
   rmSync(join(work, 'ios/AgentSplit/Assets.xcassets'), { recursive: true })
@@ -51,7 +52,7 @@ try {
   if (withoutIcon === settings) throw new Error('The project no longer sets ASSETCATALOG_COMPILER_APPICON_NAME; update this script.')
   writeFileSync(project, withoutIcon)
 
-  await run({ command: ['xtool', 'dev', 'build', '-c', 'release', '--scheme', 'AgentSplit'], cwd: join(work, 'ios') })
+  await run({ command: [join(xtool, 'bin/xtool'), 'dev', 'build', '-c', 'release', '--scheme', 'AgentSplit'], cwd: join(work, 'ios') })
 
   const app = join(resolve(output), 'AgentSplit.app')
   rmSync(app, { recursive: true, force: true })

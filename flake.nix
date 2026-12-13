@@ -85,6 +85,8 @@
             # imports into GCE (DEPLOYMENT.md, "First install").
             x86_64-linux.agentsplit-gce-image =
               self.nixosConfigurations.agentsplit.config.system.build.googleComputeImage;
+            # Builds the iPhone app on Linux (scripts/ios-package.ts).
+            aarch64-linux.xtool = nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/xtool.nix { };
           };
 
       nixosModules.default = agentsplitModule;
