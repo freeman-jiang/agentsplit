@@ -261,7 +261,8 @@ final class ConflictJourney: Journey {
         enter(app.descendants(matching: .any).matching(identifier: "notes").firstMatch, "Checked")
         tap(app.buttons["saveEntry"])
         gone(app.navigationBars["Edit expense"])
-        let stored = try XCTUnwrap(try await other.call("expenses.detail", ["groupId": groupId, "expenseId": paymentId])["expense"] as? [String: Any])
+        let read = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": paymentId])
+        let stored = try XCTUnwrap(read["expense"] as? [String: Any])
         let shares = (stored["shares"] as? [[String: Any]] ?? []).compactMap { $0["participantId"] as? String }
         XCTAssertEqual(Set(shares), [ben, dee])
         XCTAssertEqual(stored["notes"] as? String, "Checked")

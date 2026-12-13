@@ -24,6 +24,8 @@ struct EntryEditor: View {
     @State private var group: Api.Group
     @State private var opened: Api.ExpenseDetail?
     @State private var missing = false
+    /// The version whose people are being read; one read at a time.
+    @State private var reading: String?
     @State private var notice: Notice?
     @State private var problem: String?
 
@@ -60,10 +62,12 @@ struct EntryEditor: View {
         return (Ledger.must(Bridge.Calls.AlreadySaved.self, .init(noun: payment ? .payment : .expense)), payment)
     }
 
+    static func version(_ detail: Api.ExpenseDetail) -> String { "\(detail.expense.id):\(detail.expense.revision)" }
+
     var body: some View {
         form
             // Each opened version: the first, a reloaded one, or one an earlier attempt saved.
-            .task(id: opened.map { "\($0.expense.id):\($0.expense.revision)" }) { await readPeopleIfNeeded() }
+            .task(id: opened.map(Self.version)) { await readPeopleIfNeeded() }
             .alert(notice?.text ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }), presenting: notice) { shown in
                 // The alert hands over its notice: closing it clears `notice` before this runs.
                 Button("OK") { if shown.leave { dismiss() } }
@@ -76,7 +80,7 @@ struct EntryEditor: View {
     @ViewBuilder private var form: some View {
         let host = EditorHost(reload: reload, alreadySaved: alreadySaved)
         if let opened {
-            let key = "\(opened.expense.id):\(opened.expense.revision)"
+            let key = Self.version(opened)
             if !Supported.edits(opened.expense) {
                 notEditable("This entry uses a rule that this version of the app does not know. Update the app to edit it.")
             } else if missing {
@@ -115,12 +119,25 @@ struct EntryEditor: View {
         opened = detail
     }
 
+    /// Reads the group when the opened version names someone its people lack. Only
+    /// the read for the version still open publishes its result.
     private func readPeopleIfNeeded() async {
-        guard let opened, !Self.knowsEveryone(opened, in: group) else { return }
+        guard let opened else { return }
+        if Self.knowsEveryone(opened, in: group) {
+            missing = false
+            return
+        }
+        let version = Self.version(opened)
+        guard reading != version else { return }
+        reading = version
+        defer { if reading == version { reading = nil } }
         do {
-            group = try await app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
-            missing = !Self.knowsEveryone(opened, in: group)
+            let current = try await app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
+            guard let now = self.opened, Self.version(now) == version else { return }
+            group = current
+            missing = !Self.knowsEveryone(now, in: current)
         } catch {
+            guard let now = self.opened, Self.version(now) == version, !Self.knowsEveryone(now, in: group) else { return }
             missing = true
             problem = error.localizedDescription
         }

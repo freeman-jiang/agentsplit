@@ -9,6 +9,18 @@ protocol RpcProcedure {
     static var tag: String { get }
 }
 
+/**
+ * The values of open value lists that this contract does not list, met while
+ * decoding one answer. A decoder carries it in userInfo under `key`, so the
+ * client can learn about a newer value before a screen uses it.
+ */
+final class OpenValues: @unchecked Sendable {
+    static let key = CodingUserInfoKey(rawValue: "agentsplit.openValues")!
+    private var unknown: [ObjectIdentifier: Set<String>] = [:]
+    func saw<Value>(_: Value.Type, _ rawValue: String) { unknown[ObjectIdentifier(Value.self), default: []].insert(rawValue) }
+    func values<Value>(of _: Value.Type) -> Set<String> { unknown[ObjectIdentifier(Value.self)] ?? [] }
+}
+
 /** One call into the bundled web rules (Ledger.js). */
 protocol BridgeCall {
     associatedtype Input: Encodable & Sendable
@@ -117,6 +129,10 @@ enum Api {
             struct Entity: RawRepresentable, Codable, Hashable, Sendable {
                 let rawValue: String
                 init(rawValue: String) { self.rawValue = rawValue }
+                init(from decoder: any Decoder) throws {
+                    rawValue = try decoder.singleValueContainer().decode(String.self)
+                    if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                }
                 static let expense = Entity(rawValue: "expense")
                 static let group = Entity(rawValue: "group")
                 static let invitation = Entity(rawValue: "invitation")
@@ -148,6 +164,10 @@ enum Api {
             struct Reason: RawRepresentable, Codable, Hashable, Sendable {
                 let rawValue: String
                 init(rawValue: String) { self.rawValue = rawValue }
+                init(from decoder: any Decoder) throws {
+                    rawValue = try decoder.singleValueContainer().decode(String.self)
+                    if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                }
                 static let state = Reason(rawValue: "state")
                 static let rate = Reason(rawValue: "rate")
                 static let precondition = Reason(rawValue: "precondition")
@@ -428,6 +448,10 @@ enum Api {
     struct ActivityType: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let createGroup = ActivityType(rawValue: "create_group")
         static let joinGroup = ActivityType(rawValue: "join_group")
         static let leaveGroup = ActivityType(rawValue: "leave_group")
@@ -601,6 +625,10 @@ enum Api {
     struct CurrencyCode: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let aud = CurrencyCode(rawValue: "AUD")
         static let bgn = CurrencyCode(rawValue: "BGN")
         static let brl = CurrencyCode(rawValue: "BRL")
@@ -925,6 +953,10 @@ enum Api {
     struct ExpenseKind: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let expense = ExpenseKind(rawValue: "expense")
         static let payment = ExpenseKind(rawValue: "payment")
         /** The values this version knows. A newer server may send others. */
@@ -945,6 +977,10 @@ enum Api {
     struct ExpenseSort: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let date = ExpenseSort(rawValue: "date")
         static let updated = ExpenseSort(rawValue: "updated")
         /** The values this version knows. A newer server may send others. */
@@ -1094,6 +1130,10 @@ enum Api {
     struct FeedScope: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let all = FeedScope(rawValue: "all")
         static let grouped = FeedScope(rawValue: "grouped")
         static let ungrouped = FeedScope(rawValue: "ungrouped")
@@ -1104,6 +1144,10 @@ enum Api {
     struct FileExportFormat: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let json = FileExportFormat(rawValue: "json")
         static let csv = FileExportFormat(rawValue: "csv")
         /** The values this version knows. A newer server may send others. */
@@ -1257,6 +1301,10 @@ enum Api {
     struct GroupKind: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let named = GroupKind(rawValue: "named")
         static let `private` = GroupKind(rawValue: "private")
         /** The values this version knows. A newer server may send others. */
@@ -1522,6 +1570,10 @@ enum Api {
         struct Status: RawRepresentable, Codable, Hashable, Sendable {
             let rawValue: String
             init(rawValue: String) { self.rawValue = rawValue }
+            init(from decoder: any Decoder) throws {
+                rawValue = try decoder.singleValueContainer().decode(String.self)
+                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+            }
             static let joined = Status(rawValue: "joined")
             static let invited = Status(rawValue: "invited")
             static let none = Status(rawValue: "none")
@@ -1596,6 +1648,10 @@ enum Api {
     struct ReceiptOrder: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let largest = ReceiptOrder(rawValue: "largest")
         static let oldest = ReceiptOrder(rawValue: "oldest")
         /** The values this version knows. A newer server may send others. */
@@ -1616,6 +1672,10 @@ enum Api {
     struct Recurrence: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let none = Recurrence(rawValue: "none")
         static let daily = Recurrence(rawValue: "daily")
         static let weekly = Recurrence(rawValue: "weekly")
@@ -1672,6 +1732,10 @@ enum Api {
             struct ContentType: RawRepresentable, Codable, Hashable, Sendable {
                 let rawValue: String
                 init(rawValue: String) { self.rawValue = rawValue }
+                init(from decoder: any Decoder) throws {
+                    rawValue = try decoder.singleValueContainer().decode(String.self)
+                    if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                }
                 static let imageJpeg = ContentType(rawValue: "image/jpeg")
                 static let imagePng = ContentType(rawValue: "image/png")
                 /** The values this version knows. A newer server may send others. */
@@ -1727,6 +1791,10 @@ enum Api {
     struct Role: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let admin = Role(rawValue: "admin")
         static let member = Role(rawValue: "member")
         /** The values this version knows. A newer server may send others. */
@@ -1924,6 +1992,10 @@ enum Api {
     struct SplitMode: RawRepresentable, Codable, Hashable, Sendable {
         let rawValue: String
         init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
         static let evenly = SplitMode(rawValue: "evenly")
         static let shares = SplitMode(rawValue: "shares")
         static let percentage = SplitMode(rawValue: "percentage")
@@ -2138,6 +2210,10 @@ enum Api {
                 struct Period: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let daily = Period(rawValue: "daily")
                     static let weekly = Period(rawValue: "weekly")
                     static let monthly = Period(rawValue: "monthly")
@@ -2848,6 +2924,10 @@ enum Api {
                 struct Order: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let asc = Order(rawValue: "asc")
                     static let desc = Order(rawValue: "desc")
                     /** The values this version knows. A newer server may send others. */
@@ -3291,6 +3371,10 @@ enum Bridge {
             struct PayerMode: RawRepresentable, Codable, Hashable, Sendable {
                 let rawValue: String
                 init(rawValue: String) { self.rawValue = rawValue }
+                init(from decoder: any Decoder) throws {
+                    rawValue = try decoder.singleValueContainer().decode(String.self)
+                    if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                }
                 static let one = PayerMode(rawValue: "one")
                 static let several = PayerMode(rawValue: "several")
                 /** The values this version knows. A newer server may send others. */
@@ -3422,6 +3506,10 @@ enum Bridge {
         struct PayerMode: RawRepresentable, Codable, Hashable, Sendable {
             let rawValue: String
             init(rawValue: String) { self.rawValue = rawValue }
+            init(from decoder: any Decoder) throws {
+                rawValue = try decoder.singleValueContainer().decode(String.self)
+                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+            }
             static let one = PayerMode(rawValue: "one")
             static let several = PayerMode(rawValue: "several")
             /** The values this version knows. A newer server may send others. */
@@ -3431,6 +3519,10 @@ enum Bridge {
         struct EditsValue: RawRepresentable, Codable, Hashable, Sendable {
             let rawValue: String
             init(rawValue: String) { self.rawValue = rawValue }
+            init(from decoder: any Decoder) throws {
+                rawValue = try decoder.singleValueContainer().decode(String.self)
+                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+            }
             static let edited = EditsValue(rawValue: "edited")
             static let cleared = EditsValue(rawValue: "cleared")
             /** The values this version knows. A newer server may send others. */
@@ -3601,6 +3693,10 @@ enum Bridge {
                         struct List: RawRepresentable, Codable, Hashable, Sendable {
                             let rawValue: String
                             init(rawValue: String) { self.rawValue = rawValue }
+                            init(from decoder: any Decoder) throws {
+                                rawValue = try decoder.singleValueContainer().decode(String.self)
+                                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                            }
                             static let payers = List(rawValue: "payers")
                             static let shares = List(rawValue: "shares")
                             /** The values this version knows. A newer server may send others. */
@@ -3645,6 +3741,10 @@ enum Bridge {
                         struct Tone: RawRepresentable, Codable, Hashable, Sendable {
                             let rawValue: String
                             init(rawValue: String) { self.rawValue = rawValue }
+                            init(from decoder: any Decoder) throws {
+                                rawValue = try decoder.singleValueContainer().decode(String.self)
+                                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                            }
                             static let neutral = Tone(rawValue: "neutral")
                             static let positive = Tone(rawValue: "positive")
                             static let negative = Tone(rawValue: "negative")
@@ -3668,6 +3768,10 @@ enum Bridge {
                         struct Tone: RawRepresentable, Codable, Hashable, Sendable {
                             let rawValue: String
                             init(rawValue: String) { self.rawValue = rawValue }
+                            init(from decoder: any Decoder) throws {
+                                rawValue = try decoder.singleValueContainer().decode(String.self)
+                                if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                            }
                             static let neutral = Tone(rawValue: "neutral")
                             static let positive = Tone(rawValue: "positive")
                             static let negative = Tone(rawValue: "negative")
@@ -3912,6 +4016,10 @@ enum Bridge {
                 struct Kind: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let conflict = Kind(rawValue: "conflict")
                     static let refused = Kind(rawValue: "refused")
                     static let unknown = Kind(rawValue: "unknown")
@@ -3953,6 +4061,10 @@ enum Bridge {
                 struct PersonItem: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let you = PersonItem(rawValue: "you")
                     static let them = PersonItem(rawValue: "them")
                     /** The values this version knows. A newer server may send others. */
@@ -3977,6 +4089,10 @@ enum Bridge {
                 struct Tone: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let zero = Tone(rawValue: "zero")
                     static let owe = Tone(rawValue: "owe")
                     static let owed = Tone(rawValue: "owed")
@@ -4050,6 +4166,10 @@ enum Bridge {
                     struct Tone: RawRepresentable, Codable, Hashable, Sendable {
                         let rawValue: String
                         init(rawValue: String) { self.rawValue = rawValue }
+                        init(from decoder: any Decoder) throws {
+                            rawValue = try decoder.singleValueContainer().decode(String.self)
+                            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                        }
                         static let neutral = Tone(rawValue: "neutral")
                         static let positive = Tone(rawValue: "positive")
                         static let negative = Tone(rawValue: "negative")
@@ -4073,6 +4193,10 @@ enum Bridge {
                     struct Tone: RawRepresentable, Codable, Hashable, Sendable {
                         let rawValue: String
                         init(rawValue: String) { self.rawValue = rawValue }
+                        init(from decoder: any Decoder) throws {
+                            rawValue = try decoder.singleValueContainer().decode(String.self)
+                            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                        }
                         static let neutral = Tone(rawValue: "neutral")
                         static let positive = Tone(rawValue: "positive")
                         static let negative = Tone(rawValue: "negative")
@@ -4130,6 +4254,10 @@ enum Bridge {
                 struct Style: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let short = Style(rawValue: "short")
                     static let shortYear = Style(rawValue: "shortYear")
                     static let long = Style(rawValue: "long")
@@ -4211,6 +4339,10 @@ enum Bridge {
                 struct Status: RawRepresentable, Codable, Hashable, Sendable {
                     let rawValue: String
                     init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
                     static let joined = Status(rawValue: "joined")
                     static let invited = Status(rawValue: "invited")
                     static let none = Status(rawValue: "none")

@@ -78,12 +78,9 @@ struct GroupScreen: View {
         }
         .sheet(isPresented: $settings) { if let group { GroupSettings(groupId: group.id) } }
         .sheet(isPresented: $stats) { if let group { StatsScreen(group: group) } }
-        // A refresh reads everything again, as after a write: the reference data first,
-        // then the group, the active tab's list and the Log.
-        .refreshable {
-            await app.refreshReference()
-            app.changed()
-        }
+        // A refresh reads everything again, as after a write: the group, the active tab's list and the Log.
+        // The action is a Sendable closure, so the main-actor call is awaited.
+        .refreshable { await app.changed() }
         .task(id: app.changes) { await load() }
     }
 
@@ -199,8 +196,12 @@ private struct EntryList: View {
         var filter = Api.ExpenseFilter(sort: .date)
         if !search.isEmpty { filter.search = search }
         if let kind { filter.kind = kind }
-        guard let request = reset ? Api.Rpc.ExpensesList.Payload(groupId: group.id, filter: filter, limit: Limits.expensePage) : next else { return }
-        if reset { generation += 1 }
+        // A later page waits for the load before it, and a reset drops the page after the old list at once.
+        guard let request = reset ? Api.Rpc.ExpensesList.Payload(groupId: group.id, filter: filter, limit: Limits.expensePage) : loading ? nil : next else { return }
+        if reset {
+            generation += 1
+            next = nil
+        }
         let mine = generation
         loading = true
         defer { if mine == generation { loading = false } }
@@ -468,9 +469,13 @@ struct ActivityLog: View {
     }
 
     private func load(reset: Bool) async {
-        let request = reset ? Api.Rpc.HistoryActivities.Payload(groupId: group.id, limit: Limits.logPage) : next
+        // A later page waits for the load before it, and a reset drops the page after the old Log at once.
+        let request = reset ? Api.Rpc.HistoryActivities.Payload(groupId: group.id, limit: Limits.logPage) : loading ? nil : next
         guard let request else { return }
-        if reset { generation += 1 }
+        if reset {
+            generation += 1
+            next = nil
+        }
         let mine = generation
         loading = true
         defer { if mine == generation { loading = false } }

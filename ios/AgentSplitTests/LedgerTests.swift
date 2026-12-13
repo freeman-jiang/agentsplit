@@ -146,6 +146,41 @@ final class RecordedServer: URLProtocol {
         XCTAssertNil(ActivityLog.request(after: page, of: second))
     }
 
+    /// A currency that the server added while the app runs is registered before the answer
+    /// that names it reaches a screen, so the bundle can show money in it.
+    func testANewCurrencyIsLearnedBeforeTheAnswerReturns() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(detail.expense.currency.rawValue, "XTQ")
+        XCTAssertTrue(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
+        XCTAssertEqual(Words.money("12.50", detail.expense.currency), "Q$12.50")
+        // reference.get is read once: a known currency asks for nothing more.
+        let reads = RecordedServer.requests.count
+        _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(RecordedServer.requests.count, reads + 1)
+    }
+
+    /// A currency that the server does not describe fails the read with a message, not the app.
+    func testAnUndescribedCurrencyFailsTheRead() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        do {
+            _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+            XCTFail("The answer returned with a currency the bundle cannot show")
+        } catch let failure as Failure {
+            XCTAssertTrue(failure.message.contains("XTQ"))
+        }
+        XCTAssertFalse(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
+    }
+
     /// A declared error arrives as the web words it, and a conflict is its own kind.
     func testAConflictReadsAsTheWebSaysIt() async throws {
         RecordedServer.answers["expenses.delete"] = "conflict"

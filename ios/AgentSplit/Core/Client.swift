@@ -49,6 +49,10 @@ struct Failure: LocalizedError, Equatable {
     let cookie: String
     /// Called once when the server no longer accepts the session.
     var signedOut: (() -> Void)?
+    /// Called before the client returns an answer with currencies that this app's
+    /// contract does not list, so the bundle knows them before a screen shows money
+    /// in them (AppState.learn). It throws when it cannot learn them.
+    var unknownCurrencies: ((Set<String>) async throws -> Void)?
     private let http: URLSession
     private var next = 0
 
@@ -128,8 +132,11 @@ struct Failure: LocalizedError, Equatable {
             throw Failure.describe(nil, write: write)
         }
         let messages: [Message<P.Success>]
+        let seen = OpenValues()
         do {
-            messages = try JSONDecoder().decode([Message<P.Success>].self, from: data)
+            let decoder = JSONDecoder()
+            decoder.userInfo[OpenValues.key] = seen
+            messages = try decoder.decode([Message<P.Success>].self, from: data)
         } catch {
             // A body this version cannot read is a contract break: say so loudly in debug builds.
             assertionFailure("Could not decode \(P.tag): \(error)")
@@ -140,6 +147,9 @@ struct Failure: LocalizedError, Equatable {
         }
         switch exit {
         case .success(let value):
+            let currencies = seen.values(of: Api.CurrencyCode.self)
+            // reference.get is where the app learns currencies, so its own answer is not checked.
+            if !currencies.isEmpty, P.tag != Api.Rpc.ReferenceGet.tag { try await unknownCurrencies?(currencies) }
             return value
         case .failure(let declared):
             let failure = Failure.describe(declared, write: write)
