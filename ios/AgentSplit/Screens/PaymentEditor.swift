@@ -122,7 +122,8 @@ struct PaymentEditor: View {
         let trimmed = amount.trimmingCharacters(in: .whitespaces)
         guard let first = trimmed.first, first.isNumber, !from.isEmpty, !to.isEmpty, from != to,
               let payer = group.participants.first(where: { $0.id == from }), let payee = group.participants.first(where: { $0.id == to }) else { return nil }
-        return "\(payer.label) pays \(payee.label) \(Words.money(trimmed, currency))"
+        // As on the web, the money shows only once the amount is a whole decimal ("12.34.56" shows none).
+        return "\(payer.label) pays \(payee.label)" + (Words.unsigned(trimmed) ? " " + Words.money(trimmed, currency) : "")
     }
 
     private func submit() async {

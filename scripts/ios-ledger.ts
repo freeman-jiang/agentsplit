@@ -8,7 +8,7 @@ import { attributionLine, expenseRowFigures } from '../src/client/components/exp
 import { isZero, magnitude, netLabel, netTone, totalBalanceNotes } from '../src/client/components/balance/net'
 import { amountInput, autoAmounts, check, editForm, isIncome, newExpenseState, payerRemainderText, saveSplitDefaults, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
 import { money } from '../src/client/components/money'
-import { isSimplePayment, paymentDraft } from '../src/client/components/payment-draft'
+import { isSimplePayment, paymentDraft, unsigned } from '../src/client/components/payment-draft'
 import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
 import { alreadySavedText, describeError, UNCONFIRMED } from '../src/client/errors'
 import { afterPeopleSaved, reopensAfterSave } from '../src/client/routes/$group/-settings-revision'
@@ -65,6 +65,7 @@ const calls: BridgeCalls = {
   selectable: (data) => ids(selectable({ people: data.people, keep: data.keep })),
   failure: (data) => describeError(data.error, data.write ? UNCONFIRMED : undefined),
   money: (data) => money(data.amount, data.currency),
+  unsigned: (text) => unsigned(text),
   net: (data) => ({ label: netLabel(data.net, data.person), tone: netTone(data.net), zero: isZero(data.net), magnitude: magnitude(data.net) }),
   row: (data) => ({
     ...expenseRowFigures({ expense: data.expense, names: new Map(data.people.map((p) => [p.id, personLabel(p)])), viewer: data.viewer }),

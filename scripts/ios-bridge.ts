@@ -146,6 +146,8 @@ export const BRIDGE = {
   /** `write`: the call was a write that keeps its idempotency key, so the text for no answer says a retry is safe. */
   failure: call(Schema.Struct({ error: Schema.Unknown, write: Schema.Boolean }), Failure),
   money: call(Schema.Struct({ amount: Schema.String, currency: CurrencyCodeSchema }), Schema.String),
+  /** Whether a typed amount is a whole decimal without a sign, as the payment form's last line checks before it shows the money. */
+  unsigned: call(Schema.String, Schema.Boolean),
   net: call(
     Schema.Struct({ net: Schema.String, person: Schema.Literals(['you', 'them']) }),
     Schema.Struct({ label: Schema.String, tone: Schema.Literals(['zero', 'owe', 'owed']), zero: Schema.Boolean, magnitude: Schema.String }),

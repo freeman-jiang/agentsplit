@@ -87,6 +87,10 @@ private enum SplitDefaults {
         Ledger.must(Bridge.Calls.Money.self, .init(amount: amount, currency: currency))
     }
 
+    static func unsigned(_ text: String) -> Bool {
+        Ledger.must(Bridge.Calls.Unsigned.self, text)
+    }
+
     static func net(_ net: String, you: Bool) -> Bridge.Calls.Net.Output {
         Ledger.must(Bridge.Calls.Net.self, .init(net: net, person: you ? .you : .them))
     }

@@ -4045,6 +4045,12 @@ enum Bridge {
             }
         }
 
+        enum Unsigned: BridgeCall {
+            static let tag = "unsigned"
+            typealias Input = String
+            typealias Output = Bool
+        }
+
         enum Net: BridgeCall {
             static let tag = "net"
 
