@@ -25,6 +25,8 @@ type Node = Json & {
   readonly additionalProperties?: boolean | Node
 }
 
+// Effect types the document as any JSON Schema; this generator reads only the subset that Node names,
+// and typeOf throws on a typed node outside it (an untyped one becomes JSONValue), so the cast hides no case.
 const document = (schema: Schema.Top) => Schema.toJsonSchemaDocument(schema) as unknown as { schema: Node; definitions: { readonly [name: string]: Node } }
 
 /** The same JSON, whatever the key order. */
@@ -120,7 +122,7 @@ function typeOf(node: Node, data: { hint: string; path: string; scope: string[];
     if (!topLevel.has(qualified)) {
       const name = qualified.split('.')[1]!
       topLevel.set(qualified, { name, body: [] })
-      topLevel.set(qualified, { name, body: declare(node, name, qualified) })
+      topLevel.set(qualified, { name, body: declare({ node, name, path: qualified }) })
     }
     return qualified
   }
@@ -129,14 +131,15 @@ function typeOf(node: Node, data: { hint: string; path: string; scope: string[];
   while (data.nested.has(local)) local = `${local}_`
   data.nested.add(local)
   const path = `${data.path}.${local}`
-  data.scope.push('', ...declare(node, local, path))
+  data.scope.push('', ...declare({ node, name: local, path }))
   return path
 }
 
 const singular = (name: string) => (name.endsWith('ies') ? `${name.slice(0, -3)}y` : name.endsWith('ses') ? name.slice(0, -2) : name.endsWith('s') && !name.endsWith('ss') ? name.slice(0, -1) : `${name}Item`)
 
 /** The Swift declaration of an object, a value list or a union. `path` is its qualified name below Api. */
-function declare(node: Node, name: string, path: string): string[] {
+function declare(data: { node: Node; name: string; path: string }): string[] {
+  const { node, name, path } = data
   if (stringEnum(node)) {
     const values = (node.enum ?? []).filter((v): v is string => typeof v === 'string')
     return [
@@ -162,7 +165,7 @@ function declare(node: Node, name: string, path: string): string[] {
       const properties = Object.fromEntries(Object.entries(branch.properties ?? {}).filter(([k]) => k !== key))
       const local = upper(value)
       names.add(local)
-      nested.push('', ...declare({ ...branch, properties, required: (branch.required ?? []).filter((k) => k !== key) } as Node, local, `${path}.${local}`))
+      nested.push('', ...declare({ node: { ...branch, properties, required: (branch.required ?? []).filter((k) => k !== key) } as Node, name: local, path: `${path}.${local}` }))
       return { value, local, label: caseName(value) }
     })
     return [
@@ -259,7 +262,7 @@ for (const [tag, { input, output }] of Object.entries(bridge.BRIDGE)) {
 const errorUnion: Node = {
   anyOf: [...errors.entries()].map(([tag, node]) => ({ ...node, properties: { ...node.properties, _tag: { type: 'string', enum: [tag] } } }) as Node),
 }
-const errorLines = declare(errorUnion, 'DeclaredError', 'Api.DeclaredError')
+const errorLines = declare({ node: errorUnion, name: 'DeclaredError', path: 'Api.DeclaredError' })
 
 const declarations = (space: string) =>
   [...topLevel.entries()]
