@@ -70,9 +70,24 @@ The app opens Google in the system authentication sheet with PKCE. It sends the 
 
 ## Release
 
-The App Store build has the bundle ID `net.agentsplit.ios` and the App Store profile "AgentSplit App Store". A Mac builds the app without a signature. `scripts/ios-release.ts` then signs it and uploads it to TestFlight from any machine, so the distribution key never goes to the Mac.
+The App Store build has the bundle ID `net.agentsplit.ios` and the App Store profile "AgentSplit App Store". `scripts/ios-release.ts` signs an unsigned build and uploads it to TestFlight. The build comes from Linux with xtool, or from a Mac with Xcode. The distribution key never goes to the Mac.
 
-1. On the Mac, build the Release app for devices. Give each upload a new build number:
+### Build on Linux (aarch64)
+
+xtool builds the Xcode project, but Apple's asset compiler (`actool`) runs only on macOS. So a Mac compiles the asset catalog once with `ios/release/compile-assets`, and `ios/release/Assets` holds the result. Run that script again on a Mac when `ios/AgentSplit/Assets.xcassets` changes, and commit its output.
+
+1. Commit every change in `ios/`. The build uses the committed folder.
+2. From the repository root, run `bun scripts/ios-package.ts <build number> <output folder>` with `GOOGLE_IOS_CLIENT_ID` in the environment. Give each upload a new build number, such as `1.261213.2200`. The script builds with the flake's `xtool` (`nix/xtool.nix`), adds the compiled catalog, and writes the icon keys, the Xcode version, the build number and the client ID. Before the first build, install xtool's Darwin SDK from an Xcode download: `"$(nix build --no-link --print-out-paths .#xtool)/bin/xtool" sdk install <path to Xcode .xip>`.
+3. Sign and upload `<output folder>/AgentSplit.app` (below).
+
+The flake's `xtool` is xtool 2, which differs from xtool 1 in two ways that matter on a shared machine:
+
+- xtool 2 deletes the Darwin SDK of xtool 1 in `~/.swiftpm/swift-sdks`, and setting `HOME` does not stop it. The wrapper in `nix/xtool.nix` puts private folders over `~/.swiftpm`, `~/.config/xtool` and `~/.cache/xtool`, in `$AGENTSPLIT_XTOOL_HOME` (default `~/.local/state/agentsplit-xtool`). Never run xtool 2 outside this wrapper on a machine where another project uses xtool 1.
+- xtool 2 writes the whole process environment into its error lines. The wrapper starts xtool with an empty environment. Do not print or share xtool's logs from a run outside the wrapper.
+
+### Build on a Mac
+
+1. Build the Release app for devices. Give each upload a new build number:
 
    ```sh
    xcodebuild build -project ios/AgentSplit.xcodeproj -scheme AgentSplit -configuration Release \
@@ -82,8 +97,11 @@ The App Store build has the bundle ID `net.agentsplit.ios` and the App Store pro
    ```
 
 2. Copy `<build folder>/Build/Products/Release-iphoneos/AgentSplit.app` to the machine that holds the keys.
-3. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
-4. In TestFlight, give the build to the internal testers.
+
+### Sign and upload
+
+1. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
+2. The TestFlight group "Internal" has access to every build, so its testers get each valid build.
 
 Apple's API cannot create an App Store Connect app record, so the record is created once on the website (Apps, +, New App). Until it exists, the script stops before it signs.
 
