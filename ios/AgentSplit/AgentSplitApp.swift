@@ -115,9 +115,10 @@ private struct SignIn: View {
             Spacer()
             if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
             SignInWithAppleButton(.continue) { request in
-                appleNonce = GoogleSignIn.random()
+                let nonce = GoogleSignIn.random()
+                appleNonce = nonce
                 request.requestedScopes = [.fullName, .email]
-                request.nonce = appleNonce.sha256Hex
+                request.nonce = nonce.sha256Hex
             } onCompletion: { result in
                 Task {
                     working = true

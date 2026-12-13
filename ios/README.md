@@ -78,7 +78,7 @@ The app always shows the Apple button next to the Google button, because App Sto
 The sign-in has these steps:
 
 1. The app makes a random nonce and sends its SHA-256 to Apple.
-2. It posts the ID token, the raw nonce and the name (Apple sends the name only at the first sign-in) to `/api/auth/sign-in/social`. The server hashes the nonce and compares it.
+2. It posts the ID token, the raw nonce and the name to `/api/auth/sign-in/social`. The server hashes the nonce and compares it. Apple sends the name only at the first sign-in, so the Keychain keeps it until the server accepts a sign-in.
 3. It posts the authorization code to `/api/auth/apple/authorization-code`. The server trades the code for a refresh token and revokes it when the account is deleted. A failure here does not stop the sign-in, and the app logs it.
 4. It keeps the Apple user ID in the Keychain with the session. At each launch it asks Apple for the credential state, and it signs out when the state is revoked or not found. It also signs out when Apple posts `credentialRevokedNotification` while the app runs.
 

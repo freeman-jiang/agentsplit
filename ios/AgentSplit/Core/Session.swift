@@ -115,6 +115,8 @@ import SwiftUI
     /// Signs in with the ID token of Sign in with Apple. `nonce` is the raw nonce:
     /// the request to Apple carried its SHA-256, and the server hashes it to compare.
     /// Apple sends the name only at the first sign-in, so the body carries it then.
+    /// The Keychain keeps that name until the server accepts a sign-in, so a failed
+    /// first try does not lose it.
     func signIn(apple result: Result<ASAuthorization, any Error>, nonce: String) async {
         do {
             guard let credential = try result.get().credential as? ASAuthorizationAppleIDCredential,
@@ -122,8 +124,7 @@ import SwiftUI
                 throw SignInFailure.apple("Apple did not finish the sign-in. Try again.")
             }
             struct Body: Encodable {
-                struct Name: Encodable { let firstName, lastName: String? }
-                struct User: Encodable { let name: Name }
+                struct User: Encodable { let name: AppleName }
                 struct Token: Encodable {
                     let token, nonce: String
                     let user: User?
@@ -131,9 +132,9 @@ import SwiftUI
                 let provider = "apple"
                 let idToken: Token
             }
-            let first = credential.fullName?.givenName, last = credential.fullName?.familyName
-            let user = first == nil && last == nil ? nil : Body.User(name: .init(firstName: first, lastName: last))
-            let cookie = try await signIn(Body(idToken: .init(token: token, nonce: nonce, user: user)))
+            let name = try AppleName.keep(credential.fullName)
+            let cookie = try await signIn(Body(idToken: .init(token: token, nonce: nonce, user: name.map { .init(name: $0) })))
+            try Keychain.clear(.appleName)
             try Keychain.store(credential.user, as: .appleUser)
             if let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) {
                 await sendAppleCode(code, cookie: cookie)
@@ -326,6 +327,21 @@ struct GoogleSignIn {
     }
 }
 
+/// The name that Apple gives at the first sign-in, in the shape that Better Auth reads.
+struct AppleName: Codable {
+    let firstName, lastName: String?
+
+    /// The name of this sign-in, saved for a retry, or the name saved by a failed try before.
+    static func keep(_ components: PersonNameComponents?) throws -> AppleName? {
+        let name = AppleName(firstName: components?.givenName, lastName: components?.familyName)
+        if name.firstName != nil || name.lastName != nil {
+            try Keychain.store(String(decoding: try JSONEncoder().encode(name), as: UTF8.self), as: .appleName)
+            return name
+        }
+        return try Keychain.read(.appleName).flatMap { try? JSONDecoder().decode(AppleName.self, from: Data($0.utf8)) }
+    }
+}
+
 extension String {
     /// The SHA-256 of the UTF-8 bytes, in lowercase hex: the form of the nonce in an Apple ID token.
     var sha256Hex: String { SHA256.hash(data: Data(utf8)).map { String(format: "%02x", $0) }.joined() }
@@ -337,11 +353,13 @@ extension Data {
     }
 }
 
-/// The session cookie, and the Apple user ID of an Apple sign-in, in the Keychain, for this device only.
+/// The session cookie, the Apple user ID of an Apple sign-in, and an Apple name that the
+/// server has not accepted yet, in the Keychain, for this device only.
 enum Keychain {
     enum Item: String {
         case session
         case appleUser = "apple-user"
+        case appleName = "apple-name"
     }
 
     private static func query(_ item: Item) -> [String: Any] {
