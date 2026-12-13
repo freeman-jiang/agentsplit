@@ -29,6 +29,7 @@ struct GroupScreen: View {
     @State private var editor: EditorTarget?
     @State private var settings = false
     @State private var stats = false
+    private struct Reload: Equatable { let changes: Int; let tab: Tab }
 
     var body: some View {
         ScrollView {
@@ -81,7 +82,9 @@ struct GroupScreen: View {
         // A refresh reads everything again, as after a write: the group, the active tab's list and the Log.
         // The action is a Sendable closure, so the main-actor call is awaited.
         .refreshable { await app.changed() }
-        .task(id: app.changes) { await load() }
+        // Opening a tab reads the balances again too, as the web does, so a payment that someone else
+        // recorded meanwhile does not leave a suggestion that would reverse the debt.
+        .task(id: Reload(changes: app.changes, tab: tab)) { await load() }
     }
 
     private func open(_ id: String) -> EntryLink { EntryLink(id: id) }

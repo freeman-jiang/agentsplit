@@ -307,6 +307,40 @@ final class RefreshJourney: Journey {
     }
 }
 
+/// Opening the Payments tab reads the balances again, so a payment that someone else recorded
+/// meanwhile leaves no suggestion behind that would reverse the debt.
+final class SuggestionJourney: Journey {
+    func testPaymentsTabDropsASettledSuggestion() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Suggestion \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        let group = try await other.call("groups.get", ["groupId": groupId])
+        let me = try XCTUnwrap(group["participantId"] as? String)
+        let ben = try XCTUnwrap((group["participants"] as? [[String: Any]])?.first { $0["name"] as? String == "Ben" }?["id"] as? String)
+        func record(_ kind: String, payer: String, amount: String, shares: [String]) async throws {
+            _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": SecondWriter.recordID(), "idempotencyKey": SecondWriter.key(), "expense": [
+                "kind": kind, "title": kind == "payment" ? "Payment" : "Ferry", "vendor": NSNull(), "notes": "", "categoryId": kind == "payment" ? 1 : 0,
+                "expenseDate": "2026-12-13", "currency": "USD", "amount": amount, "payers": [["participantId": payer, "amount": amount]], "splitMode": "evenly",
+                "shares": shares.map { ["participantId": $0, "weight": "1"] }, "recurrence": "none",
+            ]])
+        }
+        // Ben paid 12.00 for both, so you owe Ben 6.00.
+        try await record("expense", payer: ben, amount: "12.00", shares: [me, ben])
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        wait(app.buttons["addEntry"])
+        try await record("payment", payer: me, amount: "6.00", shares: [ben])
+        app.segmentedControls.buttons["Payments"].tap()
+        wait(text("No payments needed."))
+        XCTAssertFalse(app.buttons["pay-" + me + "-" + ben].exists)
+        capture("23 Payments tab reads the balances")
+    }
+}
+
 /// The group settings: people changes leave the typed settings alone.
 final class SettingsJourney: Journey {
     func testPeopleChangesKeepTheTypedSettings() async throws {
