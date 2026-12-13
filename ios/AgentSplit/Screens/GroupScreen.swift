@@ -30,6 +30,9 @@ struct GroupScreen: View {
     @State private var settings = false
     @State private var stats = false
     private struct Reload: Equatable { let changes: Int; let tab: Tab }
+    private var current: Reload { Reload(changes: app.changes, tab: tab) }
+    /// The read that the balances on screen come from. A suggestion records only from the current one.
+    @State private var readFor: Reload?
 
     var body: some View {
         ScrollView {
@@ -38,7 +41,7 @@ struct GroupScreen: View {
                     ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("tabs")
                 if let failure {
-                    Retry(message: failure) { Task { await load() } }
+                    Retry(message: failure) { Task { await load(current) } }
                 } else if let group {
                     personal(group)
                     switch tab {
@@ -46,11 +49,11 @@ struct GroupScreen: View {
                         header("Expenses", action: "Add expense") { editor = .newExpense }
                         EntryList(group: group, kind: nil, open: open)
                     case .payments:
-                        Settlements(group: group, balances: balances) { transfer, currency in editor = .newPayment(transfer, currency) }
+                        Settlements(group: group, balances: balances, ready: readFor == current) { transfer, currency in editor = .newPayment(transfer, currency) }
                         header("Payments", action: "Record payment") { editor = .newPayment(nil, nil) }
                         EntryList(group: group, kind: .payment, open: open)
                     case .balances:
-                        Settlements(group: group, balances: balances) { transfer, currency in editor = .newPayment(transfer, currency) }
+                        Settlements(group: group, balances: balances, ready: readFor == current) { transfer, currency in editor = .newPayment(transfer, currency) }
                         BalanceTable(group: group, balances: balances)
                     case .log:
                         ActivityLog(group: group)
@@ -84,23 +87,26 @@ struct GroupScreen: View {
         .refreshable { await app.changed() }
         // Opening a tab reads the balances again too, as the web does, so a payment that someone else
         // recorded meanwhile does not leave a suggestion that would reverse the debt.
-        .task(id: Reload(changes: app.changes, tab: tab)) { await load() }
+        .task(id: current) { await load(current) }
     }
 
     private func open(_ id: String) -> EntryLink { EntryLink(id: id) }
 
-    private func load() async {
+    private func load(_ key: Reload) async {
         do {
             async let loaded = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: groupId))
             async let sums = app.client.call(Api.Rpc.BalancesList.self, .init(groupId: groupId))
-            let (current, totals) = try await (loaded, sums)
-            group = current
+            let (read, totals) = try await (loaded, sums)
+            group = read
             balances = totals.currencies
+            readFor = key
             failure = nil
         } catch let described as Failure where described.gone {
             // The account left the group, or someone deleted it.
             dismiss()
         } catch {
+            // A tab switch cancels the read it replaces; that is no failure.
+            guard !Task.isCancelled else { return }
             failure = error.localizedDescription
         }
     }
@@ -300,6 +306,8 @@ extension Api.Group {
 private struct Settlements: View {
     let group: Api.Group
     let balances: [Api.CurrencyBalances]
+    /// False while the tab reads the balances again: an older suggestion could reverse a debt that someone settled meanwhile.
+    let ready: Bool
     let record: (Api.Transfer, Api.CurrencyCode) -> Void
     @Environment(\.dynamicTypeSize) private var size
 
@@ -323,7 +331,7 @@ private struct Settlements: View {
                         }
                         if !size.isAccessibilitySize { Spacer() }
                         Button("Record payment") { record(transfer, bucket.currency) }
-                            .buttonStyle(Pill(filled: transfer.from == group.participantId))
+                            .buttonStyle(Pill(filled: transfer.from == group.participantId)).disabled(!ready)
                             .accessibilityHint("From \(group.name(transfer.from)) to \(group.name(transfer.to))")
                             .accessibilityIdentifier("pay-" + transfer.from + "-" + transfer.to)
                     }

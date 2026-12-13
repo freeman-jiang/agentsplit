@@ -39,8 +39,11 @@ import XCTest
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 15), .completed, "Still there: \(element)", file: file, line: line)
     }
 
-    func tap(_ element: XCUIElement) {
-        wait(element)
+    /// Taps once the element is there and enabled (a suggestion is disabled while its tab reads the balances).
+    func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        wait(element, file: file, line: line)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed, "Not enabled: \(element)", file: file, line: line)
         element.tap()
     }
 

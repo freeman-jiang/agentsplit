@@ -80,4 +80,6 @@ it('words a not-found error for an entity that only the server knows', async () 
   // The app stops when the failure text has no message.
   const call = await bundle()
   expect(call('failure', { error: { _tag: 'NotFound', entity: 'futureThing', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
+  // A name that an object inherits is not an entry of the table either.
+  expect(call('failure', { error: { _tag: 'NotFound', entity: 'constructor', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
 })

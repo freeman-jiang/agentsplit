@@ -22,6 +22,8 @@ struct Home: View {
     @State private var account: Api.AccountBalances?
     @State private var failure: String?
     @State private var loadingMore = false
+    /// Counts the reads of the first page, so a later page that comes back after a refresh is dropped.
+    @State private var reads = 0
     @State private var creating = false
     @State private var showAccount = false
     @State private var path = NavigationPath()
@@ -83,6 +85,7 @@ struct Home: View {
     }
 
     private func load() async {
+        reads += 1
         do {
             async let directory = app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
             async let balances = app.client.call(Api.Rpc.FeedBalances.self)
@@ -97,16 +100,19 @@ struct Home: View {
 
     /// Adds the next page of groups; the totals and the balances stay as the first page read them.
     private func more(from offset: Int) async {
-        guard !loadingMore, var current = directory else { return }
+        guard !loadingMore, directory != nil else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let read = reads
         do {
             let page = try await app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: offset))
+            guard read == reads, var current = directory else { return }
             let known = Set(current.groups.map(\.id))
             current.groups += page.groups.filter { !known.contains($0.id) }
             current.nextOffset = page.nextOffset
             directory = current
         } catch {
+            guard read == reads else { return }
             failure = error.localizedDescription
         }
     }
