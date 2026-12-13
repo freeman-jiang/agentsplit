@@ -341,6 +341,21 @@ describe('sign-in destination', () => {
     expect([...new Set(google.searchParams.get('scope')?.split(' '))].sort()).toEqual(['email', 'openid', 'profile'])
     for (const bad of ['/\\evil.example', '//evil.example', 'https://evil.example/']) expect({ bad, status: (await start(bad)).status }).toEqual({ bad, status: 403 })
   })
+
+  it('keeps the web client for the browser sign-in when the iPhone client is set too', async () => {
+    await db.delete(auth.rateLimit)
+    const both = createAuth({ ...testSettings({ googleIosClientId: 'test-google-ios' }), db })
+    const started = await both.handler(
+      new Request(`${BASE}/api/auth/sign-in/social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE },
+        body: JSON.stringify({ provider: 'google', callbackURL: '/' }),
+      }),
+    )
+    expect(started.status).toBe(200)
+    const { url } = (await started.json()) as { url: string }
+    expect(new URL(url).searchParams.get('client_id')).toBe('test-google')
+  })
 })
 
 describe('security headers and readiness', () => {
