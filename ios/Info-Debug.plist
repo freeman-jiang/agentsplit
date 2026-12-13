@@ -5,7 +5,7 @@
     <key>AgentSplitBaseURL</key>
     <string>https://agentsplit.net</string>
     <key>GoogleIOSClientID</key>
-    <string></string>
+    <string>$(GOOGLE_IOS_CLIENT_ID)</string>
     <key>UIAppFonts</key>
     <array><string>GeistSerif-Regular.ttf</string></array>
     <!-- Debug builds only: tests run against a development server over plain HTTP on the local network. -->

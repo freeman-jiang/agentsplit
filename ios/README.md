@@ -63,18 +63,29 @@ bun run test -- test/db/ios-ledger.test.ts
 
 Sign-in needs a Google Auth Platform client of type **iOS** for the bundle ID `net.agentsplit.ios`, in the same Google project as the web client.
 
-1. Put the client ID in `GoogleIOSClientID` in `Info.plist` and `Info-Debug.plist`. An iOS client ID is not a secret.
+1. Pass the client ID to the build as the setting `GOOGLE_IOS_CLIENT_ID`. `Info.plist` and `Info-Debug.plist` read it into `GoogleIOSClientID`, so the ID is not in the repository.
 2. Set `GOOGLE_IOS_CLIENT_ID` on the server to the same ID (DEPLOYMENT.md). The server then accepts Google ID tokens for that client.
 
-The app opens Google in the system authentication sheet with PKCE. It sends the ID token to `/api/auth/sign-in/social` and keeps the session cookie in the Keychain, for this device only. Without a client ID, the sign-in button says that sign-in is not set up.
+The app opens Google in the system authentication sheet with PKCE. It sends the ID token to `/api/auth/sign-in/social` and keeps the session cookie in the Keychain, for this device only. The sheet returns on the client's reversed-ID scheme, so the app registers no URL type. Without a client ID, the sign-in button says that sign-in is not set up.
 
 ## Release
 
-Nothing is registered or uploaded yet. A TestFlight build needs these steps, in this order:
+The App Store build has the bundle ID `net.agentsplit.ios` and the App Store profile "AgentSplit App Store". A Mac builds the app without a signature. `scripts/ios-release.ts` then signs it and uploads it to TestFlight from any machine, so the distribution key never goes to the Mac.
 
-1. Register the bundle ID `net.agentsplit.ios` in the Apple Developer account, and create its App Store Connect record.
-2. Set the signing team in the project, and archive the Release build.
-3. Upload the archive to App Store Connect, and add testers in TestFlight.
+1. On the Mac, build the Release app for devices. Give each upload a new build number:
+
+   ```sh
+   xcodebuild build -project ios/AgentSplit.xcodeproj -scheme AgentSplit -configuration Release \
+     -destination 'generic/platform=iOS' -derivedDataPath <build folder> \
+     CODE_SIGNING_ALLOWED=NO INFOPLIST_OUTPUT_FORMAT=xml \
+     CURRENT_PROJECT_VERSION=<build number> GOOGLE_IOS_CLIENT_ID=<the iOS client ID>
+   ```
+
+2. Copy `<build folder>/Build/Products/Release-iphoneos/AgentSplit.app` to the machine that holds the keys.
+3. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
+4. In TestFlight, give the build to the internal testers.
+
+Apple's API cannot create an App Store Connect app record, so the record is created once on the website (Apps, +, New App). Until it exists, the script stops before it signs.
 
 ## What the web has that the phone does not yet
 
@@ -82,5 +93,6 @@ Nothing is registered or uploaded yet. A TestFlight build needs these steps, in 
 - Private (ungrouped) expenses, and the dashboard feed across groups.
 - Joining a group from an invitation link, member roles, and linking a member to a person.
 - Exports, the full statistics page, the history views, API keys and agent connections.
+- Sign in with Apple. App Store review asks for it next to Google sign-in; internal TestFlight does not.
 
 The app uses the existing mark and the Geist Serif font. See [the font license](AgentSplit/OFL.txt).
