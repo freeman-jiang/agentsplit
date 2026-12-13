@@ -17,24 +17,19 @@ struct AgentSplitApp: App {
 @MainActor @Observable final class AppState {
     let client: Client
     let me: Api.Me
-    private(set) var reference: Api.Reference?
+    /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start).
+    let reference: Api.Reference
     private(set) var changes = 0
 
-    init(client: Client, me: Api.Me) {
+    init(client: Client, me: Api.Me, reference: Api.Reference) {
         self.client = client
         self.me = me
+        self.reference = reference
     }
 
     func changed() { changes += 1 }
 
-    func loadReference() async throws -> Api.Reference {
-        if let reference { return reference }
-        let loaded = try await client.call(Api.Rpc.ReferenceGet.self)
-        reference = loaded
-        return loaded
-    }
-
-    func category(_ id: Double) -> Api.Category? { reference?.categories.first { $0.id == id } }
+    func category(_ id: Double) -> Api.Category? { reference.categories.first { $0.id == id } }
 }
 
 private struct Root: View {
@@ -45,8 +40,8 @@ private struct Root: View {
         content
             .task { await session.restore() }
             .onChange(of: session.state) { _, state in
-                if case .signedIn(let me) = state, let client = session.client {
-                    app = AppState(client: client, me: me)
+                if case .signedIn(let me) = state, let client = session.client, let reference = session.reference {
+                    app = AppState(client: client, me: me, reference: reference)
                 } else {
                     app = nil
                 }

@@ -17,7 +17,7 @@ import { formatDay, formatMoment, formatMonth, localDate } from '../src/client/d
 import { titleWithVendor } from '../src/shared/history'
 import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
 import { todayUtc } from '../src/shared/dates'
-import { RECURRENCE_LABELS, SPLIT_MODE_LABELS } from '../src/shared/vocabulary'
+import { ACTIVITY_TYPES, RECURRENCE_LABELS, SPLIT_MODE_LABELS } from '../src/shared/vocabulary'
 import type { Bridge, BridgeCalls } from './ios-bridge'
 
 type Bridged = Bridge['newExpense']['output']['Type']
@@ -70,9 +70,11 @@ const calls: BridgeCalls = {
   activities: (list) => {
     const now = new Date()
     const labels = new Map<string, string>(DATE_GROUPS)
+    const known = new Set<string>(ACTIVITY_TYPES)
     return list.map((a) => ({
       id: a.id,
-      parts: activityParts(a),
+      // A type from a newer server has no wording in this bundle yet.
+      parts: known.has(a.type) ? activityParts(a) : [{ text: a.actorName ?? 'Someone', strong: true }, { text: ' made a change', strong: false }],
       group: labels.get(dateGroup(new Date(a.time), now)) ?? '',
       date: formatMoment.date(a.time),
       time: formatMoment.time(a.time),
@@ -86,6 +88,13 @@ const calls: BridgeCalls = {
   },
   moment: (data) => formatMoment.dateTime(data.time),
   labels: () => ({ splitModes: SPLIT_MODE_LABELS, recurrences: RECURRENCE_LABELS }),
+  register: (data) => {
+    // The bundle's own table, which every money and split rule reads; only codes it lacks are added.
+    const table: Record<string, { decimals: number; symbol: string; name: string }> = CURRENCIES
+    const added = data.currencies.filter((c) => !Object.hasOwn(table, c.code))
+    for (const c of added) table[c.code] = { decimals: c.decimals, symbol: c.symbol, name: c.name }
+    return added.length
+  },
   today: () => ({ local: localDate(), utc: todayUtc() }),
   currencies: () => (Object.keys(CURRENCIES) as CurrencyCode[]).map((code) => ({ code, name: CURRENCIES[code].name, symbol: CURRENCIES[code].symbol, decimals: CURRENCIES[code].decimals })),
 }

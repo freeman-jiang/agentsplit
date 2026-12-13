@@ -64,7 +64,7 @@ struct PaymentEditor: View {
                         TextField("Amount", text: $amount.decimalInput, prompt: Text("0.00"))
                             .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
                             .accessibilityIdentifier("amount")
-                        if let reference = app.reference { CurrencyChoice(currencies: reference.currencies, code: $currency) }
+                        CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
                         Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
@@ -102,7 +102,6 @@ struct PaymentEditor: View {
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
             }
-            .task { _ = try? await app.loadReference() }
         }
         .interactiveDismissDisabled(write.busy)
     }

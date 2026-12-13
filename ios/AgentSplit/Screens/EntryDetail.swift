@@ -26,7 +26,12 @@ struct EntryDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let detail {
-                Button("Edit") { edit(detail) }.accessibilityIdentifier("editEntry")
+                if Self.editable(detail.expense) {
+                    Button("Edit") { edit(detail) }.accessibilityIdentifier("editEntry")
+                } else {
+                    // Saved by a newer app or the web with a rule this version cannot show, so the editor would change it.
+                    Text("Update the app to edit").font(.caption).foregroundStyle(Color.muted)
+                }
             }
         }
         .refreshable { await load() }
@@ -93,9 +98,13 @@ struct EntryDetail: View {
         }
     }
 
+    /// Whether the editor knows every rule of the entry: its kind, split mode and repeat rule.
+    static func editable(_ expense: Api.Expense) -> Bool {
+        Api.ExpenseKind.known.contains(expense.kind) && Api.SplitMode.known.contains(expense.splitMode) && Api.Recurrence.known.contains(expense.recurrence)
+    }
+
     private func load() async {
         do {
-            _ = try await app.loadReference()
             detail = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: expenseId))
             failure = nil
         } catch let described as Failure where described.notFound {

@@ -101,7 +101,6 @@ struct GroupScreen: View {
         do {
             async let loaded = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: groupId))
             async let sums = app.client.call(Api.Rpc.BalancesList.self, .init(groupId: groupId))
-            _ = try await app.loadReference()
             let (current, totals) = try await (loaded, sums)
             group = current
             balances = totals.currencies

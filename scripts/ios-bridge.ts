@@ -178,6 +178,14 @@ export const BRIDGE = {
   moment: call(Schema.Struct({ time: Schema.String }), Schema.String),
   /** The words for each split mode and repeat rule. */
   labels: call(Schema.Null, Schema.Struct({ splitModes: Text, recurrences: Text })),
+  /**
+   * Adds the server's currencies that this bundle does not know (reference.get), so an app
+   * older than the server still shows and checks their amounts. Answers how many it added.
+   */
+  register: call(
+    Schema.Struct({ currencies: Schema.Array(Schema.Struct({ code: Schema.String, name: Schema.String, symbol: Schema.String, decimals: Schema.Number })) }),
+    Schema.Number,
+  ),
   today: call(Schema.Null, Schema.Struct({ local: Schema.String, utc: Schema.String })),
   currencies: call(Schema.Null, Schema.Array(Schema.Struct({ code: CurrencyCodeSchema, name: Schema.String, symbol: Schema.String, decimals: Schema.Number }))),
 }

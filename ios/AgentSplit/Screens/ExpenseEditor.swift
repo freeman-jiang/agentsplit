@@ -83,10 +83,7 @@ struct ExpenseEditor: View {
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
             }
-            .task {
-                labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload())
-                _ = try? await app.loadReference()
-            }
+            .task { labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload()) }
         }
         .interactiveDismissDisabled(write.busy)
     }
@@ -104,9 +101,7 @@ struct ExpenseEditor: View {
                     TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalInput, prompt: Text("0.00"))
                         .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
                         .accessibilityIdentifier("amount")
-                    if let reference = app.reference {
-                        CurrencyChoice(currencies: reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
-                    }
+                    CurrencyChoice(currencies: app.reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
                 }
             }
             field("expenseDate", result) {
@@ -156,7 +151,7 @@ struct ExpenseEditor: View {
         let all = people.allSatisfy { state.selected[$0.id] == true }
         return Section {
             Picker("Split mode", selection: Binding(get: { state.splitMode }, set: { apply(.splitMode(.init(splitMode: $0))) })) {
-                ForEach(app.reference?.splitModes ?? [state.splitMode], id: \.self) { mode in
+                ForEach(app.reference.splitModes, id: \.self) { mode in
                     Text(labels?.splitModes[mode.rawValue] ?? mode.rawValue).tag(mode)
                 }
             }.accessibilityIdentifier("splitMode")
@@ -177,7 +172,7 @@ struct ExpenseEditor: View {
         let unit: String? = switch state.splitMode {
         case .shares: "share(s)"
         case .percentage: "%"
-        case .amount: app.reference?.currencies.first { $0.code == state.currency }?.symbol ?? state.currency.rawValue
+        case .amount: app.reference.currencies.first { $0.code == state.currency }?.symbol ?? state.currency.rawValue
         default: nil
         }
         let input = state.splitMode == .amount ? result.amounts[person.id] : nil
@@ -212,18 +207,17 @@ struct ExpenseEditor: View {
     private func more(_ result: Bridge.Calls.Evaluate.Output) -> some View {
         Section("Notes and more") {
             TextField("Notes", text: binding(\.notes) { .init(notes: $0) }, axis: .vertical).lineLimit(2...6).accessibilityIdentifier("notes")
-            if let reference = app.reference {
-                Picker("Category", selection: binding(\.categoryId) { .init(categoryId: $0) }) {
-                    ForEach(Array(Set(reference.categories.map(\.grouping))).sorted(), id: \.self) { grouping in
-                        Section(grouping) {
-                            ForEach(reference.categories.filter { $0.grouping == grouping }, id: \.id) { category in Text(category.name).tag(category.id) }
-                        }
+            let reference = app.reference
+            Picker("Category", selection: binding(\.categoryId) { .init(categoryId: $0) }) {
+                ForEach(Array(Set(reference.categories.map(\.grouping))).sorted(), id: \.self) { grouping in
+                    Section(grouping) {
+                        ForEach(reference.categories.filter { $0.grouping == grouping }, id: \.id) { category in Text(category.name).tag(category.id) }
                     }
-                }.accessibilityIdentifier("category")
-                Picker("Repeat", selection: binding(\.recurrence) { .init(recurrence: $0) }) {
-                    ForEach(reference.recurrence, id: \.self) { rule in Text(labels?.recurrences[rule.rawValue] ?? rule.rawValue).tag(rule) }
-                }.accessibilityIdentifier("recurrence")
-            }
+                }
+            }.accessibilityIdentifier("category")
+            Picker("Repeat", selection: binding(\.recurrence) { .init(recurrence: $0) }) {
+                ForEach(reference.recurrence, id: \.self) { rule in Text(labels?.recurrences[rule.rawValue] ?? rule.rawValue).tag(rule) }
+            }.accessibilityIdentifier("recurrence")
             if let next = opened?.nextOccurrence { Text("The next copy is added on \(next). Choose None to stop.").font(.caption).foregroundStyle(Color.muted) }
             if !result.income {
                 Toggle("This is a payment", isOn: Binding(get: { state.kind == .payment }, set: { apply(.fields(.init(fields: .init(kind: $0 ? .payment : .expense)))) }))

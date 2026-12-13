@@ -214,6 +214,18 @@ final class RecordedServer: URLProtocol {
         XCTAssertFalse(try Ledger.run(Bridge.Calls.Currencies.self, Api.NoPayload()).isEmpty)
     }
 
+    /// A server newer than the app: its currencies show once registered, and an entry with an unknown rule does not open in the editor.
+    func testValuesFromANewerServer() throws {
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Register.self, .init(currencies: [.init(code: "XTS", name: "Test Crown", symbol: "T$", decimals: 3)])), 1)
+        XCTAssertEqual(Words.money("1.500", Api.CurrencyCode(rawValue: "XTS")), "T$1.500")
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "expenses.detail", withExtension: "json"))
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.ExpenseDetail }; let exit: Exit }
+        var expense = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value.expense
+        XCTAssertTrue(EntryDetail.editable(expense))
+        expense.splitMode = Api.SplitMode(rawValue: "byIncome")
+        XCTAssertFalse(EntryDetail.editable(expense))
+    }
+
     /// The Log lines read as the web's Log tab.
     func testActivityLines() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "history.activities", withExtension: "json"))

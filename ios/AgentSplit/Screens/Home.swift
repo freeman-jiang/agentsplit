@@ -121,7 +121,6 @@ struct CreateGroup: View {
     @State private var name = ""
     @State private var currency = Api.CurrencyCode.usd
     @State private var people: [String] = [""]
-    @State private var currencies: [Api.Reference.Currency] = []
     @State private var busy = false
     @State private var failure: String?
 
@@ -133,7 +132,7 @@ struct CreateGroup: View {
                     HStack {
                         Text("Default currency")
                         Spacer()
-                        CurrencyChoice(currencies: currencies, code: $currency)
+                        CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                 }
                 Section {
@@ -157,7 +156,6 @@ struct CreateGroup: View {
                 }
             }
             .disabled(busy).interactiveDismissDisabled(busy)
-            .task { currencies = (try? await app.loadReference().currencies) ?? [] }
         }
     }
 

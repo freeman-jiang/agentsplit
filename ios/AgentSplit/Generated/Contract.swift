@@ -4156,6 +4156,35 @@ enum Bridge {
             }
         }
 
+        enum Register: BridgeCall {
+            static let tag = "register"
+            typealias Output = Double
+
+            struct Input: Codable, Hashable, Sendable {
+                var currencies: [Bridge.Calls.Register.Input.Currency]
+                private enum CodingKeys: String, CodingKey { case currencies = "currencies" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(currencies, forKey: .currencies)
+                }
+
+                struct Currency: Codable, Hashable, Sendable {
+                    var code: String
+                    var name: String
+                    var symbol: String
+                    var decimals: Double
+                    private enum CodingKeys: String, CodingKey { case code = "code"; case name = "name"; case symbol = "symbol"; case decimals = "decimals" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(code, forKey: .code)
+                        try container.encode(name, forKey: .name)
+                        try container.encode(symbol, forKey: .symbol)
+                        try container.encode(decimals, forKey: .decimals)
+                    }
+                }
+            }
+        }
+
         enum Today: BridgeCall {
             static let tag = "today"
             typealias Input = Api.NoPayload

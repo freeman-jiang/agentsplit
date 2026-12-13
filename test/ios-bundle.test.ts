@@ -1,0 +1,43 @@
+// The iPhone app can be older than the server. The app stops when a bridge call
+// fails, so each call must answer for values that only a newer server sends:
+// a new currency (registered from reference.get at sign-in) and a new activity type.
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import { expect, it } from 'vitest'
+
+async function bundle() {
+  const context: { localStorage: object; AgentSplit?: { call: (name: string, argument: string) => string } } = {
+    localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+  }
+  runInNewContext(await readFile('ios/AgentSplit/Ledger.js', 'utf8'), context)
+  const entry = context.AgentSplit
+  if (!entry) throw new Error('Ledger.js did not define AgentSplit')
+  return (name: string, input: unknown): unknown => JSON.parse(entry.call(name, JSON.stringify(input)))
+}
+
+const people = [
+  { id: 'a', name: 'Ana', deletedAt: null },
+  { id: 'b', name: 'Ben', deletedAt: null },
+]
+
+it('shows money in a currency that only the server knows, once sign-in registers it', async () => {
+  const call = await bundle()
+  expect(call('register', { currencies: [{ code: 'XTS', name: 'Test Crown', symbol: 'T$', decimals: 3 }, { code: 'USD', name: 'Other', symbol: 'X', decimals: 0 }] })).toBe(1)
+  expect(call('money', { amount: '1234.500', currency: 'XTS' })).toBe('T$1,234.500')
+  // A currency the bundle knows keeps its own details.
+  expect(call('money', { amount: '1.50', currency: 'USD' })).toBe('$1.50')
+  const row = call('row', {
+    expense: { kind: 'expense', currency: 'XTS', amount: '3.000', payers: [{ participantId: 'a', amount: '3.000' }], shares: [{ participantId: 'a', amount: '1.500' }, { participantId: 'b', amount: '1.500' }] },
+    people,
+    viewer: 'a',
+    addedBy: null,
+    editedBy: null,
+  })
+  expect(row).toMatchObject({ personal: { label: 'you lent', amount: '1.500' } })
+})
+
+it('words an activity type that only the server knows', async () => {
+  const call = await bundle()
+  const lines = call('activities', [{ id: '1', time: '2026-12-13T12:00:00.000Z', type: 'archive_group', actorName: 'Ana', data: null, expenseRevision: null, source: 'web' }])
+  expect(lines).toMatchObject([{ id: '1', parts: [{ text: 'Ana', strong: true }, { text: ' made a change', strong: false }] }])
+})

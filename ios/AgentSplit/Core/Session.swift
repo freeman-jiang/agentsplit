@@ -19,6 +19,7 @@ import SwiftUI
 
     private(set) var state = State.restoring
     private(set) var client: Client?
+    private(set) var reference: Api.Reference?
     private let http: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -49,8 +50,14 @@ import SwiftUI
             state = .signedOut("Your session ended. Sign in again.")
             return
         }
+        // The server's currencies, so money in a currency newer than this app still shows (the bridge's register call).
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        _ = Ledger.must(Bridge.Calls.Register.self, .init(currencies: reference.currencies.map {
+            .init(code: $0.code.rawValue, name: $0.name, symbol: $0.symbol, decimals: $0.decimals)
+        }))
         client.signedOut = { [weak self] in self?.ended() }
         self.client = client
+        self.reference = reference
         state = .signedIn(me)
         await refresh(client)
     }

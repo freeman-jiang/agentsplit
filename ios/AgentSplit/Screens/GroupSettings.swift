@@ -51,12 +51,10 @@ struct GroupSettings: View {
                 Section("Group") {
                     TextField("Group name", text: $name).accessibilityIdentifier("groupName")
                     TextField("Information", text: $information, axis: .vertical).lineLimit(2...6)
-                    if let reference = app.reference {
-                        HStack {
-                            Text("Default currency")
-                            Spacer()
-                            CurrencyChoice(currencies: reference.currencies, code: $currency)
-                        }
+                    HStack {
+                        Text("Default currency")
+                        Spacer()
+                        CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                     Button(saved ? "Saved" : "Save settings") { Task { await saveSettings(details) } }
                         .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("saveSettings")
@@ -141,7 +139,6 @@ struct GroupSettings: View {
 
     private func load() async {
         do {
-            _ = try await app.loadReference()
             let loaded = try await app.client.call(Api.Rpc.GroupsDetails.self, .init(groupId: groupId))
             details = loaded
             revision = loaded.revision
