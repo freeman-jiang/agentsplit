@@ -8,6 +8,7 @@ import { GroupForm } from '~/client/components/group-form'
 import { InvitationLink } from '~/client/components/invitation-link'
 import { deleteConsequences } from '~/client/components/people'
 import { describeError } from '~/client/errors'
+import { afterPeopleSaved, reopensAfterSave } from './-settings-revision'
 import { groupDetailsQuery } from '~/client/queries/groups'
 import { afterWrite, type WriteScope } from '~/client/queries/keys'
 import { newIdempotencyKey, rpc } from '~/client/rpc'
@@ -77,7 +78,7 @@ function Settings() {
             ).finally(refresh)
             // The form opens the saved settings as the server stored them; if that read failed, it keeps the values just saved.
             const fresh = queryClient.getQueryData(groupDetailsQuery(groupId).queryKey)
-            if (fresh && fresh.revision >= result.revision) reopen(fresh)
+            if (fresh && reopensAfterSave({ fresh: fresh.revision, saved: result.revision })) reopen(fresh)
             else setState((o) => ({ ...o, revision: result.revision }))
             toast.success('Group settings saved')
             // A new or removed slug changes the page's URL (P-GROUP-104).
@@ -86,7 +87,7 @@ function Settings() {
           onReload={() => void reload()}
         />
       )}
-      <People details={data} onPeopleSaved={(saved) => setState((o) => (o.revision === saved.expected ? { ...o, revision: saved.revision } : o))} />
+      <People details={data} onPeopleSaved={(saved) => setState((o) => ({ ...o, revision: afterPeopleSaved({ opened: o.revision, ...saved }) }))} />
     </div>
   )
 }

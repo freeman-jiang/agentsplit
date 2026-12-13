@@ -6,7 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { editorLink } from '~/client/editor-link'
-import { describeError, UNCONFIRMED, type Failure } from '~/client/errors'
+import { alreadySavedText, describeError, UNCONFIRMED, type Failure } from '~/client/errors'
 import { expenseDetailQuery } from '~/client/queries/expenses'
 import { afterWrite, reloadEntry } from '~/client/queries/keys'
 import { newIdempotencyKey, rpc } from '~/client/rpc'
@@ -122,7 +122,7 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
     } catch (cause) {
       const described = describeError(cause, UNCONFIRMED)
       if (entry.mode === 'create' && (described.kind === 'conflict' || described.kind === 'unknown') && (await target.exists(entry.expenseId))) {
-        toast.success(`This ${data.noun} was already saved.`)
+        toast.success(alreadySavedText(data.noun))
         await target.leave({ entry, alreadySaved: true })
         return
       }
