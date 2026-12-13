@@ -74,6 +74,9 @@ const info = readFileSync(join(built, 'Info.plist'), 'utf8')
 if (!info.startsWith('<?xml')) throw new Error('Info.plist is not XML. Build with INFOPLIST_OUTPUT_FORMAT=xml.')
 const bundleId = plistString({ xml: info, key: 'CFBundleIdentifier' })
 if (bundleId !== BUNDLE_ID) throw new Error(`The app's bundle ID is ${bundleId}, not ${BUNDLE_ID}.`)
+// A Debug build reads a development server from its environment and allows plain HTTP, so it never ships.
+const configuration = plistString({ xml: info, key: 'AgentSplitBuild' })
+if (configuration !== 'Release') throw new Error(`This is a ${configuration} build. Build the Release configuration.`)
 const baseUrl = plistString({ xml: info, key: 'AgentSplitBaseURL' })
 if (baseUrl !== BASE_URL) throw new Error(`The app talks to ${baseUrl}, not ${BASE_URL}.`)
 if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(plistString({ xml: info, key: 'GoogleIOSClientID' }))) {
@@ -173,11 +176,14 @@ try {
   const operations = file.data.attributes.uploadOperations
   for (const [index, operation] of operations.entries()) {
     // The URLs are pre-signed, so a part carries no Authorization header.
+    // A transport error names the URL, and its signature lets anyone write the part, so it says only its kind.
     const response = await fetch(operation.url, {
       method: operation.method,
       headers: Object.fromEntries((operation.requestHeaders ?? []).map((h) => [h.name, h.value])),
       body: bytes.subarray(operation.offset, operation.offset + operation.length),
       signal: AbortSignal.timeout(300_000),
+    }).catch((error: Error) => {
+      throw new Error(`Part ${index + 1} of ${operations.length} could not be sent (${error.name}${'code' in error ? ` ${String(error.code)}` : ''}).`)
     })
     if (!response.ok) throw new Error(`Part ${index + 1} of ${operations.length} failed with ${response.status}.`)
     console.log(`Sent part ${index + 1} of ${operations.length}`)
@@ -197,7 +203,7 @@ try {
   for (;;) {
     const builds = await api({
       method: 'GET',
-      path: `/v1/builds?filter[app]=${app.id}&filter[version]=${build}&fields[builds]=version,processingState`,
+      path: `/v1/builds?filter[app]=${app.id}&filter[version]=${build}&filter[preReleaseVersion.version]=${version}&fields[builds]=version,processingState`,
       answer: List({ processingState: Schema.String }),
     }).then(
       (answer) => {
