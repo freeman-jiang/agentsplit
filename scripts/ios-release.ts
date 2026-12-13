@@ -190,13 +190,27 @@ try {
   })
 
   // Apple reads the ipa for a few minutes; the build appears in the list once it has.
+  // The build is uploaded by now, so a failed read of its state does not stop the wait: App Store
+  // Connect has answered one such read with 401 to a valid token. Three failed reads in a row do.
   const deadline = Date.now() + 30 * 60_000
+  let failedReads = 0
   for (;;) {
     const builds = await api({
       method: 'GET',
       path: `/v1/builds?filter[app]=${app.id}&filter[version]=${build}&fields[builds]=version,processingState`,
       answer: List({ processingState: Schema.String }),
-    })
+    }).then(
+      (answer) => {
+        failedReads = 0
+        return answer
+      },
+      (error: Error) => {
+        failedReads += 1
+        if (failedReads === 3) throw error
+        console.log(`Reading the state of build ${build} failed (${error.message.slice(0, 120)}); trying again.`)
+        return { data: [] }
+      },
+    )
     const state = builds.data[0]?.attributes.processingState ?? 'NOT_LISTED_YET'
     console.log(`Build ${build}: ${state}`)
     if (state === 'VALID') break
