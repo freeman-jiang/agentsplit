@@ -10,12 +10,16 @@ import { trimmedName } from '../shared/groups'
 import { LIMITS } from '../shared/limits'
 import type { Db } from './core/db'
 import type { Principal } from './core/access'
+import { appleRefreshTokens, type AppleTokenRevoker } from './auth/apple'
+import type { AfterCommit } from './calls'
+import { SIGN_IN_PROVIDERS, type SignInProvider } from '../shared/vocabulary'
 import { clientStillGranted, revokeOAuthConnection } from './auth/oauth-connections'
 import { accessText, recordGroupEvent } from './activity'
-import { iso } from './sql'
+import { iso, textList } from './sql'
 
 type AccountRow = {
   profile: { id: string; name: string; email: string; emailVerified: boolean }
+  signInMethods: SignInProvider[]
   apiKeys: { id: string; name: string | null; start: string | null; createdAt: string }[]
   connections: { clientId: string; name: string; canWrite: boolean }[]
 }
@@ -29,6 +33,11 @@ export async function getAccount(db: Db, data: { principal: Principal }): Promis
   const result = await db.execute<{ account: AccountRow }>(sql`
     SELECT json_build_object(
       'profile', json_build_object('id', u.id, 'name', u.name, 'email', u.email, 'emailVerified', u.email_verified),
+      'signInMethods', COALESCE((
+        SELECT json_agg(p.provider ORDER BY p.position)
+        FROM unnest(ARRAY[${textList(SIGN_IN_PROVIDERS)}]::text[]) WITH ORDINALITY AS p(provider, position)
+        WHERE EXISTS (SELECT 1 FROM account a WHERE a.user_id = u.id AND a.provider_id = p.provider)
+      ), '[]'::json),
       'apiKeys', COALESCE((
         SELECT json_agg(json_build_object('id', k.id, 'name', k.name, 'start', k.start, 'createdAt', ${iso(sql`k.created_at`)})
           ORDER BY k.created_at DESC, k.id)
@@ -97,10 +106,13 @@ export async function revokeConnection(db: Db, data: { principal: Principal; cli
   return { revoked: true as const }
 }
 
+/** Revokes the account's Apple tokens once the deletion commits (TN3194). A failure is logged and keeps the deletion. */
+type AppleRevocation = { readonly revoke: AppleTokenRevoker; readonly afterCommit: AfterCommit }
+
 /** The caller deletes their own account. Only a signed-in person can, never an agent or an API key. */
-export async function deleteOwnAccount(tx: Db, data: { principal: Principal }) {
+export async function deleteOwnAccount(tx: Db, data: { principal: Principal; revokeApple?: AppleRevocation }) {
   if (data.principal.source !== 'web' || data.principal.agentKeyId !== null) throw new Forbidden({ message: 'Delete your account on the Account page.' })
-  return deleteAccount(tx, { userId: data.principal.userId })
+  return deleteAccount(tx, { userId: data.principal.userId, ...(data.revokeApple ? { revokeApple: data.revokeApple } : {}) })
 }
 
 /**
@@ -116,7 +128,7 @@ export async function deleteOwnAccount(tx: Db, data: { principal: Principal }) {
  * It refuses while the account is the only admin of a named group that has
  * other members: they would lose the group's admin.
  */
-export async function deleteAccount(tx: Db, data: { userId: string }) {
+export async function deleteAccount(tx: Db, data: { userId: string; revokeApple?: AppleRevocation }) {
   const { userId } = data
   const [account] = await tx.execute<{ id: string; deleted: boolean }>(sql`
     SELECT u.id, EXISTS (SELECT 1 FROM deleted_accounts d WHERE d.user_id = u.id) AS deleted FROM "user" u WHERE u.id = ${userId} FOR UPDATE
@@ -148,6 +160,12 @@ export async function deleteAccount(tx: Db, data: { userId: string }) {
     WHERE m.user_id = ${userId} AND m.group_id = p.group_id AND m.participant_id = p.id
   `)
 
+  // Read before the account rows go; Apple is called only after the commit.
+  const appleTokens = data.revokeApple ? await appleRefreshTokens(tx, userId) : []
+  if (data.revokeApple && appleTokens.length > 0) {
+    const { revoke } = data.revokeApple
+    data.revokeApple.afterCommit(() => revoke({ refreshTokens: appleTokens }))
+  }
   await tx.update(oauthConnections).set({ revokedAt: new Date() }).where(and(eq(oauthConnections.userId, userId), isNull(oauthConnections.revokedAt)))
   for (const table of [authSchema.oauthAccessToken, authSchema.oauthRefreshToken, authSchema.oauthConsent, authSchema.session, authSchema.account])
     await tx.delete(table).where(eq(table.userId, userId))

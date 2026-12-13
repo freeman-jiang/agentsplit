@@ -680,7 +680,12 @@ async function resolveGroup(tx: Db, ref: string) {
 /** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable". */
 export async function previewInvitation(db: Db, data: { principal: Principal; token: string }) {
   const invitation = await findInvitation(db, data.token)
-  if (!invitation || invitationProblem({ invitation, email: data.principal.email })) return { status: 'unavailable' as const }
+  if (!invitation) return { status: 'unavailable' as const }
+  if (invitationProblem({ invitation, email: data.principal.email })) {
+    // Open for its own address: the caller's email is the only problem.
+    const open = invitationProblem({ invitation, email: invitation.email }) === null
+    return open ? { status: 'other-account' as const, invitedEmail: invitation.email } : { status: 'unavailable' as const }
+  }
   const [group] = await db.select({ kind: groups.kind, name: groups.name }).from(groups).where(eq(groups.id, invitation.groupId))
   if (!group) return { status: 'unavailable' as const }
   return { status: 'valid' as const, kind: group.kind, groupName: group.name, participantName: invitation.participantName ?? '' }

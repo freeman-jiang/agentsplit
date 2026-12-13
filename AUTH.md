@@ -1,17 +1,38 @@
 # Accounts, API keys and OAuth
 
-AgentSplit v2 uses self-hosted Better Auth with Google as the only identity provider. PostgreSQL (`db2`) stores accounts, sessions, memberships, invitations, hashed API keys and OAuth data. No hosted auth vendor or email service is used. Better Auth telemetry is off. The code is in `src/server/auth/` (sign-in, sessions, API keys, OAuth and agent connections) and `src/server/account.ts` (the Settings screens). The owner bootstrap is `src/server/auth/owner-bootstrap.ts`.
+AgentSplit v2 uses self-hosted Better Auth with Google as its identity provider, and Sign in with Apple when the Apple settings are set. PostgreSQL (`db2`) stores accounts, sessions, memberships, invitations, hashed API keys and OAuth data. No hosted auth vendor or email service is used. Better Auth telemetry is off. The code is in `src/server/auth/` (sign-in, linking, Sign in with Apple, sessions, API keys, OAuth and agent connections) and `src/server/account.ts` (the Settings screens). The owner bootstrap is `src/server/auth/owner-bootstrap.ts`.
 
 ## Google sign-in
 
-- Google sign-in asks only for `openid`, `email` and `profile`. Account linking is off.
+- Google sign-in asks only for `openid`, `email` and `profile`. "Linking" below says when it joins an existing account.
 - The Google client is a Google Auth Platform **Web application** client. Its redirect URI is `https://<app host>/api/auth/callback/google`, now `https://agentsplit.net/api/auth/callback/google` (DEPLOYMENT.md, "Domain").
 - The server needs `BASE_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `BETTER_AUTH_SECRET` (at least 32 characters). Without them, the server does not start. Set them only in the production host's settings file (DEPLOYMENT.md).
 - The iPhone app signs in with its own Google Auth Platform **iOS** client (bundle ID `net.agentsplit.ios`). It gets a Google ID token with PKCE and posts it to `/api/auth/sign-in/social`. The server accepts ID tokens whose audience is `GOOGLE_CLIENT_ID` or `GOOGLE_IOS_CLIENT_ID`. The app then sends the session cookie that it gets back, with the app's `Origin`, like the web client (ios/README.md).
-- Only a verified Google email gives access. A session of an unverified account is refused.
+- Only a verified email gives access. A session of an unverified account is refused.
 - The sign-in page keeps the requested page in `next`. The server accepts only same-origin callback paths, so a link such as `/\evil.example` is refused.
 - Better Auth rate-limits its own routes, with the counters in PostgreSQL.
 - New accounts have no daily cap (Freeman, 2026-12-07). Better Auth's per-address rate limits above still apply.
+
+## Sign in with Apple
+
+Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.md). Without them the server runs as before and shows no Apple button. `src/server/auth/apple.ts` holds what Better Auth's Apple provider does not do.
+
+- Sign in with Apple asks for the name and the email. The person can hide the email behind an Apple relay address.
+- **Clients.** The web flow uses the Services ID (`APPLE_SERVICES_ID`). Its return URL is `<BASE_URL>/api/auth/callback/apple`, which Apple calls with a form POST, so `https://appleid.apple.com` is a trusted origin. The iPhone app signs in natively and posts Apple's ID token, with its nonce and the first-time name, to `/api/auth/sign-in/social`. The server accepts Apple ID tokens whose audience is the Services ID or the bundle ID (`APPLE_APP_BUNDLE_ID`).
+- **Client secrets.** Each call to Apple carries a client secret: an ES256 JWT that the Sign in with Apple key signs, for the client that makes the call. The server signs the web client's secret at start, for 180 days, so each deploy renews it. A key that cannot sign stops the start. The hourly job logs an error when the secret is 150 days old.
+- **The app's tokens.** After a native sign-in, the app posts its authorization code to `/api/auth/apple/authorization-code`, with the session. The server exchanges the code at Apple as the app's client, checks that the code belongs to the caller's own Apple sign-in, and keeps the refresh token on that sign-in.
+- **Account deletion.** After the deletion commits, the server revokes the account's Apple refresh tokens at Apple (Apple's TN3194). A failed revoke is logged and does not undo the deletion.
+- **Notifications.** Apple posts signed notifications to `<BASE_URL>/api/auth/apple/notifications`. The server checks the signature with Apple's keys, the issuer and the audience (the bundle ID). Revoked consent and a deleted Apple Account remove the Apple sign-in. If the account has no other sign-in left, its sessions end too. The email events change nothing: AgentSplit sends no mail.
+- **Missing email.** A token without an email never makes an account, and the server never invents an address. A returning person whose token has no email is refused too, because Better Auth asks for the email before it looks up the sign-in. Apple puts the email in each ID token once the person has shared it.
+
+## Linking
+
+`src/server/auth/linking.ts` holds these rules.
+
+- At sign-in, a provider email that the provider marks verified, and that equals the email of an existing verified account, links to that account. An Apple relay address matches no existing account, so it makes a new one.
+- No provider is trusted by name. An unverified provider email never links, so it cannot take over an account.
+- On `/settings`, under Sign-in methods, a signed-in person can link the other provider, also with another email (Better Auth `/link-social`, which needs the session).
+- A link never changes the account's name or email. Invitations check that email.
 
 ## Sessions
 
@@ -29,7 +50,7 @@ Production ran the bootstrap in the old app. The import copied the `auth_bootstr
 ## Groups and invitations
 
 - The creator of a group becomes its admin and a participant with their account name.
-- An admin invites a person by Google email for an existing participant. The link is single-use, expires after 7 days, and is stored as a hash. Only a session with that verified email can accept it. AgentSplit sends no email; the admin sends the link.
+- An admin invites a person by email for an existing participant. The link is single-use, expires after 7 days, and is stored as a hash. Only a session of the account with that verified email can accept it. Another signed-in account sees only the invited address. AgentSplit sends no email; the admin sends the link.
 - Members read and change expenses and record payments. Admins also edit group settings, invite, revoke invitations, remove members and change roles.
 - Each member is bound to one participant per group. Personal balances come from that binding. An admin binds an existing unbound member once, explicitly; names never decide a binding.
 - A group URL alone grants no access. The server checks membership on every read and write, for the web app and for agents.
@@ -62,4 +83,4 @@ If `BETTER_AUTH_SECRET` changes, every session cookie and every issued token sto
 
 ## Limits
 
-Google identity proves control of a Google account, not a legal identity. The operator has administrative access to the database and the receipts (PRIVACY.md).
+Google and Apple sign-in prove control of a Google account or an Apple Account, not a legal identity. The operator has administrative access to the database and the receipts (PRIVACY.md).

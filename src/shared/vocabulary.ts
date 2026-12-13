@@ -30,6 +30,11 @@ export const RECURRENCE_LABELS = { none: 'None', daily: 'Daily', weekly: 'Weekly
  */
 export const CATEGORY = { general: 0, payment: 1 } as const
 
+/** The identity providers of sign-in, as Better Auth names them in `account.provider_id`. Google comes first: every deployment has it. */
+export const SIGN_IN_PROVIDERS = ['google', 'apple'] as const
+export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number]
+export const SIGN_IN_PROVIDER_LABELS = { google: 'Google', apple: 'Apple' } as const satisfies Record<SignInProvider, string>
+
 export const ROLES = ['admin', 'member'] as const
 export type Role = (typeof ROLES)[number]
 

@@ -5,6 +5,7 @@
 import pg from 'pg'
 import { runMigrations } from '../../../db/migrate'
 import { createApp } from './app'
+import { startAppleSignIn } from '../auth/apple'
 import { clientFiles } from '../assets'
 import { readSettings } from '../core/config'
 import { jsonError } from '../core/errors'
@@ -53,7 +54,10 @@ if (config.perfInstrumentation) instrumentPool(pool)
 
 const bucket = s3Bucket(settings.s3)
 
-const app = createApp({ config, connect: () => pool.connect(), pool: makeDb(pool), bucket, assets: staticFiles })
+// Signed before the server takes requests: a key that cannot sign stops the start.
+const apple = config.apple ? await startAppleSignIn({ settings: config.apple, now: new Date() }) : null
+
+const app = createApp({ config, connect: () => pool.connect(), pool: makeDb(pool), bucket, assets: staticFiles, apple })
 
 /**
  * The request as the app must see it: at the public origin. The proxy ends

@@ -13,7 +13,31 @@ export type AuthSettings = {
   readonly googleIosClientId: string | undefined
   /** The verified email that may claim the groups created before accounts existed. */
   readonly bootstrapEmail: string | undefined
+  /** Sign in with Apple (auth/apple.ts); unset, the app has no Apple sign-in. */
+  readonly apple: AppleSettings | undefined
 }
+
+/** The five APPLE_* settings, all set or all unset. */
+export type AppleSettings = {
+  /** APPLE_TEAM_ID: the issuer of each client secret. */
+  readonly teamId: string
+  /** APPLE_KEY_ID: the ID of the Sign in with Apple key. */
+  readonly keyId: string
+  /** APPLE_PRIVATE_KEY: that key's PKCS #8 PEM text. It signs the client secrets. */
+  readonly privateKey: string
+  /** APPLE_SERVICES_ID: the web client. */
+  readonly servicesId: string
+  /** APPLE_APP_BUNDLE_ID: the iPhone app's client, and the audience of Apple's notifications. */
+  readonly bundleId: string
+}
+
+const APPLE_SETTINGS = {
+  teamId: 'APPLE_TEAM_ID',
+  keyId: 'APPLE_KEY_ID',
+  privateKey: 'APPLE_PRIVATE_KEY',
+  servicesId: 'APPLE_SERVICES_ID',
+  bundleId: 'APPLE_APP_BUNDLE_ID',
+} as const satisfies Record<keyof AppleSettings, string>
 
 /** What the request handler uses (app.ts). */
 export type AppSettings = AuthSettings & {
@@ -43,6 +67,24 @@ export type ServerSettings = {
 }
 
 type Env = Readonly<Record<string, string | undefined>>
+
+/**
+ * The Apple settings, or undefined when none is set. One set without the
+ * others stops the start, so a half-done setup never hides the Apple button.
+ * A settings file holds one line per value, so the key may write each line
+ * break as the two characters \ and n.
+ */
+function readApple(optional: (name: string) => string | undefined): AppleSettings | undefined {
+  const names = Object.values(APPLE_SETTINGS)
+  const set = names.filter((name) => optional(name) !== undefined)
+  if (set.length === 0) return undefined
+  const missing = names.filter((name) => optional(name) === undefined)
+  if (missing.length > 0) throw new Error(`Set ${missing.join(', ')}, or unset ${set.join(', ')}: the Apple settings are all set or all unset`)
+  const value = (key: keyof AppleSettings) => optional(APPLE_SETTINGS[key]) ?? ''
+  const privateKey = value('privateKey').replaceAll('\\n', '\n')
+  if (!privateKey.includes('-----BEGIN PRIVATE KEY-----')) throw new Error('Set APPLE_PRIVATE_KEY to the PEM text of the Sign in with Apple key')
+  return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId') }
+}
 
 /** The settings in `env`. Throws on the first missing or malformed one. */
 export function readSettings(env: Env): ServerSettings {
@@ -78,6 +120,7 @@ export function readSettings(env: Env): ServerSettings {
       googleClientSecret: required('GOOGLE_CLIENT_SECRET'),
       googleIosClientId: optional('GOOGLE_IOS_CLIENT_ID'),
       bootstrapEmail: optional('AUTH_BOOTSTRAP_EMAIL'),
+      apple: readApple(optional),
       // Off in every deployment; only performance runs set it, as in the current app.
       perfInstrumentation: flag('PERF_INSTRUMENTATION'),
       maintenance: flag('AGENTSPLIT_MAINTENANCE'),

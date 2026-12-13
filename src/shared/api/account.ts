@@ -4,7 +4,10 @@
 import { Schema } from 'effect'
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { LIMITS } from '../limits'
-import { Id, NameInput, ReadError, WriteError } from './core'
+import { SIGN_IN_PROVIDERS } from '../vocabulary'
+import { Id, NameInput, ReadError, Unavailable, WriteError } from './core'
+
+export const SignInProviderSchema = Schema.Literals(SIGN_IN_PROVIDERS)
 
 export const Profile = Schema.Struct({
   id: Schema.String,
@@ -30,6 +33,8 @@ export const ConnectedApp = Schema.Struct({
 
 export const Account = Schema.Struct({
   profile: Profile,
+  /** The providers that sign in to this account, in SIGN_IN_PROVIDERS order. */
+  signInMethods: Schema.Array(SignInProviderSchema),
   apiKeys: Schema.Array(ApiKeySummary),
   connections: Schema.Array(ConnectedApp),
 })
@@ -39,6 +44,8 @@ const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(L
 export const ConsentClient = Schema.Struct({ clientId: Schema.String, name: Schema.NullOr(Schema.String) })
 
 export class AccountApi extends RpcGroup.make(
+  /** The providers that this deployment signs in with. No session needed: the sign-in page reads it. */
+  Rpc.make('account.signInProviders', { success: Schema.Array(SignInProviderSchema), error: Unavailable }),
   Rpc.make('account.get', { success: Account, error: ReadError }),
   Rpc.make('account.updateProfile', {
     payload: { name: NameInput },

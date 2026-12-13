@@ -11,7 +11,9 @@ import { bootstrapOwner } from './owner-bootstrap'
 import type { AuthSettings } from '../core/config'
 import type { Db } from '../core/db'
 import { apiKeyCount } from './api-key'
+import { APPLE_ISSUER, applePlugin, appleProviderOptions, type AppleSignIn } from './apple'
 import { AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
+import { ACCOUNT_LINKING } from './linking'
 import { connectionClaims } from './oauth-connections'
 
 /** Refuses a new API key for an account that has LIMITS.apiKeys keys. The caller is the session, or the userId of a server call. */
@@ -20,15 +22,22 @@ async function checkApiKeyLimit(db: Db, userId: string) {
   if ((result.rows[0]?.keys ?? 0) >= LIMITS.apiKeys) throw new APIError('FORBIDDEN', { message: apiKeyLimitMessage })
 }
 
-/** Better Auth with the app's plugins and hooks. The settings were checked at start (config.ts). */
-export function createAuth(config: AuthSettings & { readonly db: Db }) {
+/**
+ * Better Auth with the app's plugins and hooks. The settings were checked at
+ * start (config.ts). `appleSignIn` is Sign in with Apple as the server
+ * started it from the Apple settings (apple.ts); without it there is no
+ * Apple provider.
+ */
+export function createAuth(config: AuthSettings & { readonly db: Db; readonly appleSignIn?: AppleSignIn | null }) {
+  const apple = config.appleSignIn ?? null
   return betterAuth({
     appName: 'AgentSplit',
     baseURL: config.baseUrl,
     secret: config.secret,
     database: drizzleAdapter(config.db, { provider: 'pg', schema: authSchema }),
     telemetry: { enabled: false },
-    trustedOrigins: [new URL(config.baseUrl).origin],
+    // Apple's web flow returns with a form POST from its own origin.
+    trustedOrigins: [new URL(config.baseUrl).origin, ...(apple ? [APPLE_ISSUER] : [])],
     socialProviders: {
       // The web client comes first: it runs the browser sign-in. The iPhone app signs in with an ID token for its own client.
       google: {
@@ -36,8 +45,9 @@ export function createAuth(config: AuthSettings & { readonly db: Db }) {
         clientSecret: config.googleClientSecret,
         scope: ['openid', 'email', 'profile'],
       },
+      ...(apple ? { apple: appleProviderOptions(apple) } : {}),
     },
-    account: { accountLinking: { enabled: false } },
+    account: { accountLinking: ACCOUNT_LINKING },
     session: { expiresIn: LIMITS.sessionDays * DAY_SECONDS, updateAge: DAY_SECONDS, cookieCache: { enabled: false } },
     rateLimit: AUTH_RATE_LIMIT,
     hooks: {
@@ -79,15 +89,19 @@ export function createAuth(config: AuthSettings & { readonly db: Db }) {
         },
       },
     },
-    plugins: authPlugins({
-      baseUrl: config.baseUrl,
-      // A container can reach the private networks around it (the database, the bucket), so the CIMD
-      // metadata fetch uses Better Auth's Node fetcher: every DNS answer must be a public address, and
-      // the connection is pinned to it, as in the current app. The plugin refuses redirects and any
-      // status but 200, and limits the time (5 s) and the size (5 KiB).
-      fetchClientMetadataResource,
-      extensions: [connectionClaims(config.db)],
-    }),
+    plugins: [
+      ...authPlugins({
+        baseUrl: config.baseUrl,
+        // A container can reach the private networks around it (the database, the bucket), so the CIMD
+        // metadata fetch uses Better Auth's Node fetcher: every DNS answer must be a public address, and
+        // the connection is pinned to it, as in the current app. The plugin refuses redirects and any
+        // status but 200, and limits the time (5 s) and the size (5 KiB).
+        fetchClientMetadataResource,
+        extensions: [connectionClaims(config.db)],
+      }),
+      // Tuples, so auth.api keeps the endpoint types of the other plugins.
+      ...(apple ? ([applePlugin({ apple, db: config.db })] as const) : ([] as const)),
+    ],
   })
 }
 
