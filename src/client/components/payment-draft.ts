@@ -3,13 +3,17 @@
 import type { CurrencyCode } from '~/shared/currencies'
 import { validateExpense, type ExpenseDraft, type ResolvedExpense } from '~/shared/expense-rules'
 import { DECIMAL } from '~/shared/minor'
-import { CATEGORY, type Recurrence } from '~/shared/vocabulary'
+import { CATEGORY, type ExpenseKind, type Recurrence } from '~/shared/vocabulary'
 
 /** What the payment form asks for. */
 export type PaymentFields = { readonly from: string; readonly to: string; readonly amount: string; readonly currency: CurrencyCode; readonly date: string; readonly note: string }
 
 /** The saved fields that the form does not show, which an edit keeps. */
 export type SavedPayment = { readonly title: string; readonly vendor: string | null; readonly categoryId: number; readonly recurrence: Recurrence }
+
+/** A payment the form can edit: one sender and one recipient (P-BAL-89). Any other entry opens in the expense form. */
+export const isSimplePayment = (expense: { readonly kind: ExpenseKind; readonly payers: readonly object[]; readonly shares: readonly object[] }) =>
+  expense.kind === 'payment' && expense.payers.length === 1 && expense.shares.length === 1
 
 /** A decimal amount without a sign. */
 export const unsigned = (text: string) => DECIMAL.test(text) && !text.startsWith('-')

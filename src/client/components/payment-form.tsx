@@ -27,9 +27,6 @@ import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
 
-/** A payment the form can edit: one sender and one recipient (P-BAL-89). */
-export const isSimplePayment = (detail: DetailData) => detail.expense.kind === 'payment' && detail.expense.payers.length === 1 && detail.expense.shares.length === 1
-
 type PaymentPrefill = { from?: string; to?: string; amount?: string; currencyCode?: CurrencyCode }
 
 /**
