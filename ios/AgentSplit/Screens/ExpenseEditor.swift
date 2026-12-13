@@ -5,9 +5,11 @@ import SwiftUI
 /// edits, checks, split preview and RPC payload. SwiftUI only draws it.
 struct ExpenseEditor: View {
     let group: Api.Group
+    /// The saved entry this form edits, or nil for a new one. The sheet opens a new form for another revision.
+    let opened: Api.ExpenseDetail?
+    let host: EditorHost
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var opened: Api.ExpenseDetail?
     @State private var state: Bridge.FormState
     @State private var write: EntryWrite
     @State private var submitted = false
@@ -15,9 +17,10 @@ struct ExpenseEditor: View {
     @State private var problem: String?
     @State private var labels: Bridge.Calls.Labels.Output?
 
-    init(group: Api.Group, detail: Api.ExpenseDetail?) {
+    init(group: Api.Group, detail: Api.ExpenseDetail?, host: EditorHost) {
         self.group = group
-        _opened = State(initialValue: detail)
+        self.opened = detail
+        self.host = host
         if let detail {
             _state = State(initialValue: Self.state(from: detail, people: group.participants))
             _write = State(initialValue: EntryWrite(groupId: group.id, entry: .edit(expenseId: detail.expense.id, revision: detail.expense.revision)))
@@ -47,7 +50,7 @@ struct ExpenseEditor: View {
                 split(result, people: people)
                 more(result)
                 Section {
-                    WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await reload() } })
+                    WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                     if submitted && !result.issues.isEmpty && write.failure == nil {
                         Problem(message: "Fix the fields marked above, then save again.")
                     }
@@ -259,12 +262,18 @@ struct ExpenseEditor: View {
         submitted = true
         write.clearFailure()
         guard result.issues.isEmpty, let input = result.input else { return }
-        guard let outcome = await write.submit(input, client: app.client) else { return }
-        if outcome == .saved && state.saveDefault {
-            _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))
+        switch await write.submit(input, client: app.client) {
+        case nil:
+            return
+        case .alreadySaved:
+            await host.alreadySaved(write.entry.expenseId)
+        case .saved:
+            if state.saveDefault {
+                _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))
+            }
+            app.changed()
+            dismiss()
         }
-        app.changed()
-        dismiss()
     }
 
     private func remove() async {
@@ -272,20 +281,6 @@ struct ExpenseEditor: View {
             try await write.remove(client: app.client)
             app.changed()
             dismiss()
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
-
-    /// Opens the latest saved version after a conflict (useOpenedEntry's reload).
-    private func reload() async {
-        guard let id = opened?.expense.id else { return }
-        do {
-            let latest = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
-            opened = latest
-            state = Self.state(from: latest, people: group.participants)
-            write.reopened(at: latest.expense.revision)
-            submitted = false
         } catch {
             problem = error.localizedDescription
         }

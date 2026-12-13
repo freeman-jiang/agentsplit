@@ -6,6 +6,15 @@ import XCTest
 @MainActor class Journey: XCTestCase {
     let app = XCUIApplication()
 
+    /// The test session against the test server, for a journey that changes data behind the app's back.
+    func writer() throws -> SecondWriter {
+        let environment = ProcessInfo.processInfo.environment
+        guard let base = environment["AGENTSPLIT_BASE_URL"].flatMap(URL.init(string:)), let cookie = environment["AGENTSPLIT_SESSION_COOKIE"] else {
+            throw SecondWriter.Refused(description: "Set TEST_RUNNER_AGENTSPLIT_BASE_URL and TEST_RUNNER_AGENTSPLIT_SESSION_COOKIE")
+        }
+        return SecondWriter(base: base, cookie: cookie)
+    }
+
     func start() {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
@@ -187,6 +196,64 @@ final class Journeys: Journey {
         tap(app.buttons["addEntry"])
         enter(app.textFields["title"], title)
         enter(app.textFields["amount"], amount)
+    }
+}
+
+/// Someone else changes an entry while the app has it open.
+final class ConflictJourney: Journey {
+    /// "Load the latest version" reads the group's people and the entry again,
+    /// and opens the form that fits the new entry: a payment to two people now
+    /// opens in the expense form, with the share of a person added meanwhile.
+    func testTheLatestVersionOpensWithItsPeopleAndForm() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Conflict \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        var group = try await other.call("groups.get", ["groupId": groupId])
+        let me = try XCTUnwrap(group["participantId"] as? String)
+        func person(_ name: String) throws -> String {
+            let people = group["participants"] as? [[String: Any]] ?? []
+            return try XCTUnwrap(people.first { $0["name"] as? String == name }?["id"] as? String)
+        }
+        let ben = try person("Ben")
+        let paymentId = SecondWriter.recordID()
+        var payment: [String: Any] = [
+            "kind": "payment", "title": "Payment", "vendor": NSNull(), "notes": "", "categoryId": 1, "expenseDate": "2026-12-13",
+            "currency": "USD", "amount": "5.00", "payers": [["participantId": me, "amount": "5.00"]], "splitMode": "evenly",
+            "shares": [["participantId": ben, "weight": "1"]], "recurrence": "none",
+        ]
+        _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": paymentId, "idempotencyKey": SecondWriter.key(), "expense": payment])
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        app.segmentedControls.buttons["Payments"].tap()
+        tap(app.buttons["entry-" + paymentId])
+        tap(app.buttons["editEntry"])
+        wait(app.navigationBars["Edit payment"])
+
+        // Meanwhile: Dee joins, and the payment now goes to Ben and Dee.
+        let people = (group["participants"] as? [[String: Any]] ?? []).map { ["id": $0["id"] ?? "", "name": $0["name"] ?? ""] }
+        _ = try await other.call("groups.update", ["groupId": groupId, "expectedRevision": group["revision"] ?? 0, "idempotencyKey": SecondWriter.key(),
+                                                   "changes": ["participants": people + [["name": "Dee"]]]])
+        group = try await other.call("groups.get", ["groupId": groupId])
+        let dee = try person("Dee")
+        let saved = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": paymentId])
+        payment["shares"] = [["participantId": ben, "weight": "1"], ["participantId": dee, "weight": "1"]]
+        _ = try await other.call("expenses.update", ["groupId": groupId, "expenseId": paymentId, "expectedRevision": (saved["expense"] as? [String: Any])?["revision"] ?? 0,
+                                                    "idempotencyKey": SecondWriter.key(), "expense": payment])
+
+        // A vertical TextField can show as a text view, so look it up by identifier alone.
+        enter(app.descendants(matching: .any).matching(identifier: "note").firstMatch, "Late change")
+        tap(app.buttons["saveEntry"])
+        wait(text("Someone changed this after you opened it."))
+        capture("19 Conflict")
+        tap(app.buttons["reload"])
+        wait(app.navigationBars["Edit expense"])
+        wait(app.buttons["share-" + dee])
+        capture("20 Latest version")
+        tap(app.buttons["Cancel"])
     }
 }
 

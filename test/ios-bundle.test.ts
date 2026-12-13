@@ -41,3 +41,22 @@ it('words an activity type that only the server knows', async () => {
   const lines = call('activities', [{ id: '1', time: '2026-12-13T12:00:00.000Z', type: 'archive_group', actorName: 'Ana', data: null, expenseRevision: null, source: 'web' }])
   expect(lines).toMatchObject([{ id: '1', parts: [{ text: 'Ana', strong: true }, { text: ' made a change', strong: false }] }])
 })
+
+// The web's create route offers only selectable people, so a deleted person
+// gets no share by default (review finding: the app split with them).
+it('leaves a deleted person out of a new expense, as the web does', async () => {
+  const call = await bundle()
+  const state = call('newExpense', { groupId: 'g', viewer: 'a', defaultCurrency: 'USD', people: [...people, { id: 'c', name: 'Cy', deletedAt: '2026-01-01T00:00:00.000Z' }] })
+  expect(state).toMatchObject({ selected: { a: true, b: true }, weights: { a: '1', b: '1' } })
+  expect(state).not.toHaveProperty('selected.c')
+  expect(state).not.toHaveProperty('weights.c')
+})
+
+it('opens only a payment with one sender and one recipient in the payment form', async () => {
+  const call = await bundle()
+  const one = [{ participantId: 'a' }]
+  const two = [{ participantId: 'a' }, { participantId: 'b' }]
+  expect(call('simplePayment', { kind: 'payment', payers: one, shares: one })).toBe(true)
+  expect(call('simplePayment', { kind: 'payment', payers: one, shares: two })).toBe(false)
+  expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
+})

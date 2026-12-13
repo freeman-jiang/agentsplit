@@ -1,0 +1,138 @@
+import SwiftUI
+
+/// What the editor sheet does for its form: load the latest saved version, and
+/// open an entry that an earlier attempt of a create saved.
+struct EditorHost {
+    let reload: () async -> Void
+    let alreadySaved: (_ expenseId: String) async -> Void
+}
+
+/// The sheet that adds or edits one entry, as the web's editor routes do. A
+/// simple payment opens in the payment form and every other entry in the
+/// expense form (isSimplePayment). The sheet owns the opened entry and the
+/// group's people. "Load the latest version" reads both again and opens a new
+/// form at the new revision (useOpenedEntry's key). A create that an earlier
+/// attempt saved opens the saved expense, or leaves after a payment (useEntryWrite).
+struct EntryEditor: View {
+    let start: EditorTarget
+    let balances: [Api.CurrencyBalances]
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var group: Api.Group
+    @State private var opened: Api.ExpenseDetail?
+    @State private var missing = false
+    @State private var notice: Notice?
+    @State private var problem: String?
+
+    private struct Notice {
+        let text: String
+        let leave: Bool
+    }
+
+    init(start: EditorTarget, group: Api.Group, balances: [Api.CurrencyBalances]) {
+        self.start = start
+        self.balances = balances
+        _group = State(initialValue: group)
+        if case .edit(let detail) = start { _opened = State(initialValue: detail) }
+    }
+
+    /// Whether the group's people include everyone the entry names. A person
+    /// added after the group loaded must be read first, or the form drops their share.
+    static func knowsEveryone(_ detail: Api.ExpenseDetail, in group: Api.Group) -> Bool {
+        let ids = Set(group.participants.map(\.id))
+        return (detail.expense.payers.map(\.participantId) + detail.expense.shares.map(\.participantId)).allSatisfy(ids.contains)
+    }
+
+    static func isSimplePayment(_ expense: Api.Expense) -> Bool {
+        Ledger.must(Bridge.Calls.SimplePayment.self, .init(
+            kind: expense.kind,
+            payers: expense.payers.map { .init(participantId: $0.participantId) },
+            shares: expense.shares.map { .init(participantId: $0.participantId) }))
+    }
+
+    var body: some View {
+        form
+            .task { await readPeopleIfNeeded() }
+            .alert(notice?.text ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                Button("OK") {
+                    if notice?.leave == true { dismiss() }
+                    notice = nil
+                }
+            }
+            .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK") { problem = nil }
+            }
+    }
+
+    @ViewBuilder private var form: some View {
+        let host = EditorHost(reload: reload, alreadySaved: alreadySaved)
+        if let opened {
+            if missing {
+                NavigationStack {
+                    Retry(message: "This entry names someone the app could not load.") { Task { await readPeopleIfNeeded() } }
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+                }
+            } else if !Self.knowsEveryone(opened, in: group) {
+                ProgressView("Loading…")
+            } else if Self.isSimplePayment(opened.expense) {
+                PaymentEditor(group: group, balances: balances, detail: opened, transfer: nil, currency: nil, host: host)
+                    .id("\(opened.expense.id):\(opened.expense.revision)")
+            } else {
+                ExpenseEditor(group: group, detail: opened, host: host)
+                    .id("\(opened.expense.id):\(opened.expense.revision)")
+            }
+        } else {
+            switch start {
+            case .newPayment(let transfer, let currency):
+                PaymentEditor(group: group, balances: balances, detail: nil, transfer: transfer, currency: currency, host: host)
+            case .newExpense, .edit:
+                ExpenseEditor(group: group, detail: nil, host: host)
+            }
+        }
+    }
+
+    private func readPeopleIfNeeded() async {
+        guard let opened, !Self.knowsEveryone(opened, in: group) else { return }
+        do {
+            group = try await app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
+            missing = !Self.knowsEveryone(opened, in: group)
+        } catch {
+            missing = true
+            problem = error.localizedDescription
+        }
+    }
+
+    /// Reads the saved entry and the group's people again, then opens a new form at the latest revision.
+    private func reload() async {
+        guard let id = opened?.expense.id else { return }
+        do {
+            async let latest = app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
+            async let current = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
+            let (detail, people) = try await (latest, current)
+            group = people
+            opened = detail
+            missing = !Self.knowsEveryone(detail, in: people)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// What the sheet says when a create was saved by an earlier attempt, and whether it then leaves.
+    /// A payment leaves, as the web returns to the list; an expense opens in its editor.
+    static func alreadySaved(after start: EditorTarget) -> (text: String, leave: Bool) {
+        if case .newPayment = start { return ("This payment was already saved.", true) }
+        return ("This expense was already saved.", false)
+    }
+
+    private func alreadySaved(_ expenseId: String) async {
+        app.changed()
+        let next = Self.alreadySaved(after: start)
+        notice = Notice(text: next.text, leave: next.leave)
+        if next.leave { return }
+        do {
+            opened = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: expenseId))
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}

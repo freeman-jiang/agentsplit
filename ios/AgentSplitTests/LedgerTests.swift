@@ -28,10 +28,16 @@ final class RecordedServer: URLProtocol {
         Self.requests.append(request)
         do {
             let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
-            guard let tag = calls?.first?["tag"] as? String else { throw URLError(.badURL) }
+            guard let tag = calls?.first?["tag"] as? String, let id = calls?.first?["id"] as? String else { throw URLError(.badURL) }
             let name = Self.answers[tag] ?? tag
             guard let url = Bundle(for: Self.self).url(forResource: name, withExtension: "json") else { throw URLError(.fileDoesNotExist) }
-            let data = try Data(contentsOf: url)
+            // The server answers with the request's own ID, and the client reads only that answer.
+            guard let recorded = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
+            let data = try JSONSerialization.data(withJSONObject: recorded.map { message in
+                var answer = message
+                answer["requestId"] = id
+                return answer
+            })
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
@@ -224,6 +230,38 @@ final class RecordedServer: URLProtocol {
         XCTAssertTrue(EntryDetail.editable(expense))
         expense.splitMode = Api.SplitMode(rawValue: "byIncome")
         XCTAssertFalse(EntryDetail.editable(expense))
+    }
+
+    /// The editor sheet reads the group again when an entry names someone its people lack,
+    /// and picks the payment form only for one sender and one recipient (isSimplePayment).
+    func testTheEditorSheetOpensTheFormThatFits() throws {
+        func value<Value: Decodable>(_ name: String, _: Value.Type) throws -> Value {
+            struct Message: Decodable { struct Exit: Decodable { let value: Value }; let exit: Exit }
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
+            return try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        }
+        let group = try value("groups.get", Api.Group.self)
+        let detail = try value("expenses.detail", Api.ExpenseDetail.self)
+        XCTAssertTrue(EntryEditor.knowsEveryone(detail, in: group))
+        var stale = group
+        stale.participants.removeAll { $0.id == "syn-cara-p" }
+        XCTAssertFalse(EntryEditor.knowsEveryone(detail, in: stale))
+
+        var payment = detail.expense
+        XCTAssertFalse(EntryEditor.isSimplePayment(payment))
+        payment.kind = .payment
+        payment.shares = [payment.shares[1]]
+        XCTAssertTrue(EntryEditor.isSimplePayment(payment))
+        payment.shares = Array(detail.expense.shares.prefix(2))
+        XCTAssertFalse(EntryEditor.isSimplePayment(payment))
+    }
+
+    /// A create that an earlier attempt saved says so: an expense opens in its editor, a payment leaves.
+    func testAnAlreadySavedEntrySaysSo() {
+        XCTAssertEqual(EntryEditor.alreadySaved(after: .newExpense).text, "This expense was already saved.")
+        XCTAssertFalse(EntryEditor.alreadySaved(after: .newExpense).leave)
+        XCTAssertEqual(EntryEditor.alreadySaved(after: .newPayment(nil, nil)).text, "This payment was already saved.")
+        XCTAssertTrue(EntryEditor.alreadySaved(after: .newPayment(nil, nil)).leave)
     }
 
     /// The Log lines read as the web's Log tab.

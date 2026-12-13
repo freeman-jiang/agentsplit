@@ -74,20 +74,7 @@ struct GroupScreen: View {
             if let group { EntryDetail(group: group, expenseId: link.id) { editor = .edit($0) } }
         }
         .sheet(item: $editor) { target in
-            if let group {
-                switch target {
-                case .newExpense:
-                    ExpenseEditor(group: group, detail: nil)
-                case .newPayment(let transfer, let currency):
-                    PaymentEditor(group: group, balances: balances, detail: nil, transfer: transfer, currency: currency)
-                case .edit(let detail):
-                    if detail.expense.kind == .payment && detail.expense.payers.count == 1 && detail.expense.shares.count == 1 {
-                        PaymentEditor(group: group, balances: balances, detail: detail, transfer: nil, currency: nil)
-                    } else {
-                        ExpenseEditor(group: group, detail: detail)
-                    }
-                }
-            }
+            if let group { EntryEditor(start: target, group: group, balances: balances) }
         }
         .sheet(isPresented: $settings) { if let group { GroupSettings(groupId: group.id) } }
         .sheet(isPresented: $stats) { if let group { StatsScreen(group: group) } }

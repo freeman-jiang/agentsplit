@@ -21,7 +21,7 @@ enum Entry: Equatable {
     enum Outcome { case saved, alreadySaved }
 
     let groupId: String
-    private(set) var entry: Entry
+    let entry: Entry
     private(set) var busy = false
     private(set) var failure: Failure?
     private var keys: [Data: String] = [:]
@@ -32,12 +32,6 @@ enum Entry: Equatable {
     }
 
     func clearFailure() { failure = nil }
-
-    /// After "Load the latest version": later saves name the new revision.
-    func reopened(at revision: Double) {
-        entry = .edit(expenseId: entry.expenseId, revision: revision)
-        failure = nil
-    }
 
     /// Saves the input; nil when it failed, and `failure` says why.
     func submit(_ expense: Api.ExpenseInput, client: Client) async -> Outcome? {

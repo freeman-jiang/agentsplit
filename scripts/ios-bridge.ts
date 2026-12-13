@@ -133,6 +133,8 @@ export const BRIDGE = {
   ),
   /** The people a picker offers: everyone now, and deleted people only when `keep` names them. */
   selectable: call(Schema.Struct({ people: People, keep: Schema.Array(Schema.String) }), Schema.Array(Schema.String)),
+  /** Whether the payment form edits this entry (isSimplePayment); any other entry opens in the expense form. */
+  simplePayment: call(Schema.Struct({ kind: Kind, payers: Schema.Array(Schema.Struct({ participantId: Schema.String })), shares: Schema.Array(Schema.Struct({ participantId: Schema.String })) }), Schema.Boolean),
   /** `write`: the call was a write that keeps its idempotency key, so the text for no answer says a retry is safe. */
   failure: call(Schema.Struct({ error: Schema.Unknown, write: Schema.Boolean }), Failure),
   money: call(Schema.Struct({ amount: Schema.String, currency: CurrencyCodeSchema }), Schema.String),

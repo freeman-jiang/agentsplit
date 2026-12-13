@@ -3777,6 +3777,42 @@ enum Bridge {
             }
         }
 
+        enum SimplePayment: BridgeCall {
+            static let tag = "simplePayment"
+            typealias Output = Bool
+
+            struct Input: Codable, Hashable, Sendable {
+                var kind: Api.ExpenseKind
+                var payers: [Bridge.Calls.SimplePayment.Input.Payer]
+                var shares: [Bridge.Calls.SimplePayment.Input.Share]
+                private enum CodingKeys: String, CodingKey { case kind = "kind"; case payers = "payers"; case shares = "shares" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(kind, forKey: .kind)
+                    try container.encode(payers, forKey: .payers)
+                    try container.encode(shares, forKey: .shares)
+                }
+
+                struct Payer: Codable, Hashable, Sendable {
+                    var participantId: String
+                    private enum CodingKeys: String, CodingKey { case participantId = "participantId" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(participantId, forKey: .participantId)
+                    }
+                }
+
+                struct Share: Codable, Hashable, Sendable {
+                    var participantId: String
+                    private enum CodingKeys: String, CodingKey { case participantId = "participantId" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(participantId, forKey: .participantId)
+                    }
+                }
+            }
+        }
+
         enum Failure: BridgeCall {
             static let tag = "failure"
 

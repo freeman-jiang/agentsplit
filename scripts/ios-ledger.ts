@@ -8,7 +8,7 @@ import { attributionLine, expenseRowFigures } from '../src/client/components/exp
 import { isZero, magnitude, netLabel, netTone } from '../src/client/components/balance/net'
 import { amountInput, autoAmounts, check, editForm, isIncome, newExpenseState, payerRemainderText, saveSplitDefaults, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
 import { money } from '../src/client/components/money'
-import { paymentDraft } from '../src/client/components/payment-draft'
+import { isSimplePayment, paymentDraft } from '../src/client/components/payment-draft'
 import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
 import { describeError, UNCONFIRMED } from '../src/client/errors'
 import { activityParts, DATE_GROUPS, dateGroup } from '../src/client/components/log/activity-text'
@@ -28,7 +28,7 @@ const fromWeb = (state: FormState): Bridged => state
 const ids = (people: ReadonlyArray<{ readonly id: string }>) => people.map((p) => p.id)
 
 const calls: BridgeCalls = {
-  newExpense: (data) => fromWeb(newExpenseState({ groupId: data.groupId, participants: ids(data.people), viewer: data.viewer, defaultCurrency: data.defaultCurrency, prefill: {} })),
+  newExpense: (data) => fromWeb(newExpenseState({ groupId: data.groupId, participants: ids(selectable({ people: data.people, keep: [] })), viewer: data.viewer, defaultCurrency: data.defaultCurrency, prefill: {} })),
   fromExpense: (data) => fromWeb(stateFromExpense({ expense: data.expense, documents: data.documents, participants: ids(data.people) })),
   edit: (data) => fromWeb(editForm(toWeb(data.state), ids(data.people), data.edit)),
   evaluate: (data) => {
@@ -56,6 +56,7 @@ const calls: BridgeCalls = {
     const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)) })
     return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
   },
+  simplePayment: (data) => isSimplePayment(data),
   selectable: (data) => ids(selectable({ people: data.people, keep: data.keep })),
   failure: (data) => describeError(data.error, data.write ? UNCONFIRMED : undefined),
   money: (data) => money(data.amount, data.currency),

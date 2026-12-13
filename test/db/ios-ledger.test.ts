@@ -80,12 +80,16 @@ it('saves the shares the bundled form shows, through the web RPC, and settles th
     await ok('expenses.create', { groupId, expenseId: id21('refund', 1), idempotencyKey: 'phone-refund-0001', expense: refund.input })
     expect(await net()).toEqual([['a', '-5.00'], ['b', '2.50'], ['c', '2.50']])
 
-    // A payment from the suggestion settles b to c.
-    const payment = call('payment', { fields: { from: 'c', to: 'b', amount: '2.50', currency: 'USD', date: '2026-12-13', note: '' }, saved: null, people, documents: [] })
-    expect(payment.message).toBeNull()
-    if (!payment.input) throw new Error('no payment input')
-    await ok('expenses.create', { groupId, expenseId: id21('payment', 1), idempotencyKey: 'phone-payment-0001', expense: payment.input })
-    expect(await net()).toEqual([['a', '-5.00'], ['b', '0.00'], ['c', '5.00']])
+    // Each suggested settlement, recorded as the phone's payment form records it, clears the balances.
+    const suggested = ((await ok('balances.list', { groupId })) as { currencies: { settlements: { from: string; to: string; amount: string }[] }[] }).currencies[0]?.settlements ?? []
+    expect(suggested).toHaveLength(2)
+    for (const [n, s] of suggested.entries()) {
+      const payment = call('payment', { fields: { from: s.from, to: s.to, amount: s.amount, currency: 'USD', date: '2026-12-13', note: '' }, saved: null, people, documents: [] })
+      expect(payment.message).toBeNull()
+      if (!payment.input) throw new Error('no payment input')
+      await ok('expenses.create', { groupId, expenseId: id21('payment', n + 1), idempotencyKey: `phone-payment-000${n + 1}`, expense: payment.input })
+    }
+    expect(await net()).toEqual([['a', '0.00'], ['b', '0.00'], ['c', '0.00']])
 
     // The saved dinner opens in the editor as it was saved, and an edit by shares updates it.
     const detail = (await ok('expenses.detail', { groupId, expenseId })) as { expense: Input<'fromExpense'>['expense'] & { revision: number } }
@@ -101,7 +105,7 @@ it('saves the shares the bundled form shows, through the web RPC, and settles th
     expect(edited.preview).toEqual({ a: '5.00', b: '5.00', c: '10.00' })
     if (!edited.input) throw new Error('no edited input')
     await ok('expenses.update', { groupId, expenseId, expectedRevision: detail.expense.revision, idempotencyKey: 'phone-dinner-0003', expense: edited.input })
-    expect(await net()).toEqual([['a', '-7.00'], ['b', '-1.50'], ['c', '8.50']])
+    expect(await net()).toEqual([['a', '-2.00'], ['b', '-1.50'], ['c', '3.50']])
   } finally {
     await h.close()
   }

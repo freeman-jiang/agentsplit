@@ -6,9 +6,11 @@ import SwiftUI
 struct PaymentEditor: View {
     let group: Api.Group
     let balances: [Api.CurrencyBalances]
+    /// The saved payment this form edits, or nil for a new one. The sheet opens a new form for another revision.
+    let opened: Api.ExpenseDetail?
+    let host: EditorHost
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var opened: Api.ExpenseDetail?
     @State private var write: EntryWrite
     @State private var from: String
     @State private var to: String
@@ -22,10 +24,11 @@ struct PaymentEditor: View {
     /// A payment may settle a deleted person's balance, so the people it opened with stay offered.
     private let opening: [String]
 
-    init(group: Api.Group, balances: [Api.CurrencyBalances], detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?) {
+    init(group: Api.Group, balances: [Api.CurrencyBalances], detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?, host: EditorHost) {
         self.group = group
         self.balances = balances
-        _opened = State(initialValue: detail)
+        self.opened = detail
+        self.host = host
         let saved = detail?.expense
         let start = saved?.payers.first?.participantId ?? transfer?.from ?? group.participantId ?? ""
         let end = saved?.shares.first?.participantId ?? transfer?.to ?? ""
@@ -80,7 +83,7 @@ struct PaymentEditor: View {
                 }
                 Section {
                     Problem(message: message)
-                    WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await reload() } })
+                    WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                     if let line = summary { Text(line).font(.subheadline).foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
                     if opened != nil {
                         Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
@@ -134,9 +137,15 @@ struct PaymentEditor: View {
             return
         }
         message = nil
-        guard await write.submit(input, client: app.client) != nil else { return }
-        app.changed()
-        dismiss()
+        switch await write.submit(input, client: app.client) {
+        case nil:
+            return
+        case .alreadySaved:
+            await host.alreadySaved(write.entry.expenseId)
+        case .saved:
+            app.changed()
+            dismiss()
+        }
     }
 
     private func remove() async {
@@ -144,23 +153,6 @@ struct PaymentEditor: View {
             try await write.remove(client: app.client)
             app.changed()
             dismiss()
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
-
-    private func reload() async {
-        guard let id = opened?.expense.id else { return }
-        do {
-            let latest = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
-            opened = latest
-            from = latest.expense.payers.first?.participantId ?? ""
-            to = latest.expense.shares.first?.participantId ?? ""
-            amount = latest.expense.amount
-            currency = latest.expense.currency
-            date = latest.expense.expenseDate
-            note = latest.expense.notes
-            write.reopened(at: latest.expense.revision)
         } catch {
             problem = error.localizedDescription
         }
