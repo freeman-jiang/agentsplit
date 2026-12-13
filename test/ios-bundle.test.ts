@@ -71,3 +71,9 @@ it('keeps the settings revision and the texts that the web uses', async () => {
   expect(call('totalNotes', { unboundGroupCount: 1 })).toEqual({ partial: 'Your account is not linked to a person in 1 group. The total leaves it out.', settled: 'Settled up in the linked groups.' })
   expect(call('supported', null)).toEqual({ kinds: ['expense', 'payment'], splitModes: ['evenly', 'shares', 'percentage', 'amount'], recurrences: expect.arrayContaining(['none']) })
 })
+
+it('words a not-found error for an entity that only the server knows', async () => {
+  // The app stops when the failure text has no message.
+  const call = await bundle()
+  expect(call('failure', { error: { _tag: 'NotFound', entity: 'futureThing', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
+})
