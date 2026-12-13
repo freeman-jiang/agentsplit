@@ -3,7 +3,7 @@ import Foundation
 /// Someone else on the same group: the web client's RPC with the test session,
 /// so a journey can change data while the app has it open. It talks only to the
 /// local test server that TEST_RUNNER_AGENTSPLIT_BASE_URL names.
-struct SecondWriter {
+@MainActor struct SecondWriter {
     let base: URL
     let cookie: String
 

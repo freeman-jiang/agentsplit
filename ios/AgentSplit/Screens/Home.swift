@@ -7,7 +7,7 @@ enum Standing: Equatable {
     case settled
     case open([Api.AccountBalances.BalanceItem])
 
-    static func of(_ groupId: String, in account: Api.AccountBalances) -> Standing {
+    @MainActor static func of(_ groupId: String, in account: Api.AccountBalances) -> Standing {
         if account.unboundGroupIds.contains(groupId) { return .unlinked }
         let lines = account.balances.filter { $0.kind == .named && $0.groupId == groupId && !Words.net($0.amount, you: true).zero }
         return lines.isEmpty ? .settled : .open(lines)
@@ -93,15 +93,9 @@ struct Home: View {
         let open = directory.totals.filter { !Words.net($0.net, you: true).zero }
         return VStack(alignment: .leading, spacing: 12) {
             Text("Your balance in groups").font(.headline)
-            // The web's TotalBalance texts (src/client/routes/groups.index.tsx).
-            let unbound = directory.unboundGroupCount.whole
-            if unbound > 0 {
-                Text("Your account is not linked to a person in \(unbound) \(unbound == 1 ? "group" : "groups"). The total leaves \(unbound == 1 ? "it" : "them") out.")
-                    .font(.footnote).foregroundStyle(Color.muted)
-            }
-            if open.isEmpty {
-                Text(unbound > 0 ? "Settled up in the linked groups." : "Settled up in all your groups.").font(.title3.weight(.medium))
-            }
+            let notes = Ledger.must(Bridge.Calls.TotalNotes.self, .init(unboundGroupCount: directory.unboundGroupCount))
+            if let partial = notes.partial { Text(partial).font(.footnote).foregroundStyle(Color.muted) }
+            if open.isEmpty { Text(notes.settled).font(.title3.weight(.medium)) }
             ForEach(open, id: \.currency) { total in NetLine(net: total.net, currency: total.currency, large: true) }
         }.panel(18)
     }

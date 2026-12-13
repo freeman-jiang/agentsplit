@@ -50,11 +50,8 @@ import SwiftUI
             state = .signedOut("Your session ended. Sign in again.")
             return
         }
-        // The server's currencies, so money in a currency newer than this app still shows (the bridge's register call).
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        _ = Ledger.must(Bridge.Calls.Register.self, .init(currencies: reference.currencies.map {
-            .init(code: $0.code.rawValue, name: $0.name, symbol: $0.symbol, decimals: $0.decimals)
-        }))
+        Self.register(reference)
         client.signedOut = { [weak self] in self?.ended() }
         self.client = client
         self.reference = reference
@@ -138,6 +135,13 @@ import SwiftUI
         client = nil
         state = .signedOut(problem)
         return problem
+    }
+
+    /// The server's currencies, so money in a currency newer than this app still shows (the bridge's register call).
+    static func register(_ reference: Api.Reference) {
+        _ = Ledger.must(Bridge.Calls.Register.self, .init(currencies: reference.currencies.map {
+            .init(code: $0.code.rawValue, name: $0.name, symbol: $0.symbol, decimals: $0.decimals)
+        }))
     }
 
     /// After the account is deleted, the server has ended every session.

@@ -5,19 +5,20 @@
 // scripts/ios-bridge.ts declares each call's types; only types come from it,
 // so no Effect runtime ships in the bundle.
 import { attributionLine, expenseRowFigures } from '../src/client/components/expense-row/figures'
-import { isZero, magnitude, netLabel, netTone } from '../src/client/components/balance/net'
+import { isZero, magnitude, netLabel, netTone, totalBalanceNotes } from '../src/client/components/balance/net'
 import { amountInput, autoAmounts, check, editForm, isIncome, newExpenseState, payerRemainderText, saveSplitDefaults, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
 import { money } from '../src/client/components/money'
 import { isSimplePayment, paymentDraft } from '../src/client/components/payment-draft'
 import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
-import { describeError, UNCONFIRMED } from '../src/client/errors'
+import { alreadySavedText, describeError, UNCONFIRMED } from '../src/client/errors'
+import { afterPeopleSaved, reopensAfterSave } from '../src/client/routes/$group/-settings-revision'
 import { activityParts, DATE_GROUPS, dateGroup } from '../src/client/components/log/activity-text'
 import { DATE_GROUPS as LIST_GROUPS, dateGroup as listGroup } from '../src/client/routes/$group/-date-groups'
 import { formatDay, formatMoment, formatMonth, localDate } from '../src/client/dates'
 import { titleWithVendor } from '../src/shared/history'
 import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
 import { todayUtc } from '../src/shared/dates'
-import { ACTIVITY_TYPES, RECURRENCE_LABELS, SPLIT_MODE_LABELS } from '../src/shared/vocabulary'
+import { ACTIVITY_TYPES, EXPENSE_KINDS, RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES } from '../src/shared/vocabulary'
 import type { Bridge, BridgeCalls } from './ios-bridge'
 
 type Bridged = Bridge['newExpense']['output']['Type']
@@ -56,6 +57,10 @@ const calls: BridgeCalls = {
     const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)) })
     return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
   },
+  alreadySaved: (data) => alreadySavedText(data.noun),
+  totalNotes: (data) => totalBalanceNotes(data),
+  afterPeopleSaved: (data) => afterPeopleSaved(data),
+  reopensAfterSave: (data) => reopensAfterSave(data),
   simplePayment: (data) => isSimplePayment(data),
   selectable: (data) => ids(selectable({ people: data.people, keep: data.keep })),
   failure: (data) => describeError(data.error, data.write ? UNCONFIRMED : undefined),
@@ -89,6 +94,7 @@ const calls: BridgeCalls = {
   },
   moment: (data) => formatMoment.dateTime(data.time),
   labels: () => ({ splitModes: SPLIT_MODE_LABELS, recurrences: RECURRENCE_LABELS }),
+  supported: () => ({ kinds: EXPENSE_KINDS, splitModes: SPLIT_MODES, recurrences: RECURRENCES }),
   register: (data) => {
     // The bundle's own table, which every money and split rule reads; only codes it lacks are added.
     const table: Record<string, { decimals: number; symbol: string; name: string }> = CURRENCIES

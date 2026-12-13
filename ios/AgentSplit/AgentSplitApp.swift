@@ -17,8 +17,8 @@ struct AgentSplitApp: App {
 @MainActor @Observable final class AppState {
     let client: Client
     let me: Api.Me
-    /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start).
-    let reference: Api.Reference
+    /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start) and again by refreshReference.
+    private(set) var reference: Api.Reference
     private(set) var changes = 0
 
     init(client: Client, me: Api.Me, reference: Api.Reference) {
@@ -29,16 +29,30 @@ struct AgentSplitApp: App {
 
     func changed() { changes += 1 }
 
+    /// Reads the reference data again and registers its currencies. The server can
+    /// add a currency while the app runs; the bundle must know it before a screen
+    /// shows money in it. A failed read changes nothing: the screens' own reads
+    /// report a server that does not answer.
+    func refreshReference() async {
+        guard let latest = try? await client.call(Api.Rpc.ReferenceGet.self) else { return }
+        Session.register(latest)
+        reference = latest
+    }
+
     func category(_ id: Double) -> Api.Category? { reference.categories.first { $0.id == id } }
 }
 
 private struct Root: View {
     let session: Session
+    @Environment(\.scenePhase) private var phase
     @State private var app: AppState?
 
     var body: some View {
         content
             .task { await session.restore() }
+            .onChange(of: phase) { _, now in
+                if now == .active, let app { Task { await app.refreshReference() } }
+            }
             .onChange(of: session.state) { _, state in
                 if case .signedIn(let me) = state, let client = session.client, let reference = session.reference {
                     app = AppState(client: client, me: me, reference: reference)

@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// The settings form's draft and the revision its save names, as the web's
-/// settings page keeps them (src/client/routes/$group/edit.tsx). A people change
-/// does not replace the draft; it moves the revision on when the draft had the
-/// revision that change expected.
-struct SettingsDraft: Equatable {
+/// The settings form's draft and the revision its save names, with the web's
+/// rules for that revision (src/client/routes/$group/-settings-revision.ts).
+/// A read of the group never replaces the draft.
+struct SettingsDraft {
     var name: String
     var information: String
     var currency: Api.CurrencyCode
@@ -17,8 +16,16 @@ struct SettingsDraft: Equatable {
         revision = details.revision
     }
 
-    mutating func peopleSaved(expected: Double, revision: Double) {
-        if self.revision == expected { self.revision = revision }
+    @MainActor mutating func peopleSaved(expected: Double, revision: Double) {
+        self.revision = Ledger.must(Bridge.Calls.AfterPeopleSaved.self, .init(opened: self.revision, expected: expected, revision: revision))
+    }
+
+    /// After this form's own save: the settings as read again, or, when that read is older, the draft at the saved revision.
+    @MainActor func saved(revision: Double, fresh: Api.GroupDetails?) -> SettingsDraft {
+        if let fresh, Ledger.must(Bridge.Calls.ReopensAfterSave.self, .init(fresh: fresh.revision, saved: revision)) { return SettingsDraft(fresh) }
+        var kept = self
+        kept.revision = revision
+        return kept
     }
 }
 
@@ -191,10 +198,18 @@ struct GroupSettings: View {
     private func saveSettings(_ details: Api.GroupDetails) async {
         guard let draft else { return }
         await run {
-            _ = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: draft.revision, idempotencyKey: newIdempotencyKey(),
+            let result = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: draft.revision, idempotencyKey: newIdempotencyKey(),
                 changes: .init(name: draft.name, information: draft.information, defaultCurrency: draft.currency)))
             saved = true
-            await load()
+            // The read after the save can fail; the next save still names the revision this one made.
+            var fresh: Api.GroupDetails?
+            do {
+                fresh = try await app.client.call(Api.Rpc.GroupsDetails.self, .init(groupId: groupId))
+            } catch let described as Failure {
+                failure = described
+            }
+            if let fresh { self.details = fresh }
+            self.draft = draft.saved(revision: result.revision, fresh: fresh)
         }
     }
 

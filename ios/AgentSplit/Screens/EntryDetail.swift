@@ -26,7 +26,7 @@ struct EntryDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let detail {
-                if Self.editable(detail.expense) {
+                if Supported.edits(detail.expense) {
                     Button("Edit") { edit(detail) }.accessibilityIdentifier("editEntry")
                 } else {
                     // Saved by a newer app or the web with a rule this version cannot show, so the editor would change it.
@@ -96,11 +96,6 @@ struct EntryDetail: View {
                 }
             }.panel(0)
         }
-    }
-
-    /// Whether the editor knows every rule of the entry: its kind, split mode and repeat rule.
-    static func editable(_ expense: Api.Expense) -> Bool {
-        Api.ExpenseKind.known.contains(expense.kind) && Api.SplitMode.known.contains(expense.splitMode) && Api.Recurrence.known.contains(expense.recurrence)
     }
 
     private func load() async {

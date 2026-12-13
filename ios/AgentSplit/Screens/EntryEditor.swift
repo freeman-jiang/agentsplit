@@ -4,15 +4,18 @@ import SwiftUI
 /// open an entry that an earlier attempt of a create saved.
 struct EditorHost {
     let reload: () async -> Void
-    let alreadySaved: (_ expenseId: String) async -> Void
+    let alreadySaved: (_ saved: Api.ExpenseDetail) -> Void
 }
 
 /// The sheet that adds or edits one entry, as the web's editor routes do. A
 /// simple payment opens in the payment form and every other entry in the
 /// expense form (isSimplePayment). The sheet owns the opened entry and the
-/// group's people. "Load the latest version" reads both again and opens a new
-/// form at the new revision (useOpenedEntry's key). A create that an earlier
-/// attempt saved opens the saved expense, or leaves after a payment (useEntryWrite).
+/// group's people, and each version it opens takes the same path: an entry with
+/// a rule this app does not know stays read-only, and an entry that names
+/// someone the loaded people lack reads the group first. "Load the latest
+/// version" opens a new form at the new revision (useOpenedEntry's key). A
+/// create that an earlier attempt saved opens the saved expense, or leaves
+/// after a payment (useEntryWrite).
 struct EntryEditor: View {
     let start: EditorTarget
     let balances: [Api.CurrencyBalances]
@@ -50,14 +53,20 @@ struct EntryEditor: View {
             shares: expense.shares.map { .init(participantId: $0.participantId) }))
     }
 
+    /// What the sheet says when a create was saved by an earlier attempt, and whether it then leaves.
+    /// A payment leaves, as the web returns to the list; an expense opens in its editor.
+    static func alreadySaved(after start: EditorTarget) -> (text: String, leave: Bool) {
+        let payment = if case .newPayment = start { true } else { false }
+        return (Ledger.must(Bridge.Calls.AlreadySaved.self, .init(noun: payment ? .payment : .expense)), payment)
+    }
+
     var body: some View {
         form
-            .task { await readPeopleIfNeeded() }
-            .alert(notice?.text ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("OK") {
-                    if notice?.leave == true { dismiss() }
-                    notice = nil
-                }
+            // Each opened version: the first, a reloaded one, or one an earlier attempt saved.
+            .task(id: opened.map { "\($0.expense.id):\($0.expense.revision)" }) { await readPeopleIfNeeded() }
+            .alert(notice?.text ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }), presenting: notice) { shown in
+                // The alert hands over its notice: closing it clears `notice` before this runs.
+                Button("OK") { if shown.leave { dismiss() } }
             }
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
@@ -67,19 +76,17 @@ struct EntryEditor: View {
     @ViewBuilder private var form: some View {
         let host = EditorHost(reload: reload, alreadySaved: alreadySaved)
         if let opened {
-            if missing {
-                NavigationStack {
-                    Retry(message: "This entry names someone the app could not load.") { Task { await readPeopleIfNeeded() } }
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                }
+            let key = "\(opened.expense.id):\(opened.expense.revision)"
+            if !Supported.edits(opened.expense) {
+                notEditable("This entry uses a rule that this version of the app does not know. Update the app to edit it.")
+            } else if missing {
+                notEditable("This entry names someone the app could not load.", retry: true)
             } else if !Self.knowsEveryone(opened, in: group) {
                 ProgressView("Loading…")
             } else if Self.isSimplePayment(opened.expense) {
-                PaymentEditor(group: group, balances: balances, detail: opened, transfer: nil, currency: nil, host: host)
-                    .id("\(opened.expense.id):\(opened.expense.revision)")
+                PaymentEditor(group: group, balances: balances, detail: opened, transfer: nil, currency: nil, host: host).id(key)
             } else {
-                ExpenseEditor(group: group, detail: opened, host: host)
-                    .id("\(opened.expense.id):\(opened.expense.revision)")
+                ExpenseEditor(group: group, detail: opened, host: host).id(key)
             }
         } else {
             switch start {
@@ -89,6 +96,23 @@ struct EntryEditor: View {
                 ExpenseEditor(group: group, detail: nil, host: host)
             }
         }
+    }
+
+    private func notEditable(_ message: String, retry: Bool = false) -> some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Problem(message: message)
+                if retry { Button("Try again") { Task { await readPeopleIfNeeded() } }.buttonStyle(Pill(filled: false)) }
+            }
+            .padding()
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    /// Opens a version of the entry; the task above checks its people.
+    private func open(_ detail: Api.ExpenseDetail) {
+        missing = false
+        opened = detail
     }
 
     private func readPeopleIfNeeded() async {
@@ -110,29 +134,16 @@ struct EntryEditor: View {
             async let current = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
             let (detail, people) = try await (latest, current)
             group = people
-            opened = detail
-            missing = !Self.knowsEveryone(detail, in: people)
+            open(detail)
         } catch {
             problem = error.localizedDescription
         }
     }
 
-    /// What the sheet says when a create was saved by an earlier attempt, and whether it then leaves.
-    /// A payment leaves, as the web returns to the list; an expense opens in its editor.
-    static func alreadySaved(after start: EditorTarget) -> (text: String, leave: Bool) {
-        if case .newPayment = start { return ("This payment was already saved.", true) }
-        return ("This expense was already saved.", false)
-    }
-
-    private func alreadySaved(_ expenseId: String) async {
+    private func alreadySaved(_ saved: Api.ExpenseDetail) {
         app.changed()
         let next = Self.alreadySaved(after: start)
         notice = Notice(text: next.text, leave: next.leave)
-        if next.leave { return }
-        do {
-            opened = try await app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: expenseId))
-        } catch {
-            problem = error.localizedDescription
-        }
+        if !next.leave { open(saved) }
     }
 }

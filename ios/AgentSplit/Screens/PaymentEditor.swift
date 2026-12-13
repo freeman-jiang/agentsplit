@@ -140,8 +140,8 @@ struct PaymentEditor: View {
         switch await write.submit(input, client: app.client) {
         case nil:
             return
-        case .alreadySaved:
-            await host.alreadySaved(write.entry.expenseId)
+        case .alreadySaved(let saved):
+            host.alreadySaved(saved)
         case .saved:
             app.changed()
             dismiss()

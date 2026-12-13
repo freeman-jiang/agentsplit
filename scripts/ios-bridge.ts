@@ -133,6 +133,14 @@ export const BRIDGE = {
   ),
   /** The people a picker offers: everyone now, and deleted people only when `keep` names them. */
   selectable: call(Schema.Struct({ people: People, keep: Schema.Array(Schema.String) }), Schema.Array(Schema.String)),
+  /** The notice after a create that an earlier attempt saved. */
+  alreadySaved: call(Schema.Struct({ noun: Schema.Literals(['expense', 'payment']) }), Schema.String),
+  /** The notes under the caller's total across groups. */
+  totalNotes: call(Schema.Struct({ unboundGroupCount: Schema.Number }), Schema.Struct({ partial: Schema.NullOr(Schema.String), settled: Schema.String })),
+  /** The settings form's revision after a people change on the page. */
+  afterPeopleSaved: call(Schema.Struct({ opened: Schema.Number, expected: Schema.Number, revision: Schema.Number }), Schema.Number),
+  /** Whether the settings form reopens from the group as read after its own save. */
+  reopensAfterSave: call(Schema.Struct({ fresh: Schema.Number, saved: Schema.Number }), Schema.Boolean),
   /** Whether the payment form edits this entry (isSimplePayment); any other entry opens in the expense form. */
   simplePayment: call(Schema.Struct({ kind: Kind, payers: Schema.Array(Schema.Struct({ participantId: Schema.String })), shares: Schema.Array(Schema.Struct({ participantId: Schema.String })) }), Schema.Boolean),
   /** `write`: the call was a write that keeps its idempotency key, so the text for no answer says a retry is safe. */
@@ -180,6 +188,8 @@ export const BRIDGE = {
   moment: call(Schema.Struct({ time: Schema.String }), Schema.String),
   /** The words for each split mode and repeat rule. */
   labels: call(Schema.Null, Schema.Struct({ splitModes: Text, recurrences: Text })),
+  /** The kinds, split modes and repeat rules this bundle's form handles. A newer server can send others; the app does not edit those. */
+  supported: call(Schema.Null, Schema.Struct({ kinds: Schema.Array(Kind), splitModes: Schema.Array(SplitMode), recurrences: Schema.Array(Recurrence) })),
   /**
    * Adds the server's currencies that this bundle does not know (reference.get), so an app
    * older than the server still shows and checks their amounts. Answers how many it added.

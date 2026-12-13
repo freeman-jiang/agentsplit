@@ -251,9 +251,21 @@ final class ConflictJourney: Journey {
         capture("19 Conflict")
         tap(app.buttons["reload"])
         wait(app.navigationBars["Edit expense"])
+        // Every person has a share button; Dee's is selected only when the latest version is open.
         wait(app.buttons["share-" + dee])
+        XCTAssertTrue(app.buttons["share-" + dee].isSelected)
+        XCTAssertTrue(app.buttons["share-" + ben].isSelected)
         capture("20 Latest version")
-        tap(app.buttons["Cancel"])
+
+        // A save from the reloaded form keeps both shares.
+        enter(app.descendants(matching: .any).matching(identifier: "notes").firstMatch, "Checked")
+        tap(app.buttons["saveEntry"])
+        gone(app.navigationBars["Edit expense"])
+        let stored = try XCTUnwrap(try await other.call("expenses.detail", ["groupId": groupId, "expenseId": paymentId])["expense"] as? [String: Any])
+        let shares = (stored["shares"] as? [[String: Any]] ?? []).compactMap { $0["participantId"] as? String }
+        XCTAssertEqual(Set(shares), [ben, dee])
+        XCTAssertEqual(stored["notes"] as? String, "Checked")
+        XCTAssertEqual(stored["revision"] as? Int, 3)
     }
 }
 

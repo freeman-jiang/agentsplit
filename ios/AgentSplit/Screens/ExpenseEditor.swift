@@ -154,7 +154,7 @@ struct ExpenseEditor: View {
         let all = people.allSatisfy { state.selected[$0.id] == true }
         return Section {
             Picker("Split mode", selection: Binding(get: { state.splitMode }, set: { apply(.splitMode(.init(splitMode: $0))) })) {
-                ForEach(app.reference.splitModes, id: \.self) { mode in
+                ForEach(app.reference.splitModes.filter(Supported.rules.splitModes.contains), id: \.self) { mode in
                     Text(labels?.splitModes[mode.rawValue] ?? mode.rawValue).tag(mode)
                 }
             }.accessibilityIdentifier("splitMode")
@@ -219,7 +219,7 @@ struct ExpenseEditor: View {
                 }
             }.accessibilityIdentifier("category")
             Picker("Repeat", selection: binding(\.recurrence) { .init(recurrence: $0) }) {
-                ForEach(reference.recurrence, id: \.self) { rule in Text(labels?.recurrences[rule.rawValue] ?? rule.rawValue).tag(rule) }
+                ForEach(reference.recurrence.filter(Supported.rules.recurrences.contains), id: \.self) { rule in Text(labels?.recurrences[rule.rawValue] ?? rule.rawValue).tag(rule) }
             }.accessibilityIdentifier("recurrence")
             if let next = opened?.nextOccurrence { Text("The next copy is added on \(next). Choose None to stop.").font(.caption).foregroundStyle(Color.muted) }
             if !result.income {
@@ -265,8 +265,8 @@ struct ExpenseEditor: View {
         switch await write.submit(input, client: app.client) {
         case nil:
             return
-        case .alreadySaved:
-            await host.alreadySaved(write.entry.expenseId)
+        case .alreadySaved(let saved):
+            host.alreadySaved(saved)
         case .saved:
             if state.saveDefault {
                 _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))

@@ -3,6 +3,12 @@ import XCTest
 
 /// Answers each RPC request with an answer that a local server gave for that
 /// procedure (Fixtures/<tag>.json, recorded from synthetic data), and keeps the requests.
+/// One recorded answer message: the success value of an Exit.
+struct Recorded<Value: Decodable>: Decodable {
+    struct Exit: Decodable { let value: Value }
+    let exit: Exit
+}
+
 final class RecordedServer: URLProtocol {
     nonisolated(unsafe) static var requests: [URLRequest] = []
     /// The answer for a tag, when a test wants another one than the recorded success.
@@ -266,18 +272,19 @@ final class RecordedServer: URLProtocol {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "expenses.detail", withExtension: "json"))
         struct Message: Decodable { struct Exit: Decodable { let value: Api.ExpenseDetail }; let exit: Exit }
         var expense = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value.expense
-        XCTAssertTrue(EntryDetail.editable(expense))
+        XCTAssertTrue(Supported.edits(expense))
         expense.splitMode = Api.SplitMode(rawValue: "byIncome")
-        XCTAssertFalse(EntryDetail.editable(expense))
+        XCTAssertFalse(Supported.edits(expense))
+        // The bundle knows the web form's rules, which the generated contract lists too.
+        XCTAssertEqual(Supported.rules.splitModes, Api.SplitMode.known)
     }
 
     /// The editor sheet reads the group again when an entry names someone its people lack,
     /// and picks the payment form only for one sender and one recipient (isSimplePayment).
     func testTheEditorSheetOpensTheFormThatFits() throws {
         func value<Value: Decodable>(_ name: String, _: Value.Type) throws -> Value {
-            struct Message: Decodable { struct Exit: Decodable { let value: Value }; let exit: Exit }
             let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
-            return try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+            return try JSONDecoder().decode([Recorded<Value>].self, from: Data(contentsOf: url))[0].exit.value
         }
         let group = try value("groups.get", Api.Group.self)
         let detail = try value("expenses.detail", Api.ExpenseDetail.self)
@@ -308,6 +315,18 @@ final class RecordedServer: URLProtocol {
         // Someone else saved in between: the save still names the revision the form opened at, and gets the conflict.
         draft.peopleSaved(expected: details.revision + 5, revision: details.revision + 6)
         XCTAssertEqual(draft.revision, details.revision + 1)
+
+        // After its own save, the form names the saved revision even when the read after it failed.
+        let unread = draft.saved(revision: details.revision + 2, fresh: nil)
+        XCTAssertEqual(unread.revision, details.revision + 2)
+        XCTAssertEqual(unread.name, "Typed name")
+        // A read at or after the save reopens the form as the server keeps it.
+        var stored = details
+        stored.revision = details.revision + 2
+        stored.name = "Stored name"
+        let reopened = draft.saved(revision: details.revision + 2, fresh: stored)
+        XCTAssertEqual(reopened.name, "Stored name")
+        XCTAssertEqual(reopened.revision, details.revision + 2)
     }
 
     /// A group where the account has no person shows that, not "Settled up".

@@ -60,3 +60,14 @@ it('opens only a payment with one sender and one recipient in the payment form',
   expect(call('simplePayment', { kind: 'payment', payers: one, shares: two })).toBe(false)
   expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
 })
+
+it('keeps the settings revision and the texts that the web uses', async () => {
+  const call = await bundle()
+  expect(call('afterPeopleSaved', { opened: 3, expected: 3, revision: 4 })).toBe(4)
+  expect(call('afterPeopleSaved', { opened: 3, expected: 5, revision: 6 })).toBe(3)
+  expect(call('reopensAfterSave', { fresh: 4, saved: 4 })).toBe(true)
+  expect(call('reopensAfterSave', { fresh: 3, saved: 4 })).toBe(false)
+  expect(call('alreadySaved', { noun: 'payment' })).toBe('This payment was already saved.')
+  expect(call('totalNotes', { unboundGroupCount: 1 })).toEqual({ partial: 'Your account is not linked to a person in 1 group. The total leaves it out.', settled: 'Settled up in the linked groups.' })
+  expect(call('supported', null)).toEqual({ kinds: ['expense', 'payment'], splitModes: ['evenly', 'shares', 'percentage', 'amount'], recurrences: expect.arrayContaining(['none']) })
+})

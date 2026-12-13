@@ -69,6 +69,17 @@ private enum SplitDefaults {
     }
 }
 
+/// The rules this app's bundle can edit. A newer server can send others: the
+/// app shows those entries, but does not offer or edit them.
+@MainActor enum Supported {
+    static let rules = Ledger.must(Bridge.Calls.Supported.self, Api.NoPayload())
+
+    /// Whether the editor knows every rule of the entry: its kind, split mode and repeat rule.
+    static func edits(_ expense: Api.Expense) -> Bool {
+        rules.kinds.contains(expense.kind) && rules.splitModes.contains(expense.splitMode) && rules.recurrences.contains(expense.recurrence)
+    }
+}
+
 /// Texts that the web client computes, for the screens.
 @MainActor enum Words {
 

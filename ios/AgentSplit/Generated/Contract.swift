@@ -3777,6 +3777,78 @@ enum Bridge {
             }
         }
 
+        enum AlreadySaved: BridgeCall {
+            static let tag = "alreadySaved"
+            typealias Output = String
+
+            struct Input: Codable, Hashable, Sendable {
+                var noun: Api.ExpenseKind
+                private enum CodingKeys: String, CodingKey { case noun = "noun" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(noun, forKey: .noun)
+                }
+            }
+        }
+
+        enum TotalNotes: BridgeCall {
+            static let tag = "totalNotes"
+
+            struct Input: Codable, Hashable, Sendable {
+                var unboundGroupCount: Double
+                private enum CodingKeys: String, CodingKey { case unboundGroupCount = "unboundGroupCount" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(unboundGroupCount, forKey: .unboundGroupCount)
+                }
+            }
+
+            struct Output: Codable, Hashable, Sendable {
+                var partial: String? = nil
+                var settled: String
+                private enum CodingKeys: String, CodingKey { case partial = "partial"; case settled = "settled" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(partial, forKey: .partial)
+                    try container.encode(settled, forKey: .settled)
+                }
+            }
+        }
+
+        enum AfterPeopleSaved: BridgeCall {
+            static let tag = "afterPeopleSaved"
+            typealias Output = Double
+
+            struct Input: Codable, Hashable, Sendable {
+                var opened: Double
+                var expected: Double
+                var revision: Double
+                private enum CodingKeys: String, CodingKey { case opened = "opened"; case expected = "expected"; case revision = "revision" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(opened, forKey: .opened)
+                    try container.encode(expected, forKey: .expected)
+                    try container.encode(revision, forKey: .revision)
+                }
+            }
+        }
+
+        enum ReopensAfterSave: BridgeCall {
+            static let tag = "reopensAfterSave"
+            typealias Output = Bool
+
+            struct Input: Codable, Hashable, Sendable {
+                var fresh: Double
+                var saved: Double
+                private enum CodingKeys: String, CodingKey { case fresh = "fresh"; case saved = "saved" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(fresh, forKey: .fresh)
+                    try container.encode(saved, forKey: .saved)
+                }
+            }
+        }
+
         enum SimplePayment: BridgeCall {
             static let tag = "simplePayment"
             typealias Output = Bool
@@ -4186,6 +4258,24 @@ enum Bridge {
                 private enum CodingKeys: String, CodingKey { case splitModes = "splitModes"; case recurrences = "recurrences" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(splitModes, forKey: .splitModes)
+                    try container.encode(recurrences, forKey: .recurrences)
+                }
+            }
+        }
+
+        enum Supported: BridgeCall {
+            static let tag = "supported"
+            typealias Input = Api.NoPayload
+
+            struct Output: Codable, Hashable, Sendable {
+                var kinds: [Api.ExpenseKind]
+                var splitModes: [Api.SplitMode]
+                var recurrences: [Api.Recurrence]
+                private enum CodingKeys: String, CodingKey { case kinds = "kinds"; case splitModes = "splitModes"; case recurrences = "recurrences" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(kinds, forKey: .kinds)
                     try container.encode(splitModes, forKey: .splitModes)
                     try container.encode(recurrences, forKey: .recurrences)
                 }

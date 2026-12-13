@@ -18,7 +18,8 @@ enum Entry: Equatable {
 /// idempotency key, so a retry after a lost answer cannot save twice. A create
 /// that fails but whose entry exists now was saved by an earlier attempt.
 @MainActor @Observable final class EntryWrite {
-    enum Outcome { case saved, alreadySaved }
+    /// `alreadySaved`: an earlier attempt saved this new entry, which reads as the server keeps it now.
+    enum Outcome { case saved, alreadySaved(Api.ExpenseDetail) }
 
     let groupId: String
     let entry: Entry
@@ -52,8 +53,8 @@ enum Entry: Equatable {
             }
             return .saved
         } catch let described as Failure {
-            if case .create(let expenseId) = entry, described.kind == .conflict || described.kind == .unknown, await exists(expenseId, client: client) {
-                return .alreadySaved
+            if case .create(let expenseId) = entry, described.kind == .conflict || described.kind == .unknown, let saved = await saved(expenseId, client: client) {
+                return .alreadySaved(saved)
             }
             failure = described
             return nil
@@ -69,8 +70,9 @@ enum Entry: Equatable {
         _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: groupId, expenseId: expenseId, expectedRevision: revision, idempotencyKey: newIdempotencyKey()))
     }
 
-    private func exists(_ expenseId: String, client: Client) async -> Bool {
-        (try? await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: groupId, expenseId: expenseId))) != nil
+    /// The entry as saved, or nil when it does not exist (existsInGroup).
+    private func saved(_ expenseId: String, client: Client) async -> Api.ExpenseDetail? {
+        try? await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: groupId, expenseId: expenseId))
     }
 }
 

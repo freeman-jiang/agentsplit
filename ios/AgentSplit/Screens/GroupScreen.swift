@@ -78,8 +78,12 @@ struct GroupScreen: View {
         }
         .sheet(isPresented: $settings) { if let group { GroupSettings(groupId: group.id) } }
         .sheet(isPresented: $stats) { if let group { StatsScreen(group: group) } }
-        // A refresh reads everything again, as after a write: the group, the active tab's list and the Log.
-        .refreshable { app.changed() }
+        // A refresh reads everything again, as after a write: the reference data first,
+        // then the group, the active tab's list and the Log.
+        .refreshable {
+            await app.refreshReference()
+            app.changed()
+        }
         .task(id: app.changes) { await load() }
     }
 
@@ -135,7 +139,10 @@ private struct EntryList: View {
     let open: (String) -> EntryLink
     @Environment(AppState.self) private var app
     @State private var rows: [Api.Expense] = []
-    @State private var next: String?
+    /// The request for the next page, with the search of the first page, or nil after the last one.
+    @State private var next: Api.Rpc.ExpensesList.Payload?
+    /// A first page moves it on, so a later page of an earlier list is dropped.
+    @State private var generation = 0
     @State private var search = ""
     @State private var loading = true
     @State private var failure: String?
@@ -189,21 +196,28 @@ private struct EntryList: View {
     private struct Key: Equatable { let search: String; let changes: Int }
 
     private func load(reset: Bool) async {
-        loading = true
-        defer { loading = false }
         var filter = Api.ExpenseFilter(sort: .date)
         if !search.isEmpty { filter.search = search }
         if let kind { filter.kind = kind }
+        guard let request = reset ? Api.Rpc.ExpensesList.Payload(groupId: group.id, filter: filter, limit: Limits.expensePage) : next else { return }
+        if reset { generation += 1 }
+        let mine = generation
+        loading = true
+        defer { if mine == generation { loading = false } }
         do {
-            let page = try await app.client.call(Api.Rpc.ExpensesList.self, .init(groupId: group.id, filter: filter, cursor: reset ? nil : next, limit: Limits.expensePage))
-            guard !Task.isCancelled else { return }
+            let page = try await app.client.call(Api.Rpc.ExpensesList.self, request)
+            guard mine == generation, !Task.isCancelled else { return }
             let prior = reset ? [] : rows
             let seen = Set(prior.map(\.id))
             rows = prior + page.expenses.filter { !seen.contains($0.id) }
-            next = page.nextCursor
+            next = page.nextCursor.map { cursor in
+                var following = request
+                following.cursor = cursor
+                return following
+            }
             failure = nil
         } catch {
-            if !Task.isCancelled { failure = error.localizedDescription }
+            if mine == generation, !Task.isCancelled { failure = error.localizedDescription }
         }
     }
 
@@ -395,6 +409,8 @@ struct ActivityLog: View {
     @State private var lines: [Bridge.Calls.Activities.OutputItem] = []
     /// The request for the next page, or nil after the last one.
     @State private var next: Api.Rpc.HistoryActivities.Payload?
+    /// A first page moves it on, so a later page of an earlier Log is dropped.
+    @State private var generation = 0
     @State private var failure: String?
     @State private var loading = true
 
@@ -454,10 +470,13 @@ struct ActivityLog: View {
     private func load(reset: Bool) async {
         let request = reset ? Api.Rpc.HistoryActivities.Payload(groupId: group.id, limit: Limits.logPage) : next
         guard let request else { return }
+        if reset { generation += 1 }
+        let mine = generation
         loading = true
-        defer { loading = false }
+        defer { if mine == generation { loading = false } }
         do {
             let page = try await app.client.call(Api.Rpc.HistoryActivities.self, request)
+            guard mine == generation else { return }
             activities = (reset ? [] : activities) + page.activities
             lines = try Ledger.run(Bridge.Calls.Activities.self, activities.map {
                 .init(id: $0.id, time: $0.time, type: $0.type, actorName: $0.actorName, data: $0.data,
@@ -466,7 +485,7 @@ struct ActivityLog: View {
             next = Self.request(after: page, of: request)
             failure = nil
         } catch {
-            failure = error.localizedDescription
+            if mine == generation { failure = error.localizedDescription }
         }
     }
 }
