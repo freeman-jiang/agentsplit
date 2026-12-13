@@ -94,5 +94,6 @@ Apple's API cannot create an App Store Connect app record, so the record is crea
 - Joining a group from an invitation link, member roles, and linking a member to a person.
 - Exports, the full statistics page, the history views, API keys and agent connections.
 - Sign in with Apple. App Store review asks for it next to Google sign-in; internal TestFlight does not.
+- The collected data types in `PrivacyInfo.xcprivacy` and the App Store privacy details. Both wait for a public release.
 
 The app uses the existing mark and the Geist Serif font. See [the font license](AgentSplit/OFL.txt).
