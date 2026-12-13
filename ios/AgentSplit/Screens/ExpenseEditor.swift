@@ -51,6 +51,7 @@ struct ExpenseEditor: View {
                 more(result)
                 Section {
                     WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
+                        .disabled(host.reloading)
                     if submitted && !result.issues.isEmpty && write.failure == nil {
                         Problem(message: "Fix the fields marked above, then save again.")
                     }

@@ -3,6 +3,8 @@ import SwiftUI
 /// What the editor sheet does for its form: load the latest saved version, and
 /// open an entry that an earlier attempt of a create saved.
 struct EditorHost {
+    /// True while the latest version loads; the form disables its reload button.
+    let reloading: Bool
     let reload: () async -> Void
     let alreadySaved: (_ saved: Api.ExpenseDetail) -> Void
 }
@@ -26,6 +28,8 @@ struct EntryEditor: View {
     @State private var missing = false
     /// The version whose people are being read; one read at a time.
     @State private var reading: String?
+    /// One "Load the latest version" at a time, so an older answer cannot replace a newer one.
+    @State private var reloading = false
     @State private var notice: Notice?
     @State private var problem: String?
 
@@ -78,7 +82,7 @@ struct EntryEditor: View {
     }
 
     @ViewBuilder private var form: some View {
-        let host = EditorHost(reload: reload, alreadySaved: alreadySaved)
+        let host = EditorHost(reloading: reloading, reload: reload, alreadySaved: alreadySaved)
         if let opened {
             let key = Self.version(opened)
             if !Supported.edits(opened.expense) {
@@ -145,7 +149,9 @@ struct EntryEditor: View {
 
     /// Reads the saved entry and the group's people again, then opens a new form at the latest revision.
     private func reload() async {
-        guard let id = opened?.expense.id else { return }
+        guard !reloading, let id = opened?.expense.id else { return }
+        reloading = true
+        defer { reloading = false }
         do {
             async let latest = app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
             async let current = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))

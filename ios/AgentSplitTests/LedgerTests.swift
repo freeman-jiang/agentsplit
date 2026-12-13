@@ -60,7 +60,8 @@ final class RecordedServer: URLProtocol {
     private let base = URL(string: "http://localhost:8790")!
     private var client: Client!
 
-    override func setUp() {
+    // Async, so the main-actor client is built on the main actor.
+    override func setUp() async throws {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
         client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
@@ -163,6 +164,27 @@ final class RecordedServer: URLProtocol {
         let reads = RecordedServer.requests.count
         _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
         XCTAssertEqual(RecordedServer.requests.count, reads + 1)
+    }
+
+    /// Answers that name a new currency together share one reference read.
+    func testAnswersTogetherShareOneReferenceRead() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.requests = []
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
+        let payload = Api.Rpc.ExpensesDetail.Payload(groupId: "syn-household", expenseId: "syn-2026-12-30-191")
+        async let first = client.call(Api.Rpc.ExpensesDetail.self, payload)
+        async let second = client.call(Api.Rpc.ExpensesDetail.self, payload)
+        _ = try await (first, second)
+        let tags = try RecordedServer.requests.map { request in
+            let calls = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [[String: Any]]
+            return calls?.first?["tag"] as? String
+        }
+        XCTAssertEqual(tags.filter { $0 == "reference.get" }.count, 1)
+        XCTAssertTrue(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
     }
 
     /// A currency that the server does not describe fails the read with a message, not the app.

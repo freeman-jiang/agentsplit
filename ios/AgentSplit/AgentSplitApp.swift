@@ -20,12 +20,18 @@ struct AgentSplitApp: App {
     /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start) and again by learn.
     private(set) var reference: Api.Reference
     private(set) var changes = 0
+    /// The one reference read that learn waits for, shared by answers that arrive together.
+    private var learning: Task<Api.Reference, any Error>?
 
     init(client: Client, me: Api.Me, reference: Api.Reference) {
         self.client = client
         self.me = me
         self.reference = reference
-        client.unknownCurrencies = { [weak self] codes in try await self?.learn(codes) }
+        client.unknownCurrencies = { [weak self] codes in
+            // Without the app state nothing registers the currencies, so the answer must not reach a screen.
+            guard let self else { throw Failure(kind: .unknown, message: "The app could not load the currencies of this answer. Try again.", declared: nil) }
+            try await self.learn(codes)
+        }
     }
 
     func changed() { changes += 1 }
@@ -34,7 +40,13 @@ struct AgentSplitApp: App {
     /// reference data again, before the answer that named them reaches a screen.
     private func learn(_ codes: Set<String>) async throws {
         guard !codes.isSubset(of: reference.currencies.map(\.code.rawValue)) else { return }
-        let latest = try await client.call(Api.Rpc.ReferenceGet.self)
+        let read = learning ?? Task { try await client.call(Api.Rpc.ReferenceGet.self) }
+        learning = read
+        defer { if learning == read { learning = nil } }
+        var latest = try await read.value
+        // A currency learned before stays: the bundle keeps every registration, and so does the reference.
+        let learned = Set(latest.currencies.map(\.code))
+        latest.currencies += reference.currencies.filter { !learned.contains($0.code) }
         Session.register(latest)
         reference = latest
         let missing = codes.subtracting(latest.currencies.map(\.code.rawValue))
