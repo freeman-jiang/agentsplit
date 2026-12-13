@@ -21,6 +21,7 @@ struct Home: View {
     @State private var directory: Api.Directory?
     @State private var account: Api.AccountBalances?
     @State private var failure: String?
+    @State private var loadingMore = false
     @State private var creating = false
     @State private var showAccount = false
     @State private var path = NavigationPath()
@@ -47,6 +48,11 @@ struct Home: View {
                                 ForEach(directory.groups) { group in
                                     NavigationLink(value: group.id) { card(group) }
                                         .buttonStyle(.plain).accessibilityIdentifier("group-" + group.id)
+                                }
+                                // The directory comes in pages, as on the web.
+                                if let next = directory.nextOffset {
+                                    Button(loadingMore ? "Loading…" : "Show more groups") { Task { await more(from: Int(next)) } }
+                                        .buttonStyle(Pill()).disabled(loadingMore).frame(maxWidth: .infinity).accessibilityIdentifier("moreGroups")
                                 }
                             }
                         }
@@ -84,6 +90,22 @@ struct Home: View {
             self.directory = groups
             self.account = account
             failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    /// Adds the next page of groups; the totals and the balances stay as the first page read them.
+    private func more(from offset: Int) async {
+        guard !loadingMore, var current = directory else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let page = try await app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: offset))
+            let known = Set(current.groups.map(\.id))
+            current.groups += page.groups.filter { !known.contains($0.id) }
+            current.nextOffset = page.nextOffset
+            directory = current
         } catch {
             failure = error.localizedDescription
         }

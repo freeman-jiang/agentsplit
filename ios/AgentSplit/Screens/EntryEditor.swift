@@ -158,6 +158,8 @@ struct EntryEditor: View {
             let (detail, people) = try await (latest, current)
             group = people
             open(detail)
+            // The screens under the sheet read again too, as the web invalidates its detail, so a cancel shows the latest version.
+            app.changed()
         } catch {
             problem = error.localizedDescription
         }

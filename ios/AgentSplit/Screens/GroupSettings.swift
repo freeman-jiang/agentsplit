@@ -173,7 +173,12 @@ struct GroupSettings: View {
             failure = nil
             loadFailure = nil
         } catch {
-            loadFailure = error.localizedDescription
+            // With the form open (a reload after a conflict), the form shows why the read failed; the first read shows Retry.
+            if draft != nil {
+                failure = (error as? Failure) ?? Failure.describe(nil, write: false)
+            } else {
+                loadFailure = error.localizedDescription
+            }
         }
     }
 
