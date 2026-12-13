@@ -6,27 +6,13 @@ import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { editorLink } from '~/client/editor-link'
-import { describeError, type Failure } from '~/client/errors'
+import { describeError, UNCONFIRMED, type Failure } from '~/client/errors'
 import { expenseDetailQuery } from '~/client/queries/expenses'
 import { afterWrite, reloadEntry } from '~/client/queries/keys'
 import { newIdempotencyKey, rpc } from '~/client/rpc'
 import type { ExpenseDetail } from '~/shared/api'
-import type { ExpenseDraft, ResolvedExpense } from '~/shared/expense-rules'
-import { formatMinor, type Minor } from '~/shared/minor'
+import type { toInput } from './expense-form-state'
 import type { ExpenseKind } from '~/shared/vocabulary'
-import type { FormDocument } from './expense-documents'
-
-/** The RPC payload of a draft and what validateExpense resolved from it: the amounts as exact decimals. */
-export function toInput(data: { draft: ExpenseDraft; resolved: ResolvedExpense; documents: readonly FormDocument[] }) {
-  const { draft, resolved } = data
-  const text = (amount: Minor) => formatMinor({ amount, currency: draft.currency })
-  return {
-    ...draft,
-    amount: text(resolved.amount),
-    payers: resolved.payers.map((p) => ({ participantId: p.participantId, amount: text(p.amount) })),
-    documents: data.documents.map((d) => ({ id: d.id, url: d.url, width: d.width, height: d.height })),
-  }
-}
 
 type ExpenseInput = ReturnType<typeof toInput>
 
@@ -55,9 +41,6 @@ export type EntryTarget = {
 
 /** A target in a group or private context that exists already: every target but a new ungrouped expense. */
 export type GroupEntryTarget = EntryTarget & { readonly groupId: string }
-
-/** A write whose answer was lost may have happened; the form keeps its key, so a retry cannot save twice. */
-const UNCONFIRMED = 'The server did not confirm the change. Try again. It will not be saved twice.'
 
 /** Creates or updates an entry of an existing group or private context. */
 const saveInGroup =

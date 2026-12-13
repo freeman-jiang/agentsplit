@@ -18,12 +18,11 @@ import { NativeSelect } from '~/client/ui/native-select'
 import { Textarea } from '~/client/ui/textarea'
 import type { ExpenseDetail, Participant } from '~/shared/api'
 import type { CurrencyCode } from '~/shared/currencies'
-import { validateExpense, type ExpenseDraft } from '~/shared/expense-rules'
-import { DECIMAL } from '~/shared/minor'
-import { CATEGORY } from '~/shared/vocabulary'
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
-import { toInput, useEntryWrite, type GroupEntryTarget } from './entry-write'
+import { useEntryWrite, type GroupEntryTarget } from './entry-write'
+import { toInput } from './expense-form-state'
+import { paymentDraft, unsigned } from './payment-draft'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
@@ -32,9 +31,6 @@ type DetailData = typeof ExpenseDetail.Type
 export const isSimplePayment = (detail: DetailData) => detail.expense.kind === 'payment' && detail.expense.payers.length === 1 && detail.expense.shares.length === 1
 
 type PaymentPrefill = { from?: string; to?: string; amount?: string; currencyCode?: CurrencyCode }
-
-/** A decimal amount without a sign. */
-const unsigned = (text: string) => DECIMAL.test(text) && !text.startsWith('-')
 
 /**
  * A payment saves in its group or private context, which exists already. A new
@@ -71,29 +67,16 @@ export function PaymentForm(
 
   const submit = async () => {
     write.clearFailure()
-    if (!from || !to) return setError('Choose a sender and recipient.')
-    if (from === to) return setError('Sender and recipient must be different people.')
-    if (!unsigned(amount.trim()) || /^0(?:\.0*)?$/.test(amount.trim())) return setError('Enter an amount greater than zero.')
-    const draft: ExpenseDraft = {
-      kind: 'payment',
-      title: saved?.title ?? 'Payment',
-      vendor: saved?.vendor ?? null,
-      notes: note,
-      categoryId: saved?.categoryId ?? CATEGORY.payment,
-      expenseDate: date,
-      currency,
-      amount: amount.trim(),
-      payers: [{ participantId: from, amount: amount.trim() }],
-      splitMode: 'evenly',
-      shares: [{ participantId: to, weight: '1' }],
-      recurrence: saved?.recurrence ?? 'none',
-    }
-    const checked = validateExpense({ draft, participantIds: new Set(participants.map((p) => p.id)) })
-    if (!checked.ok) return setError(checked.issues.map((i) => i.message).join(' '))
+    const checked = paymentDraft({
+      fields: { from, to, amount, currency, date, note },
+      saved,
+      participantIds: new Set(participants.map((p) => p.id)),
+    })
+    if (!checked.ok) return setError(checked.message)
     setError(null)
     // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
     const documents = props.mode === 'edit' ? props.detail.documents.filter((d) => !d.deleted) : []
-    await write.submit(toInput({ draft, resolved: checked.value, documents }))
+    await write.submit(toInput({ draft: checked.draft, resolved: checked.resolved, documents }))
   }
 
   const select = (id: string, label: string, value: string, onChange: (value: string) => void) => (

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { DeleteDialog } from '~/client/components/delete-dialog'
 import { GroupForm } from '~/client/components/group-form'
 import { InvitationLink } from '~/client/components/invitation-link'
+import { deleteConsequences } from '~/client/components/people'
 import { describeError } from '~/client/errors'
 import { groupDetailsQuery } from '~/client/queries/groups'
 import { afterWrite, type WriteScope } from '~/client/queries/keys'
@@ -29,15 +30,6 @@ export const Route = createFileRoute('/$group/edit')({
 
 type Details = typeof GroupDetails.Type
 type Person = Details['people'][number]
-
-/** What deleting `person` changes, for the confirmation. */
-function deleteConsequences(person: Person) {
-  const access = person.status === 'joined' ? 'Their access to the group ends now. ' : person.status === 'invited' ? 'Their invitation is revoked. ' : ''
-  const ledger = person.inExpenses
-    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. A recurring expense that includes them keeps including them until you edit it. '
-    : 'They are in no expenses. '
-  return `${access}${ledger}You cannot add them to new expenses, and you cannot undo this.`
-}
 
 /** A people change saved on this page: the revision it expected, and the one it made. */
 type PeopleSaved = (saved: { expected: number; revision: number }) => void
