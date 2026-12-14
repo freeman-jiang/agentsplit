@@ -17,13 +17,10 @@ import type { Db } from '../core/db'
 export const TOKEN_ENCRYPTION = { encryptOAuthTokens: true } as const
 
 /**
- * Better Auth's hooks on the account table: whatever path writes a row (a web
- * callback, an ID-token sign-in, a link), it keeps no access or ID token.
+ * An account row as Better Auth's hooks write it: whatever path writes a row (a
+ * web callback, an ID-token sign-in, a link), it keeps no access or ID token.
  */
-export const KEEP_REFRESH_TOKENS_ONLY = {
-  create: { before: async <Row extends object>(row: Row) => ({ data: { ...row, accessToken: null, idToken: null } }) },
-  update: { before: async <Row extends object>(row: Row) => ({ data: { ...row, accessToken: null, idToken: null } }) },
-}
+export const withoutUnusedTokens = <Row extends object>(row: Row) => ({ ...row, accessToken: null, idToken: null })
 
 /** A token as the account table stores it. */
 export const sealToken = (data: { secret: string; token: string }) => symmetricEncrypt({ key: data.secret, data: data.token })

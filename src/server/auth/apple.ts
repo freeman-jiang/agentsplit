@@ -11,7 +11,6 @@ import { Option, Schema } from 'effect'
 import { decodeJwt, importPKCS8, jwtVerify, SignJWT } from 'jose'
 import { account } from '../../../db/schema/auth'
 import type { AppleSettings } from '../core/config'
-import type { ApplePending } from '../account'
 import type { Db } from '../core/db'
 import type { AppleRevocation } from '../../shared/vocabulary'
 import { openToken, sealToken } from './stored-tokens'
@@ -21,6 +20,21 @@ export const APPLE_ISSUER = 'https://appleid.apple.com'
 export const APPLE_TOKEN_URL = `${APPLE_ISSUER}/auth/token`
 export const APPLE_REVOKE_URL = `${APPLE_ISSUER}/auth/revoke`
 const PROVIDER = 'apple'
+/** Apple gets this long per request, so a slow answer never holds a request for long. */
+const APPLE_TIMEOUT_MS = 5_000
+
+/**
+ * The client that a stored Apple refresh token belongs to: `web` (the Services
+ * ID, from Better Auth's web flow) or `app` (the bundle ID, from the app's code
+ * exchange). Apple revokes a token only at its own client. A row from before
+ * this column has none.
+ */
+const APPLE_TOKEN_CLIENTS = ['web', 'app'] as const
+export type AppleTokenClient = (typeof APPLE_TOKEN_CLIENTS)[number]
+const knownClient = (client: string | null): client is AppleTokenClient => APPLE_TOKEN_CLIENTS.some((known) => known === client)
+
+/** The account column that records it. auth-options.ts adds it to Better Auth's account table. */
+export const APPLE_ACCOUNT_FIELDS = { appleTokenClient: { type: 'string', required: false, input: false } } as const
 
 const DAY_SECONDS = 24 * 60 * 60
 /** Apple refuses a client secret that expires more than about 6 months ahead. */
@@ -79,6 +93,16 @@ const TokenAnswer = Schema.Struct({
   id_token: Schema.String,
 })
 
+/**
+ * The code exchange failed in a way that a new try can fix: no answer in time,
+ * a lost or unreadable answer, or an outage at Apple. The code is still unused,
+ * so the app may send it again (502).
+ */
+const exchangeUnavailable = (reason: string, detail?: object) => {
+  console.error(`Sign in with Apple: the code exchange ${reason}`, detail ?? {})
+  return new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
+}
+
 /** Exchanges an authorization code of the iPhone app at Apple, as the app's own client. */
 async function exchangeAppCode(data: { settings: AppleSettings; code: string; now: Date }) {
   const clientId = data.settings.bundleId
@@ -88,20 +112,22 @@ async function exchangeAppCode(data: { settings: AppleSettings; code: string; no
     code: data.code,
     grant_type: 'authorization_code',
   })
-  const response = await fetch(APPLE_TOKEN_URL, { method: 'POST', body, headers: { accept: 'application/json' } }).catch((error: Error) => {
-    // No answer from Apple leaves the code unused, as an outage does.
-    console.error('Sign in with Apple: the code exchange did not reach Apple', { error: error.name })
-    throw new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
-  })
+  let response: Response
+  let text: string
+  try {
+    response = await fetch(APPLE_TOKEN_URL, { method: 'POST', body, headers: { accept: 'application/json' }, signal: AbortSignal.timeout(APPLE_TIMEOUT_MS) })
+    text = await response.text()
+  } catch (error) {
+    throw exchangeUnavailable('got no answer from Apple', { error: error instanceof Error ? error.name : 'an error' })
+  }
+  // Apple's error body names only the reason, such as invalid_grant for a used or old code.
+  if (response.status >= 500) throw exchangeUnavailable('met an outage at Apple', { status: response.status, body: text })
   if (!response.ok) {
-    // Apple's error body names only the reason, such as invalid_grant for a used or old code.
-    console.error('Sign in with Apple: the code exchange failed', { status: response.status, body: await response.text() })
-    // An outage at Apple leaves the code unused, so the app may send it again. A refusal is final.
-    if (response.status >= 500) throw new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
+    console.error('Sign in with Apple: Apple refused the code', { status: response.status, body: text })
     throw new APIError('BAD_REQUEST', { message: 'Apple refused the authorization code. Sign in with Apple again.' })
   }
-  const answer = Schema.decodeUnknownOption(TokenAnswer)(await response.json())
-  if (Option.isNone(answer)) throw new APIError('BAD_GATEWAY', { message: 'Apple answered the code exchange without tokens' })
+  const answer = Schema.decodeUnknownOption(Schema.fromJsonString(TokenAnswer))(text)
+  if (Option.isNone(answer)) throw exchangeUnavailable('got an answer without tokens')
   return answer.value
 }
 
@@ -150,17 +176,41 @@ async function unlinkApple(db: Db, sub: string) {
   return result.rows[0] ?? null
 }
 
+/**
+ * What a deletion leaves for Apple, read before the account rows go
+ * (deleteAccount): no Apple sign-in, or the stored refresh tokens of its Apple
+ * sign-ins, each with the client its row recorded, and the count of those
+ * without a token. A sign-in without a token (the app's code exchange never
+ * reached the server) cannot be revoked.
+ */
+export type ApplePending =
+  | { readonly signIn: false }
+  | {
+      readonly signIn: true
+      readonly refreshTokens: readonly { readonly token: string; readonly client: string | null }[]
+      readonly withoutToken: number
+    }
+
 /** What revocation answers for a deleted account; the deletion has committed before it runs. */
 export type RevokeApple = (pending: ApplePending) => Promise<AppleRevocation>
 
-/** Apple gets this long per request, so a slow answer delays the reply to the person, never the deletion. */
-const REVOKE_TIMEOUT_MS = 5_000
+/** Apple's answer to one revoke request: its HTTP status, or the name of the error when none came. */
+type RevokeAnswer = number | string
+
+/** No answer, or an outage: Apple may still hold the token. */
+const unsettled = (answer: RevokeAnswer) => typeof answer === 'string' || answer >= 500
+
+/**
+ * True when Apple revoked a token. A token with a known client went to that
+ * client only, and its 200 counts. A token from before the client was recorded
+ * went to both. Apple can answer 200 for a token that the client does not own
+ * (RFC 7009), so a 200 counts only when no request was left unsettled.
+ */
+const tokenRevoked = (answers: readonly RevokeAnswer[]) => answers.includes(200) && !answers.some(unsettled)
 
 /**
  * The one revocation of a deleted account's Apple sign-in (TN3194), for every
- * path that deletes an account. A token belongs to the web client or to the
- * app, and the row does not say which, so each token goes to both: Apple
- * refuses the other client. It never throws. Each failure is logged, and the
+ * path that deletes an account. It never throws. Each failure is logged, and the
  * answer is `manual`: the person must stop the sign-in in their Apple Account
  * settings, and the caller says how.
  */
@@ -176,28 +226,39 @@ export const appleRevoker =
     }
     const { settings, secret } = apple
     const now = new Date()
-    const revokeAt = async (clientId: string, token: string) => {
+    const clientIds: Record<AppleTokenClient, string> = { web: settings.servicesId, app: settings.bundleId }
+    const revokeAt = async (clientId: string, token: string): Promise<RevokeAnswer> => {
       try {
         const body = new URLSearchParams({ client_id: clientId, client_secret: await appleClientSecret({ settings, clientId, now }), token, token_type_hint: 'refresh_token' })
-        return String((await fetch(APPLE_REVOKE_URL, { method: 'POST', body, signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS) })).status)
+        return (await fetch(APPLE_REVOKE_URL, { method: 'POST', body, signal: AbortSignal.timeout(APPLE_TIMEOUT_MS) })).status
       } catch (error) {
         return error instanceof Error ? error.name : 'an error'
       }
     }
     let revoked = 0
     for (const stored of pending.refreshTokens) {
-      const opened = await openToken({ secret, stored })
+      const opened = await openToken({ secret, stored: stored.token })
       if (opened.state === 'unreadable') {
         console.error('Sign in with Apple: a stored refresh token does not decrypt with BETTER_AUTH_SECRET, so it was not revoked')
         continue
       }
-      const answers = [await revokeAt(settings.servicesId, opened.token), await revokeAt(settings.bundleId, opened.token)]
-      if (answers.includes('200')) revoked++
-      else console.error(`Sign in with Apple: Apple revoked no token: it answered ${answers.join(' and ')}`)
+      const targets = knownClient(stored.client) ? [clientIds[stored.client]] : [settings.servicesId, settings.bundleId]
+      const answers: RevokeAnswer[] = []
+      for (const clientId of targets) answers.push(await revokeAt(clientId, opened.token))
+      if (tokenRevoked(answers)) revoked++
+      else console.error(`Sign in with Apple: Apple did not confirm a revocation: it answered ${answers.join(' and ')}`)
     }
     // Every token is tried, but one Apple sign-in left unrevoked means the person must stop it.
     return revoked === pending.refreshTokens.length && pending.withoutToken === 0 ? 'revoked' : 'manual'
   }
+
+/**
+ * The client column of an account row that Better Auth writes. Better Auth
+ * writes an Apple refresh token only in the web callback (/callback/apple), so
+ * that token belongs to the Services ID. The app's code exchange records its own.
+ */
+export const appleTokenClientOf = (data: { refreshToken: string | null | undefined; callbackProvider: string | undefined }): { appleTokenClient?: AppleTokenClient } =>
+  data.callbackProvider === PROVIDER && data.refreshToken ? { appleTokenClient: 'web' } : {}
 
 const CodeBody = Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.NonEmptyString }))
 const NotificationBody = Schema.toStandardSchemaV1(Schema.Struct({ payload: Schema.NonEmptyString }))
@@ -232,18 +293,21 @@ export function applePlugin(data: { apple: AppleSignIn; db: Db; secret: string }
             throw new APIError('FORBIDDEN', { message: 'This code belongs to another Apple sign-in' })
           await data.db
             .update(account)
-            .set({ refreshToken: await sealToken({ secret: data.secret, token: tokens.refresh_token }), updatedAt: new Date() })
+            .set({ refreshToken: await sealToken({ secret: data.secret, token: tokens.refresh_token }), appleTokenClient: 'app', updatedAt: new Date() })
             .where(eq(account.id, row.id))
           return ctx.json({ stored: true })
         },
       ),
-      /** Apple's server-to-server notifications, registered for the app's primary App ID, so their audience is the bundle ID. */
+      /**
+       * Apple's server-to-server notifications. Their audience is the client of
+       * the sign-in: the bundle ID for the app, the Services ID for the web.
+       */
       appleNotifications: createAuthEndpoint('/apple/notifications', { method: 'POST', body: NotificationBody }, async (ctx) => {
         let claims: Record<string, unknown>
         try {
           const verified = await jwtVerify(ctx.body.payload, (header) => getApplePublicKey(header.kid ?? ''), {
             issuer: APPLE_ISSUER,
-            audience: settings.bundleId,
+            audience: [settings.bundleId, settings.servicesId],
             algorithms: ['RS256'],
           })
           claims = verified.payload

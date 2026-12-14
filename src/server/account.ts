@@ -11,6 +11,7 @@ import { LIMITS } from '../shared/limits'
 import type { Db } from './core/db'
 import type { Principal } from './core/access'
 import { SIGN_IN_PROVIDERS, type SignInProvider } from '../shared/vocabulary'
+import type { ApplePending } from './auth/apple'
 import { clientStillGranted, revokeOAuthConnection } from './auth/oauth-connections'
 import { accessText, recordGroupEvent } from './activity'
 import { iso, textList } from './sql'
@@ -104,25 +105,14 @@ export async function revokeConnection(db: Db, data: { principal: Principal; cli
   return { revoked: true as const }
 }
 
-/**
- * What a deletion leaves for Apple, read before the account rows go: no Apple
- * sign-in, or the stored refresh tokens of its Apple sign-ins and the count of
- * those without one. A sign-in without a token (the app's code exchange never
- * reached the server) cannot be revoked. Every caller passes it, after the
- * commit, to the one revocation (appleRevoker in auth/apple.ts), which logs
- * each failure and never undoes the deletion.
- */
-export type ApplePending =
-  | { readonly signIn: false }
-  | { readonly signIn: true; readonly refreshTokens: readonly string[]; readonly withoutToken: number }
-
+/** What deleteAccount must revoke at Apple after the commit (ApplePending in auth/apple.ts). */
 async function applePending(tx: Db, userId: string): Promise<ApplePending> {
   const rows = await tx
-    .select({ token: authSchema.account.refreshToken })
+    .select({ token: authSchema.account.refreshToken, client: authSchema.account.appleTokenClient })
     .from(authSchema.account)
     .where(and(eq(authSchema.account.userId, userId), eq(authSchema.account.providerId, 'apple')))
   if (rows.length === 0) return { signIn: false }
-  const refreshTokens = rows.flatMap((row) => (row.token ? [row.token] : []))
+  const refreshTokens = rows.flatMap((row) => (row.token ? [{ token: row.token, client: row.client }] : []))
   return { signIn: true, refreshTokens, withoutToken: rows.length - refreshTokens.length }
 }
 
