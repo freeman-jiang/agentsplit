@@ -80,13 +80,6 @@ export type ServerSettings = {
 type Env = Readonly<Record<string, string | undefined>>
 
 /**
- * The Apple settings, or undefined when none is set. One set without the
- * others stops the start, so a half-done setup never hides the Apple button.
- * A settings file holds one line per value, so the key may write each line
- * break as the two characters \ and n. systemd keeps them only inside double
- * quotes, so the key must parse here, or the first Apple sign-in would fail.
- */
-/**
  * True for a PKCS #8 P-256 key, the kind that signs Apple's ES256 client secrets. The PEM label
  * matters too: Node parses a SEC1 "EC PRIVATE KEY", but jose's importPKCS8 (apple.ts) refuses it.
  */
@@ -116,6 +109,13 @@ function readAppleRelay(optional: (name: string) => string | undefined): AppleRe
   return { url: origin, secret }
 }
 
+/**
+ * The Apple settings, or undefined when none is set. One set without the
+ * others stops the start, so a half-done setup never hides the Apple button.
+ * A settings file holds one line per value, so the key may write each line
+ * break as the two characters \ and n. systemd keeps them only inside double
+ * quotes, so the key must parse here, or the first Apple sign-in would fail.
+ */
 function readApple(optional: (name: string) => string | undefined): AppleSettings | undefined {
   const names = Object.values(APPLE_SETTINGS)
   const set = names.filter((name) => optional(name) !== undefined)
