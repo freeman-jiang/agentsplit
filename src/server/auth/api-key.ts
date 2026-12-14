@@ -1,6 +1,6 @@
 // API-key verification without building Better Auth. This is Better Auth's
 // api-key plugin check (validateApiKey and claimUsageInDatabase in
-// @better-auth/api-key 1.7.14) for the plugin settings in auth-options.ts:
+// @better-auth/api-key 1.7.30) for the plugin settings in auth-options.ts:
 // database storage, hashed keys, rate limiting on, no permissions, no custom
 // validator and no deferred updates. test/db/mcp-auth.test.ts runs both on the
 // same rows and requires the same answers and the same row changes.
