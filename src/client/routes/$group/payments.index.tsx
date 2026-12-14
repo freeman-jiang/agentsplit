@@ -53,7 +53,7 @@ function PaymentsTab() {
                       {p.expenseDate} · {attributionLine(p)}
                     </div>
                   </div>
-                  <div className="shrink-0 tabular-nums">
+                  <div className="shrink-0 num">
                     {money(p.amount, p.currency)} <span className="text-xs text-muted-foreground">{p.currency}</span>
                   </div>
                 </Link>

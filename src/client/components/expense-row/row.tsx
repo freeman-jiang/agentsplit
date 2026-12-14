@@ -105,7 +105,7 @@ export function ExpenseRow(props: {
         <span className="min-w-0 truncate" title={figures.paid.label}>
           {figures.paid.label}
         </span>{' '}
-        <span className="shrink-0 tabular-nums">{paid}</span>
+        <span className="shrink-0 num">{paid}</span>
         {shown && <span className="min-w-0 truncate">· {placeName}</span>}
       </p>
     </Link>
@@ -117,7 +117,7 @@ function RowDate({ date }: { date: string }) {
   return (
     <time dateTime={date} className="row-span-2 text-center leading-tight sm:row-span-1">
       <span className="block text-xs text-muted-foreground uppercase">{parts.month}</span>
-      <span className="block text-lg tabular-nums">{parts.day}</span>
+      <span className="block text-lg num">{parts.day}</span>
       <span className="sr-only">{parts.year}</span>
     </time>
   )
@@ -162,7 +162,7 @@ function RowFigure(props: { label: string; amount: string; amountClass: string; 
       <div className="truncate text-xs text-muted-foreground" title={props.label}>
         {props.label}
       </div>
-      <div className={cn('mt-0.5 text-base tabular-nums', props.amountClass)}>{props.amount}</div>
+      <div className={cn('mt-0.5 text-base num', props.amountClass)}>{props.amount}</div>
     </div>
   )
 }

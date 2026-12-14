@@ -59,7 +59,7 @@ struct ExpenseEditor: View {
                         VStack(alignment: .leading, spacing: 3) {
                             // The row's figure for the viewer, such as "you lent" over "$6.50" (expenseRowFigures).
                             Text(figures.personal.label).font(.caption).foregroundStyle(Color.muted)
-                            if let amount = figures.personal.amount { Text(Words.money(amount, state.currency)).font(.headline).monospacedDigit() }
+                            if let amount = figures.personal.amount { Text(Words.money(amount, state.currency)).figure(.lead) }
                             Text("Changes go to the group’s log.").font(.caption).foregroundStyle(Color.muted)
                         }.accessibilityIdentifier("summary")
                     }
@@ -103,7 +103,7 @@ struct ExpenseEditor: View {
             field("amount", result) {
                 HStack {
                     TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalInput, prompt: Text("0.00"))
-                        .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
+                        .keyboardType(.numbersAndPunctuation).figure(.field)
                         .accessibilityIdentifier("amount")
                     CurrencyChoice(currencies: app.reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
                 }
@@ -137,13 +137,13 @@ struct ExpenseEditor: View {
                         TextField("0", text: Binding(get: { state.payerAmounts[person.id] ?? "" }, set: {
                             apply(.payerAmount(.init(participantId: person.id, amount: $0)))
                         }).decimalInput)
-                        .keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing).frame(maxWidth: 110)
+                        .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(maxWidth: 110)
                         .accessibilityLabel("\(person.name) paid").accessibilityIdentifier("payer-" + person.id)
                     }
                     rowError("payers", person.id, result)
                 }
             }
-            if let remainder = result.remainder { Text(remainder).font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
+            if let remainder = result.remainder { Text(remainder).font(.caption).figure().foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
         }
         if submitted, let message = result.issues.first(where: { $0.field == "payers" && $0.row == nil })?.message { Problem(message: message) }
         Button(state.payerMode == .one ? "Several people paid" : "One person paid") {
@@ -191,14 +191,14 @@ struct ExpenseEditor: View {
                 .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("share-" + person.id)
                 Spacer()
                 if selected, state.kind != .payment, let amount = result.preview?[person.id] {
-                    Text(Words.money(amount, state.currency)).font(.subheadline).monospacedDigit().foregroundStyle(Color.muted)
+                    Text(Words.money(amount, state.currency)).font(.subheadline).figure().foregroundStyle(Color.muted)
                         .accessibilityIdentifier("preview-" + person.id)
                 }
                 if let unit {
                     TextField(input?.placeholder ?? "", text: Binding(get: { selected ? (input?.value ?? state.weights[person.id] ?? "") : "" }, set: {
                         apply(.weight(.init(participantId: person.id, weight: $0)))
                     }).decimalInput)
-                    .keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing).frame(width: 74)
+                    .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(width: 74)
                     .disabled(!selected)
                     .accessibilityLabel("\(person.name) \(state.splitMode.rawValue)").accessibilityIdentifier("weight-" + person.id)
                     Text(unit).font(.caption).foregroundStyle(Color.muted).frame(width: 52, alignment: .leading)

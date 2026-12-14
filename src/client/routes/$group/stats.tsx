@@ -129,7 +129,7 @@ function StatsTab() {
           )}
         </div>
         {/* The date range describes the selection, so it sits with the filters, not in a card. */}
-        {data && data.summary.count > 0 && <span className="self-center text-sm tabular-nums text-muted-foreground sm:ml-auto">Expense dates · {activeSpan(data.summary)}</span>}
+        {data && data.summary.count > 0 && <span className="self-center text-sm text-muted-foreground sm:ml-auto">Expense dates · {activeSpan(data.summary)}</span>}
       </div>
       {error ? (
         <p role="alert" className="text-sm">
@@ -197,13 +197,10 @@ function SummaryCard({ data }: { data: Overview | undefined }) {
         <Empty>No expenses.</Empty>
       ) : (
         <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 xl:grid-cols-2">
-          <Metric label="Expenses">{s.count}</Metric>
-          <Metric label="Average expense">{money(s.average, c)}</Metric>
+          <Metric label="Expenses" figure={s.count} />
+          <Metric label="Average expense" figure={money(s.average, c)} />
           <div className="col-span-2 sm:col-span-1 xl:col-span-2">
-            <Metric label="Largest expense">
-              {s.largest ? money(s.largest.amount, c) : '—'}
-              {s.largest && <div className="mt-0.5 text-xs font-normal leading-snug text-muted-foreground">{s.largest.title}</div>}
-            </Metric>
+            <Metric label="Largest expense" figure={s.largest ? money(s.largest.amount, c) : '—'} detail={s.largest?.title} />
           </div>
         </div>
       )}
@@ -215,11 +212,13 @@ function SummaryCard({ data }: { data: Overview | undefined }) {
 const activeSpan = (s: Overview['summary']) =>
   !s.firstDate || !s.lastDate ? '—' : s.firstDate === s.lastDate ? formatDay(s.firstDate) : `${formatDay(s.firstDate)} – ${formatDay(s.lastDate)}`
 
-function Metric({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+/** A label over a large figure, and an optional line under it that may wrap. */
+function Metric({ label, figure, detail, className }: { label: string; figure: string | number; detail?: string | undefined; className?: string }) {
   return (
     <div className="min-w-0">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className={cn('mt-1 text-2xl font-medium tabular-nums', className)}>{children}</div>
+      <div className={cn('mt-1 text-2xl font-medium num', className)}>{figure}</div>
+      {detail && <div className="mt-0.5 text-xs leading-snug text-muted-foreground">{detail}</div>}
     </div>
   )
 }
@@ -227,13 +226,11 @@ function Metric({ label, children, className }: { label: string; children: React
 function Totals({ data, currency }: { data: Overview; currency: CurrencyCode }) {
   const personal = (label: string, amount: string) => (
     // Negative personal amounts are earnings: green; spending is red (P-STATS-22).
-    <Metric label={label} className={isNegative(amount) ? 'text-owed' : 'text-owe'}>
-      {money(magnitude(amount), currency)}
-    </Metric>
+    <Metric label={label} className={isNegative(amount) ? 'text-owed' : 'text-owe'} figure={money(magnitude(amount), currency)} />
   )
   return (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-3 xl:grid-cols-2">
-      <Metric label={isNegative(data.total) ? 'Group income' : 'Group spending'}>{money(magnitude(data.total), currency)}</Metric>
+      <Metric label={isNegative(data.total) ? 'Group income' : 'Group spending'} figure={money(magnitude(data.total), currency)} />
       {data.yourPaid !== null && personal(isNegative(data.yourPaid) ? 'You received' : 'You paid', data.yourPaid)}
       {data.yourShare !== null && personal('Your share', data.yourShare)}
     </div>
@@ -269,7 +266,7 @@ const BAR_COLUMNS = 'lg:grid-cols-[8rem_minmax(0,1fr)_9.5rem_1rem]'
  * One drill-down row. On wide screens the label, bar and amount share one
  * line; `columns` sets that grid, so every row of a card starts its bar at the same place.
  */
-function BarRow(props: { label: ReactNode; value: number; max: number; color: string; amount: string; onClick: () => void; aria: string; icon?: ReactNode; columns: string }) {
+function BarRow(props: { label: ReactNode; value: number; max: number; color: string; amount: string; percent?: number; onClick: () => void; aria: string; icon?: ReactNode; columns: string }) {
   return (
     <button
       type="button"
@@ -287,7 +284,16 @@ function BarRow(props: { label: ReactNode; value: number; max: number; color: st
       <span className="col-span-full row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">
         <Bar value={props.value} max={props.max} color={props.color} />
       </span>
-      <span className="text-right tabular-nums text-muted-foreground">{props.amount}</span>
+      {/* The percent is a figure of its own, so a narrow column wraps between the two. */}
+      <span className="text-right text-muted-foreground">
+        <span className="num">{props.amount}</span>
+        {props.percent !== undefined && (
+          <>
+            {' '}
+            <span className="num">({props.percent}%)</span>
+          </>
+        )}
+      </span>
       <ChevronRight className="h-4 w-4 text-muted-foreground/50 group-hover:text-muted-foreground" aria-hidden="true" />
     </button>
   )
@@ -365,7 +371,8 @@ function CategoriesCard({ data, drill }: { data: Overview | undefined; drill: Dr
               value={Number(x.total)}
               max={max}
               color={chartColor(i)}
-              amount={`${money(x.total, c)} (${x.percent}%)`}
+              amount={money(x.total, c)}
+              percent={x.percent}
               onClick={() => {
                 setSelected(x)
                 setOpen(true)
@@ -484,7 +491,7 @@ function StackedBars({ view, visible, colors, currency, round, includeYear }: Ch
                 })}
               </div>
             </div>
-            <div className="text-right tabular-nums text-muted-foreground">{chartMoney({ amount: month.expense, currency, round })}</div>
+            <div className="text-right num text-muted-foreground">{chartMoney({ amount: month.expense, currency, round })}</div>
             {/* The drill-down rows' chevron column, so the amounts share one right edge. */}
             <span aria-hidden="true" className="hidden lg:block" />
           </div>
@@ -511,7 +518,7 @@ function StackedColumns({ view, visible, colors, currency, round, grouping, incl
           return (
             <div key={month.key} className="flex min-w-0 flex-col items-center gap-2">
               <div className="flex h-56 w-full flex-col items-center justify-end">
-                <div className="mb-1 max-w-full truncate px-0.5 text-center text-xs leading-none tabular-nums text-muted-foreground">{total}</div>
+                <div className="mb-1 max-w-full truncate px-0.5 text-center text-xs leading-none num text-muted-foreground">{total}</div>
                 <div className="flex w-full max-w-14 items-end rounded-md bg-muted" style={{ height: percent > 0 ? `calc(12rem * ${percent / 100})` : '0px' }} title={`${formatMonth(month.key, 'long')}: ${total}`}>
                   <div className="flex h-full w-full flex-col-reverse overflow-hidden rounded-md">
                     {segments(month, visible, currency).map((x) => {
@@ -562,9 +569,9 @@ function ParticipantsCard({ data }: { data: Overview | undefined }) {
             {data.participants.map((p) => (
               <TableRow key={p.participantId}>
                 <TableCell className="p-2 pl-0 font-medium">{personLabel(p)}</TableCell>
-                <TableCell className="p-2 text-right tabular-nums">{money(p.paid, c)}</TableCell>
-                <TableCell className="p-2 text-right tabular-nums text-muted-foreground">{p.count}</TableCell>
-                <TableCell className="p-2 pr-0 text-right tabular-nums text-muted-foreground">{money(p.share, c)}</TableCell>
+                <TableCell className="p-2 text-right num">{money(p.paid, c)}</TableCell>
+                <TableCell className="p-2 text-right num text-muted-foreground">{p.count}</TableCell>
+                <TableCell className="p-2 pr-0 text-right num text-muted-foreground">{money(p.share, c)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -588,8 +595,10 @@ function RecurringCard({ data }: { data: Overview | undefined }) {
         <div className="flex flex-col gap-4">
           <div>
             <div className="text-muted-foreground">Estimated monthly cost</div>
-            <div className="text-lg tabular-nums">{money(data.recurring.monthly, c)}</div>
-            <div className="text-sm text-muted-foreground">{money(data.recurring.yearly, c)} per year</div>
+            <div className="text-lg num">{money(data.recurring.monthly, c)}</div>
+            <div className="text-sm text-muted-foreground">
+              <span className="num">{money(data.recurring.yearly, c)}</span> per year
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             {data.recurring.byPeriod.map((p) => (
@@ -597,7 +606,7 @@ function RecurringCard({ data }: { data: Overview | undefined }) {
                 <span className="text-muted-foreground">
                   {p.count} {PERIOD_LABEL[p.period][p.count === 1 ? 0 : 1]}
                 </span>
-                <span className="tabular-nums">{money(p.total, c)}</span>
+                <span className="num">{money(p.total, c)}</span>
               </div>
             ))}
           </div>

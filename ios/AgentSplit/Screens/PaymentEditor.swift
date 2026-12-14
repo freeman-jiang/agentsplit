@@ -65,13 +65,13 @@ struct PaymentEditor: View {
                 Section {
                     HStack {
                         TextField("Amount", text: $amount.decimalInput, prompt: Text("0.00"))
-                            .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
+                            .keyboardType(.numbersAndPunctuation).figure(.field)
                             .accessibilityIdentifier("amount")
                         CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
                         Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
-                            .accessibilityIdentifier("useSuggestion")
+                            .figure().accessibilityIdentifier("useSuggestion")
                     }
                 } footer: {
                     Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")
@@ -85,7 +85,7 @@ struct PaymentEditor: View {
                     Problem(message: message)
                     WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                         .disabled(host.reloading)
-                    if let line = summary { Text(line).font(.subheadline).foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
+                    if let line = summary { Text(line).font(.subheadline).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
                     if opened != nil {
                         Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
                     }

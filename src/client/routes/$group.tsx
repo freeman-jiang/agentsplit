@@ -197,7 +197,7 @@ function BalanceRail({ groupId, group, hideOnMobile, summaryOnly }: { groupId: s
                   {ownTotal === null ? 'Group balances' : netLabel(ownTotal, 'you')} · {entry.currency}
                 </div>
                 {ownTotal !== null && (
-                  <div className={cn('mt-1 text-lg font-semibold tabular-nums max-md:mt-0 md:text-xl', NET_CLASS[netTone(ownTotal)])} data-testid="summary-personal-net">
+                  <div className={cn('mt-1 text-lg font-semibold num max-md:mt-0 md:text-xl', NET_CLASS[netTone(ownTotal)])} data-testid="summary-personal-net">
                     {money(magnitude(ownTotal), entry.currency)}
                   </div>
                 )}
@@ -247,9 +247,14 @@ function BalanceDetails(props: { entry: Entry; participants: ReadonlyArray<typeo
                 {personLabel(person)}
                 {person.id === participantId && <span className="font-normal text-muted-foreground"> (you)</span>}
               </div>
-              <div className={cn('text-sm tabular-nums', NET_CLASS[netTone(total)])} data-testid="summary-net">
+              <div className={cn('text-sm', NET_CLASS[netTone(total)])} data-testid="summary-net">
                 {netLabel(total, 'them')}
-                {!isZero(total) && <> {money(magnitude(total), currency)}</>}
+                {!isZero(total) && (
+                  <>
+                    {' '}
+                    <span className="num">{money(magnitude(total), currency)}</span>
+                  </>
+                )}
               </div>
             </li>
           )
