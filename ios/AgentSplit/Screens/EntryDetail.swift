@@ -49,11 +49,11 @@ struct EntryDetail: View {
                 Text(expense.kind == .payment ? "Payment" : app.category(expense.categoryId)?.name ?? "Expense").eyebrow()
                 Text(Words.title(expense.title, vendor: expense.vendor)).font(.display(30)).accessibilityIdentifier("entryTitle")
                 Text(Words.money(expense.amount, expense.currency) + " · " + expense.currency.rawValue)
-                    .font(.title2.weight(.semibold)).monospacedDigit().accessibilityIdentifier("entryAmount")
+                    .figure(.title).accessibilityIdentifier("entryAmount")
                 Text(Words.day(expense.expenseDate)).foregroundStyle(Color.muted)
                 if let amount = row.personal.amount {
                     Text(row.personal.label).font(.caption).foregroundStyle(Color.muted).padding(.top, 4)
-                    Text(Words.money(amount, expense.currency)).font(.headline)
+                    Text(Words.money(amount, expense.currency)).figure(.lead)
                         .foregroundStyle(row.personal.tone == .positive ? Color.owed : row.personal.tone == .negative ? .owe : .ink)
                         .accessibilityIdentifier("entryPersonal")
                 }
@@ -91,7 +91,7 @@ struct EntryDetail: View {
                     HStack {
                         Text(group.name(id))
                         Spacer()
-                        Text(Words.money(amount, currency)).monospacedDigit()
+                        Text(Words.money(amount, currency)).figure()
                     }.padding(.horizontal, 12).padding(.vertical, 11).accessibilityElement(children: .combine)
                 }
             }.panel(0)

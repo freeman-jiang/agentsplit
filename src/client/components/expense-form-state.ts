@@ -202,12 +202,21 @@ export function payerRemainder(state: FormState, order: readonly string[]): Mino
   return minor(total - sumMinor(amounts.flatMap((a) => (a === null ? [] : [a]))))
 }
 
-/** The note under several payers: what is left to assign, or how much too much is assigned; null when it adds up or does not parse. */
-export function payerRemainderText(state: FormState, order: readonly string[]): string | null {
+/**
+ * The note under several payers, in parts so the amount can be set as a figure:
+ * what is left to assign, or how much too much is assigned; null when it adds up or does not parse.
+ */
+export function payerRemainderParts(state: FormState, order: readonly string[]): { before: string; amount: string; after: string } | null {
   const remainder = payerRemainder(state, order)
   if (remainder === null || remainder === 0n) return null
   const amount = (units: Minor) => money(formatMinor({ amount: units, currency: state.currency }), state.currency)
-  return remainder < 0n ? `Assigned ${amount(minor(-remainder))} more than the amount` : `Left to assign: ${amount(remainder)}`
+  return remainder < 0n ? { before: 'Assigned ', amount: amount(minor(-remainder)), after: ' more than the amount' } : { before: 'Left to assign: ', amount: amount(remainder), after: '' }
+}
+
+/** The same note as one line of text. */
+export function payerRemainderText(state: FormState, order: readonly string[]): string | null {
+  const parts = payerRemainderParts(state, order)
+  return parts && `${parts.before}${parts.amount}${parts.after}`
 }
 
 // ---------- saved splitting defaults ----------

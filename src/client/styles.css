@@ -150,6 +150,15 @@
   font-synthesis: none;
 }
 
+/* A figure (docs/NUMBERS.md): every amount, and a number in a column or one that
+   changes in place. Tabular lining digits keep columns aligned and stop a value
+   from moving as it changes; a figure never breaks across lines. Numbers inside
+   a sentence keep the font's proportional digits. */
+@utility num {
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
 /* The one section label: small, uppercase and muted. The section container owns the gap above it. */
 @utility eyebrow {
   @apply mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase;

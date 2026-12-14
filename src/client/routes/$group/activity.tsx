@@ -139,13 +139,13 @@ function LogItem({ group, groupId, activity, deletedPeople, showDate }: { group:
       onClick={link ? () => void navigate(link) : undefined}
       data-testid="log-item"
     >
-      <div className={cn('shrink-0 text-xs/5 tabular-nums text-muted-foreground', showDate ? 'w-24' : 'w-16')}>
+      <div className={cn('shrink-0 text-xs/5 text-muted-foreground', showDate ? 'w-24' : 'w-16')}>
         {showDate && (
           <time className="block" dateTime={activity.time}>
             {formatMoment.date(activity.time)}
           </time>
         )}
-        <time className="block" dateTime={activity.time}>
+        <time className="block num" dateTime={activity.time}>
           {formatMoment.time(activity.time)}
         </time>
       </div>

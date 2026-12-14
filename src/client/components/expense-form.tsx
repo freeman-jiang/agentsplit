@@ -25,7 +25,7 @@ import { RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES, type Sp
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { ExpenseDocuments } from './expense-documents'
-import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderText, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
+import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderParts, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
 import { useEntryWrite, type EntryTarget } from './entry-write'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
@@ -128,7 +128,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
 
   const sharesError = shown('shares')
   const payersError = shown('payers')
-  const remainder = state.payerMode === 'several' ? payerRemainderText(state, order) : null
+  const remainder = state.payerMode === 'several' ? payerRemainderParts(state, order) : null
 
   return (
     <form
@@ -166,7 +166,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   id="amount"
                   inputMode="decimal"
                   placeholder="0.00"
-                  className="h-11 min-w-0 flex-1 text-xl! font-semibold tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70"
+                  className="h-11 min-w-0 flex-1 text-xl! font-semibold num placeholder:font-normal placeholder:text-muted-foreground/70"
                   value={state.amount}
                   aria-invalid={!!shown('amount')}
                   onFocus={(e) => e.target.select()}
@@ -224,7 +224,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                         id={`payer-${p.id}`}
                         inputMode="decimal"
                         placeholder="0"
-                        className="w-32 text-right"
+                        className="w-32 text-right num"
                         value={state.payerAmounts[p.id] ?? ''}
                         aria-invalid={!!rowError('payers', p.id)}
                         onChange={(e) => apply({ type: 'payerAmount', participantId: p.id, amount: e.target.value })}
@@ -237,7 +237,9 @@ export function ExpenseForm(props: ExpenseFormProps) {
             )}
             {remainder !== null && (
               <p className="text-xs text-muted-foreground" data-testid="payer-remainder">
-                {remainder}
+                {remainder.before}
+                <span className="num">{remainder.amount}</span>
+                {remainder.after}
               </p>
             )}
             {payersError && <p className="text-sm text-destructive">{payersError}</p>}
@@ -290,7 +292,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   </div>
                   <div className="flex items-center gap-3">
                     {selected && state.kind !== 'payment' && preview?.get(p.id) !== undefined && (
-                      <span className="text-sm tabular-nums text-muted-foreground" data-testid="share-preview">
+                      <span className="text-sm num text-muted-foreground" data-testid="share-preview">
                         {money(preview.get(p.id) ?? '0', state.currency)}
                       </span>
                     )}
@@ -300,7 +302,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                           aria-label={`${p.name} ${weightInput.noun}`}
                           inputMode="decimal"
                           disabled={!selected}
-                          className="w-24 text-right"
+                          className="w-24 text-right num"
                           value={selected ? input.value : ''}
                           placeholder={input.placeholder}
                           aria-invalid={!!error}
@@ -461,7 +463,7 @@ function Summary(props: { state: FormState; names: ReadonlyMap<string, string>; 
   const people = Object.values(state.selected).filter(Boolean).length
   return (
     <aside className="hidden min-w-0 text-sm sm:block" aria-label="Expense total">
-      <p className={cn('text-xl font-semibold tabular-nums', !valid && 'text-muted-foreground')}>{amount}</p>
+      <p className={cn('text-xl font-semibold num', !valid && 'text-muted-foreground')}>{amount}</p>
       <p className="text-muted-foreground">
         {state.currency} · {payers || 'No payer yet'} · {people} {people === 1 ? 'person' : 'people'}
       </p>
