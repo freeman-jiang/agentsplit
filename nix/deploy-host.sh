@@ -139,6 +139,13 @@ if [ -z "$healthy" ]; then
   exit 1
 fi
 
+# Outbound dependencies answer only if the VM's network allows them (nix/check-egress.sh).
+if ! sh nix/check-egress.sh "$target"; then
+  echo "deploy-host: the new system runs, but a dependency does not answer from $target. It is not the boot default." >&2
+  echo "deploy-host: go back now with: ssh $target /nix/var/nix/profiles/system/bin/switch-to-configuration switch" >&2
+  exit 1
+fi
+
 ssh_target "nix-env --profile /nix/var/nix/profiles/system --set $system"
 activate boot
 echo "deploy-host: $target runs $rev and boots into it"
