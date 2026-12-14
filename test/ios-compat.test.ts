@@ -144,6 +144,12 @@ describe('the schema reader', () => {
     expect(() => shapeOf({ not: { type: 'string' } } as Node, {})).toThrow('Cannot read the schema')
     // Only Schema.Number's own form is a number; a number or any string is a union without a discriminator.
     expect(() => shapeOf({ anyOf: [{ type: 'number' }, { type: 'string' }] } as Node, {})).toThrow('without a discriminator')
+    // A tuple names its items one by one; reading them as any value would skip their checks.
+    expect(() => shapeOf({ type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }] } as Node, {})).toThrow('Cannot read the schema')
+  })
+
+  it('reads Schema.Never with a description as a union without kinds', () => {
+    expect(shapeOf({ not: {}, description: 'no errors' } as Node, {})).toEqual({ kind: 'union', key: '_tag', branches: {} })
   })
 
   it('keeps the keywords next to a reference', () => {
