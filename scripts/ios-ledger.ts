@@ -30,6 +30,19 @@ const fromWeb = (state: FormState): Bridged => state
 
 const ids = (people: ReadonlyArray<{ readonly id: string }>) => people.map((p) => p.id)
 
+/**
+ * A date or time in a format that this bundle cannot read, such as one from a newer server,
+ * shows as the server's text. A throw would stop the app (Ledger.must).
+ */
+function orText(text: string, format: (text: string) => string): string {
+  try {
+    return format(text)
+  } catch (error) {
+    if (error instanceof RangeError) return text
+    throw error
+  }
+}
+
 const calls: BridgeCalls = {
   newExpense: (data) => fromWeb(newExpenseState({ groupId: data.groupId, participants: ids(selectable({ people: data.people, keep: [] })), viewer: data.viewer, defaultCurrency: data.defaultCurrency, prefill: {} })),
   fromExpense: (data) => fromWeb(stateFromExpense({ expense: data.expense, documents: data.documents, participants: ids(data.people) })),
@@ -77,8 +90,8 @@ const calls: BridgeCalls = {
     attribution: attributionLine({ addedBy: data.addedBy, editedBy: data.editedBy }),
   }),
   title: (data) => titleWithVendor(data),
-  day: (data) => formatDay(data.date),
-  month: (data) => formatMonth(data.month, data.style),
+  day: (data) => orText(data.date, formatDay),
+  month: (data) => orText(data.month, (month) => formatMonth(month, data.style)),
   activities: (list) => {
     const now = new Date()
     const labels = new Map<string, string>(DATE_GROUPS)
@@ -88,8 +101,8 @@ const calls: BridgeCalls = {
       // A type from a newer server has no wording in this bundle yet.
       parts: known.has(a.type) ? activityParts(a) : [{ text: a.actorName ?? 'Someone', strong: true }, { text: ' made a change', strong: false }],
       group: labels.get(dateGroup(new Date(a.time), now)) ?? '',
-      date: formatMoment.date(a.time),
-      time: formatMoment.time(a.time),
+      date: orText(a.time, formatMoment.date),
+      time: orText(a.time, formatMoment.time),
     }))
   },
   deleteConsequences: (data) => deleteConsequences(data),
@@ -98,7 +111,7 @@ const calls: BridgeCalls = {
     const labels = new Map<string, string>(LIST_GROUPS)
     return data.dates.map((date) => labels.get(listGroup({ date, today })) ?? '')
   },
-  moment: (data) => formatMoment.dateTime(data.time),
+  moment: (data) => orText(data.time, formatMoment.dateTime),
   labels: () => ({ splitModes: SPLIT_MODE_LABELS, recurrences: RECURRENCE_LABELS }),
   supported: () => ({ kinds: EXPENSE_KINDS, splitModes: SPLIT_MODES, recurrences: RECURRENCES }),
   register: (data) => {
