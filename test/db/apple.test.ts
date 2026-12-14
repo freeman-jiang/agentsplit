@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as auth from '../../db/schema/auth'
 import { APPLE_MANUAL_REVOKE } from '~/shared/account'
 import { APPLE_ISSUER, APPLE_REVOKE_URL, APPLE_TOKEN_URL, appleRevoker, startAppleSignIn, type AppleSignIn } from '~/server/auth/apple'
+import { accessText } from '~/server/activity'
 import { sessionPrincipal } from '~/server/auth/session'
 import { openToken, protectStoredTokens, sealToken } from '~/server/auth/stored-tokens'
 import { makeDb } from '~/server/core/db'
@@ -644,5 +645,16 @@ describe('blank names', () => {
       [bound.id, participantNameOf('')],
       [friend.id, 'Fay Friend'],
     ])
+  })
+
+  it('show as participantNameOf shows them in the access texts that history keeps', () => {
+    const unnamed = participantNameOf('')
+    expect([
+      accessText.joined(''),
+      accessText.bound({ member: '  ', participant: 'Pat' }),
+      accessText.role({ name: '', role: 'admin' }),
+      accessText.left(' '),
+      accessText.removed(''),
+    ]).toEqual([`${unnamed} joined`, `Member identity of ${unnamed} bound to Pat`, `${unnamed} made an admin`, `${unnamed} left`, `${unnamed} removed`])
   })
 })
