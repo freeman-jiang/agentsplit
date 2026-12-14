@@ -11,7 +11,7 @@ AgentSplit v2 uses self-hosted Better Auth with Google as its identity provider,
 - Only a verified email gives access. A session of an unverified account is refused.
 - The sign-in page keeps the requested page in `next`. The server accepts only same-origin callback paths, so a link such as `/\evil.example` is refused.
 - Better Auth rate-limits its own routes, with the counters in PostgreSQL.
-- New accounts have no daily cap (Freeman, 2026-12-07). Better Auth's per-address rate limits above still apply.
+- New accounts have no daily cap. Better Auth's per-address rate limits above still apply.
 
 ## Sign in with Apple
 

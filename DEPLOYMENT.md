@@ -1,22 +1,22 @@
 # Deploying AgentSplit
 
-AgentSplit runs at https://agentsplit.net on its own NixOS host: a GCE e2-micro in GCP's free tier, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. It has served production there since 2026-11-08. `deploy-host` deploys it, and the dev box pulls its backups. The previous Coolify stack on the Oracle host was removed on 2026-11-16 ("Previous hosting: Coolify (removed)" below).
+AgentSplit runs at https://agentsplit.net on its own NixOS host: a small shared-core VM on GCE, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. It has served production there since 2026-11-08. `deploy-host` deploys it, and the dev box pulls its backups. The previous Coolify stack on a shared host was removed on 2026-11-16 ("Previous hosting: Coolify (removed)" below).
 
 ## Production data preservation
 
-AgentSplit holds real household data. Never reset, truncate, reseed, destructively migrate or delete production records as part of development, deployment or testing. Ask Freeman before every production write, deploy, or merge into `main`. Take a verified backup before each production step. Production checks write only in the group **AgentSplit test**, never in a household group.
+AgentSplit holds real household data. Never reset, truncate, reseed, destructively migrate or delete production records as part of development, deployment or testing. Ask the owner before every production write, deploy, or merge into `main`. Take a verified backup before each production step. Production checks write only in the group **AgentSplit test**, never in a household group.
 
 Automated tests use disposable local databases and synthetic accounts. They never sign in with a real Google account.
 
 ## The host
 
-The host is a GCE e2-micro (x86_64, 2 shared vCPUs at about a quarter of a core sustained, 1 GB of memory, a 30 GB pd-standard disk) in us-west1, in GCP's free tier, that runs NixOS from this flake. The VM runs only AgentSplit, so a compromised or overloaded AgentSplit touches no other app. The same flake builds the host for EC2 (`agentsplit-ec2`, a t4g.small) and installs on any cloud VM, so a move to another provider is a reinstall and a restore (below).
+The host is a small shared-core GCE VM (x86_64, 2 shared vCPUs at about a quarter of a core sustained, 1 GB of memory, a 30 GB standard persistent disk) that runs NixOS from this flake. The VM runs only AgentSplit, so a compromised or overloaded AgentSplit touches no other app. The same flake builds the host for EC2 (`agentsplit-ec2`, a small Graviton instance) and installs on any cloud VM, so a move to another provider is a reinstall and a restore (below).
 
-The dots repository creates the VM, its network, its tailnet access, the tunnel and the R2 bucket; this repository holds everything that runs on the host.
+A separate, private infrastructure repository creates the VM, its network, its tailnet access, the tunnel and the R2 bucket. This repository holds everything that runs on the host.
 
 ### What runs on the host
 
-The host has no open inbound port. Cloudflare Tunnel brings the public traffic in, and Tailscale SSH is the only admin path.
+The host has no open inbound port. Cloudflare Tunnel brings the public traffic in, and Tailscale SSH is the only admin path. In the commands in this file, `<app host>` is the host's tailnet name.
 
 | Unit | What it does |
 | --- | --- |
@@ -34,7 +34,7 @@ The files: `nix/package.nix` (the build), `nix/module.nix` (`services.agentsplit
 
 ### Memory budget
 
-The e2-micro has 1 GB, of which the kernel leaves about 940 MB. The VM test (`nix/vm-test.nix`) boots the host's modules in a VM of 1 GB and prints the use after the migrations, a dump and a restore.
+The VM has 1 GB, of which the kernel leaves about 940 MB. The VM test (`nix/vm-test.nix`) boots the host's modules in a VM of 1 GB and prints the use after the migrations, a dump and a restore.
 
 | Part | Measured (VM test) | Limit |
 | --- | --- | --- |
@@ -64,26 +64,26 @@ The secrets are root-only files in `/etc/agentsplit/`. They are never in the Nix
 
 On GCE, the first join takes its auth key from the instance metadata, not from a file ("First install").
 
-The source of each file is a sops file in the dots repository, which the dev box decrypts. The copy goes over Tailscale SSH, through stdin:
+The source of each file is a sops file in the infrastructure repository, which the dev box decrypts. The copy goes over Tailscale SSH, through stdin:
 
-| File on the host | Source in dots |
+| File on the host | Source in the infrastructure repository |
 | --- | --- |
-| `agentsplit.env` | `secrets/agentsplit.env` |
-| `cloudflared.env` | `secrets/agentsplit-cloudflared.env` |
-| `root-password-hash` | the key `root_password_hash` in `secrets/agentsplit-host.yaml` |
+| `agentsplit.env` | `<app env file>` |
+| `cloudflared.env` | `<tunnel env file>` |
+| `root-password-hash` | the key `root_password_hash` in `<host secrets file>` |
 
 ```sh
-sops -d secrets/agentsplit.env | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/agentsplit.env'
-sops -d secrets/agentsplit-cloudflared.env | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
-sops -d --extract '["root_password_hash"]' secrets/agentsplit-host.yaml | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
-ssh root@agentsplit systemctl restart agentsplit agentsplit-tunnel
+sops -d <app env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/agentsplit.env'
+sops -d <tunnel env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
+sops -d --extract '["root_password_hash"]' <host secrets file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
+ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
 ```
 
-We chose a copied file over sops-nix. sops-nix needs a decryption key on the host, a recipient for each host in dots, and a new flake input. A copied file needs none of these, works on every provider, and has the same exposure on the host: a root-only file on its disk. To change a secret, change it in dots, copy the file again, and restart the service.
+We chose a copied file over sops-nix. sops-nix needs a decryption key on the host, a recipient for each host in the infrastructure repository, and a new flake input. A copied file needs none of these, works on every provider, and has the same exposure on the host: a root-only file on its disk. To change a secret, change it in the infrastructure repository, copy the file again, and restart the service.
 
 ### Network, DNS and time on GCE
 
-The dots side gives the VM its own VPC with no ingress rule. The VM has an internal IPv4 address and an external IPv6 address, and no external IPv4 address: GCE bills one, and the billing account's free hours go to another VM. Every outbound dependency (cloudflared's edge, Tailscale, R2, Google sign-in and `cache.nixos.org`) answers over IPv6, and `nix/host/gce.nix` sets cloudflared to IPv6. The host never fetches from GitHub, which has no IPv6 address: `deploy-host` copies the system from the dev box. The dev box has no IPv6 address, so Tailscale connects the two through a DERP relay. Egress is open only on TCP 443, TCP and UDP 7844 (cloudflared), UDP 3478 and UDP 41641 (Tailscale), with the same rules for IPv4 and IPv6. The GCE metadata server, `169.254.169.254`, is the DNS resolver that DHCP gives and the time server (`nix/host/gce.nix`); the VPC firewall does not filter traffic to it. The host keeps that resolver (`--accept-dns=false`): the firewall allows no DNS to the internet, so a resolver from the tailnet would break name lookups. The VM's service account has no roles: the host reads only its own metadata, which needs none. The instance metadata sets `serial-port-enable=TRUE` and `block-project-ssh-keys=TRUE`; the host runs no sshd and no guest agent, so no SSH key in the metadata opens a way in.
+The infrastructure repository gives the VM its own VPC with no ingress rule. The VM has an internal IPv4 address and an external IPv6 address, and no external IPv4 address, because GCE bills one. Every outbound dependency (cloudflared's edge, Tailscale, R2, Google sign-in and `cache.nixos.org`) answers over IPv6, and `nix/host/gce.nix` sets cloudflared to IPv6. The host never fetches from GitHub, which has no IPv6 address: `deploy-host` copies the system from the dev box. The dev box has no IPv6 address, so Tailscale connects the two through a DERP relay. Egress is open only on TCP 443, TCP and UDP 7844 (cloudflared), UDP 3478 and UDP 41641 (Tailscale), with the same rules for IPv4 and IPv6. The GCE metadata server, `169.254.169.254`, is the DNS resolver that DHCP gives and the time server (`nix/host/gce.nix`); the VPC firewall does not filter traffic to it. The host keeps that resolver (`--accept-dns=false`): the firewall allows no DNS to the internet, so a resolver from the tailnet would break name lookups. The VM's service account has no roles: the host reads only its own metadata, which needs none. The instance metadata sets `serial-port-enable=TRUE` and `block-project-ssh-keys=TRUE`; the host runs no sshd and no guest agent, so no SSH key in the metadata opens a way in.
 
 ### Receipts on R2
 
@@ -120,7 +120,7 @@ Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit
 
 ## Deploy
 
-1. Get Freeman's approval for the deploy.
+1. Get the owner's approval for the deploy.
 2. Take a verified backup ("Backups" below).
 3. If the deploy adds migrations, rehearse them on the backup: restore its dump into a throwaway PostgreSQL 18 database on the dev box, run `DATABASE_URL=<throwaway database> bun db/migrate.ts`, check that it ends with `Migrations applied`, and drop the database. This is the only use of a production backup outside a restore. Restore and migrate as a role that is not a superuser, connected as that role: `createuser rehearse`, `createdb --owner=rehearse <throwaway database>`, then `pg_restore --username=rehearse --no-owner --no-acl --exit-on-error --dbname=<throwaway database> agentsplit.dump` ("Dumps are untrusted", below).
 4. Merge the change into `main` and push it.
@@ -129,12 +129,12 @@ Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit
 `deploy-host` refuses a tree with uncommitted changes and a commit that is not on GitHub: the host records the deployed commit, and the weekly update rebuilds it. It builds the host on the dev box with `nixpkgs-host` at the head of `nixos-26.11`, copies it over Tailscale SSH, and activates it without making it the boot default. The host fetches what it can from the NixOS binary cache. When `agentsplit.service` runs and `/api/health` answers, it makes the new system the boot default. If the health check fails, a reboot or this command returns to the previous system:
 
 ```sh
-ssh root@agentsplit /nix/var/nix/profiles/system/bin/switch-to-configuration switch
+ssh root@<app host> /nix/var/nix/profiles/system/bin/switch-to-configuration switch
 ```
 
 To go back after a completed deploy, use `nix-env --profile /nix/var/nix/profiles/system --rollback`, then the same command. A rollback does not undo migrations.
 
-The GCE host is x86_64 and the dev box is aarch64. Nix builds the host under emulation (`boot.binfmt.emulatedSystems` in dots), and most paths come from the binary cache; the app's build is the slow part. Without emulation, `deploy-host` stops at once with the message `this machine cannot build x86_64-linux`. A new kernel takes effect at the next boot; `deploy-host` says so, and the weekly update reboots for it.
+The GCE host is x86_64 and the dev box is aarch64. Nix builds the host under emulation (`boot.binfmt.emulatedSystems` in the dev box's configuration), and most paths come from the binary cache; the app's build is the slow part. Without emulation, `deploy-host` stops at once with the message `this machine cannot build x86_64-linux`. A new kernel takes effect at the next boot; `deploy-host` says so, and the weekly update reboots for it.
 
 At each start, the server applies the new SQL migrations from `MIGRATIONS_DIR` before it takes requests, all of them in one transaction: a deploy that adds several migrations applies all or none, and holds their table locks until the commit. A failed migration stops the start, and so does a migration that waits more than 5 seconds for a lock (`lock_timeout`): stop the query that holds it, then start again. Then the health check (`/api/health`, which runs `SELECT 1`) must pass. `/api/health/liveness` answers without the database.
 
@@ -153,7 +153,7 @@ Migration 0012 adds `receipts.bytes`. The receipts stored before it keep 0, so t
 With `AGENTSPLIT_MAINTENANCE=1`, the server answers 503 with `Retry-After: 300` to every request except the health checks (`/api/health`, `/api/health/readiness` and `/api/health/liveness`): a maintenance page for browsers, a JSON error for other clients. The hourly job pauses. The server still starts, migrates and passes its health check, so nothing writes to the database.
 
 1. Set `AGENTSPLIT_MAINTENANCE=1` in the host's `agentsplit.env` ("Secrets on the host").
-2. Run `ssh root@agentsplit systemctl restart agentsplit`. The tunnel and the health checks stay up.
+2. Run `ssh root@<app host> systemctl restart agentsplit`. The tunnel and the health checks stay up.
 3. Do the work.
 4. Clear `AGENTSPLIT_MAINTENANCE`, and restart the server again.
 
@@ -167,9 +167,9 @@ The host's operating system follows `nixos-26.11`, a release branch that gets on
 direnv exec . deploy-host --update
 ```
 
-`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.11`. The app, its Bun and its dependencies come from the locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host (Freeman, 2026-11-18: a reboot is too high a cost). A new kernel becomes the boot default and waits for the next reboot, which a person starts; the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
+`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.11`. The app, its Bun and its dependencies come from the locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host, because a reboot costs too much. A new kernel becomes the boot default and waits for the next reboot, which a person starts; the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
 
-The dots side runs it from a systemd timer on the dev box, once a week at a quiet time (Tuesday 19:00 UTC, 03:00 in Shanghai), in `~/projects/agentsplit`, and reports a failure. The checkout's own state does not matter: `--update` builds from Git.
+A systemd timer on the dev box runs it once a week at a quiet time, in a checkout of this repository, and reports a failure. The checkout's own state does not matter: `--update` builds from Git.
 
 NixOS 26.11 ends its support on 2027-06-30. Before then, move `hostNixpkgs` in `flake.nix` and the `nixpkgs-host` input to the next release, run the VM test, and deploy. The move is a deploy, not a weekly update: a release can remove options, so the deployed commit may not build on the next release. The move to 26.11 removed `services.journald.extraConfig`, so `--update` from a checkout with the move fails on an older deployed commit until the move is deployed.
 
@@ -180,12 +180,12 @@ A release with a new glibc changes the collation version of PostgreSQL's `en_US.
 The host dumps the database every hour into `/var/backup/agentsplit/` and keeps 3 days. The user `agentsplit-backup` can read the dumps and nothing else: it has no database role. It pulls the newest dump this way:
 
 ```sh
-ssh agentsplit-backup@agentsplit agentsplit-latest-dump > agentsplit.dump
+ssh agentsplit-backup@<app host> agentsplit-latest-dump > agentsplit.dump
 ```
 
 `agentsplit-latest-dump` fails when the newest dump is older than 150 minutes, so a stopped timer fails the pull.
 
-The nightly job `agentsplit-backup nixos` runs on the dev box from the dots flake (`devbox/bin/agentsplit-backup`, timer `agentsplit-backup.timer`). It pulls the newest dump from the host as `agentsplit-backup`, reads every receipt object from R2 with its own read-only R2 token, and writes both to `~/backups/agentsplit/<UTC date>/`. It checks the dump in the dev box's restore sandbox (dots `nix/modules/agentsplit-restore-check.nix`): a unit with no network, no home folder and no credentials restores it as a role that is not a superuser and checks the ledger. The job keeps 60 days. restic copies the home folder hourly. A failure writes an error to the log `agentsplit-backup`, and the alert "AgentSplit backup failed" watches it. A failed unit on the host writes a warning to the same log.
+A nightly job on the dev box, from the infrastructure repository, makes the backup. It pulls the newest dump from the host as `agentsplit-backup`, reads every receipt object from R2 with its own read-only R2 token, and writes both to `<backup folder>/<UTC date>/`. It checks the dump in the dev box's restore sandbox: a unit with no network, no home folder and no credentials restores it as a role that is not a superuser and checks the ledger. The job keeps 60 days. restic copies the home folder hourly. A failure writes an error to the backup's log, and an alert watches it. A failed unit on the host writes a warning to the same log.
 
 ### Dumps are untrusted
 
@@ -194,19 +194,19 @@ The host serves the internet, so treat every dump as hostile. A dump can hold a 
 ### Restore a dump on the host
 
 1. Turn on the maintenance switch on the host.
-2. Stop the server: `ssh root@agentsplit systemctl stop agentsplit`.
-3. Make an empty database: `ssh root@agentsplit 'sudo -u postgres dropdb agentsplit && sudo -u postgres createdb --owner=agentsplit agentsplit'`. This deletes the host's data, so do it only with Freeman's approval and a verified backup.
+2. Stop the server: `ssh root@<app host> systemctl stop agentsplit`.
+3. Make an empty database: `ssh root@<app host> 'sudo -u postgres dropdb agentsplit && sudo -u postgres createdb --owner=agentsplit agentsplit'`. This deletes the host's data, so do it only with the owner's approval and a verified backup.
 4. Restore the dump into it as the server's role, connected as that role, as `agentsplit-delete-account` does ("Dumps are untrusted"):
 
    ```sh
-   ssh root@agentsplit 'systemd-run --quiet --wait --pipe --collect --property=DynamicUser=yes --property=User=agentsplit "$(command -v pg_restore)" --no-owner --no-acl --exit-on-error --dbname="postgresql://agentsplit@/agentsplit?host=/run/postgresql"' < ~/backups/agentsplit/<UTC date>/agentsplit.dump
+   ssh root@<app host> 'systemd-run --quiet --wait --pipe --collect --property=DynamicUser=yes --property=User=agentsplit "$(command -v pg_restore)" --no-owner --no-acl --exit-on-error --dbname="postgresql://agentsplit@/agentsplit?host=/run/postgresql"' < <backup folder>/<UTC date>/agentsplit.dump
    ```
 
 5. Compare the counts of `groups`, `expenses`, `activities` and `expense_payers` on the host with the backup's log line.
-6. Clear the maintenance switch, and start the server: `ssh root@agentsplit systemctl start agentsplit`.
+6. Clear the maintenance switch, and start the server: `ssh root@<app host> systemctl start agentsplit`.
 7. Check `/api/health`, the home page, a sign-in, an old receipt, and an MCP write in the group **AgentSplit test**.
 
-A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@agentsplit 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
+A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@<app host> 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
 
 ## Account deletion
 
@@ -219,7 +219,7 @@ To delete an account on request:
 3. Delete the account:
 
    ```sh
-   ssh root@agentsplit agentsplit-delete-account <email>
+   ssh root@<app host> agentsplit-delete-account <email>
    ```
 
    The command runs as the server's database role, with the server's settings file for `BETTER_AUTH_SECRET` and the `APPLE_*` settings. It prints `Deleted account <user ID>. It left <n> group(s).` and exits 0. It also takes a user ID in place of the email. For an account with Sign in with Apple, it then asks Apple to revoke the sign-in, as Settings does, and prints `Apple revoked the Sign in with Apple tokens.` When Apple does not confirm, it prints why and the text to send to the person, and the deletion stays.
@@ -247,22 +247,22 @@ The server encrypts each provider refresh token that it stores and keeps no acce
 
 On GCE, the VM boots the host directly from an image of this flake, so nothing installs on the 1 GB machine. The image mounts the file systems by the labels `nixos` and `ESP`, as `nix/host/default.nix` does, and grows the root to the size of the boot disk at its first boot.
 
-1. On the dev box, in a clean checkout of a pushed commit, build the image. The dev box needs x86_64 emulation (dots). The build VM runs the dev box's own QEMU (`agentsplit.imageBuildPackages` in `flake.nix`), so the image builds only on aarch64-linux, in about 3 minutes.
+1. On the dev box, in a clean checkout of a pushed commit, build the image. The dev box needs x86_64 emulation. The build VM runs the dev box's own QEMU (`agentsplit.imageBuildPackages` in `flake.nix`), so the image builds only on aarch64-linux, in about 3 minutes.
 
    ```sh
    direnv exec . nix build .#packages.x86_64-linux.agentsplit-gce-image
    ```
 
    The image is `result/agentsplit-gce.raw.tar.gz`: one sparse `disk.raw` of 8 GiB in a gzip tar, the form that `google_compute_image` (`raw_disk`) takes. It holds no secret.
-2. The dots side uploads the file to a temporary GCS bucket, makes a custom image with the guest OS feature `UEFI_COMPATIBLE`, and creates the e2-micro from it: 30 GB pd-standard boot disk, Shielded VM with Secure Boot off (the GRUB of NixOS is not signed) and vTPM and integrity monitoring on, the network above, and a service account with no roles.
-3. The dots side sets the instance metadata attribute `tailscale-auth-key` to a single-use auth key that is valid for ten minutes, from the dev box (`infra/bin/tailscale-auth-key`). Never put the key in OpenTofu, its state or a file.
+2. The infrastructure repository uploads the file to a temporary GCS bucket, makes a custom image with the guest OS feature `UEFI_COMPATIBLE`, and creates the VM from it: a 30 GB standard persistent boot disk, Shielded VM with Secure Boot off (the GRUB of NixOS is not signed) and vTPM and integrity monitoring on, the network above, and a service account with no roles.
+3. The infrastructure repository sets the instance metadata attribute `tailscale-auth-key` to a single-use auth key that is valid for ten minutes. Never put the key in OpenTofu, its state or a file.
 4. At boot, `agentsplit-tailscale-join.service` sees that Tailscale needs a login, and reads `http://metadata.google.internal/computeMetadata/v1/instance/attributes/tailscale-auth-key` with the header `Metadata-Flavor: Google`. It polls with a growing pause up to 60 seconds until the attribute exists. Then it runs `tailscale up --auth-key=file:/dev/stdin --ssh --hostname=agentsplit --advertise-tags=tag:app --accept-dns=false` with the key on stdin. The key never goes to the disk or the journal. The unit stops once the node is logged in.
 5. Under Tailnet Lock, sign the new node key on the dev box: `sudo tailscale lock sign nodekey:<key>`.
-6. The dots side removes the `tailscale-auth-key` attribute. If the key expired before the join, set a new one; the unit still polls.
-7. Check the access and record the host key once: `ssh -o StrictHostKeyChecking=accept-new root@agentsplit true`. Tailscale has already authenticated the machine, so the first key is safe to accept.
-8. Copy `agentsplit.env`, `cloudflared.env` and `root-password-hash` ("Secrets on the host"). Set `AGENTSPLIT_MAINTENANCE=1` until the data is in. Then run `ssh root@agentsplit systemctl reset-failed agentsplit` and `ssh root@agentsplit systemctl restart agentsplit agentsplit-tunnel`. Without the files, the server failed five times at boot and hit its start limit (ten starts in ten minutes). The limit stays on purpose: it stops a crash loop on a quarter of a core and leaves a failed unit for the backup's check to report.
+6. The infrastructure repository removes the `tailscale-auth-key` attribute. If the key expired before the join, set a new one; the unit still polls.
+7. Check the access and record the host key once: `ssh -o StrictHostKeyChecking=accept-new root@<app host> true`. Tailscale has already authenticated the machine, so the first key is safe to accept.
+8. Copy `agentsplit.env`, `cloudflared.env` and `root-password-hash` ("Secrets on the host"). Set `AGENTSPLIT_MAINTENANCE=1` until the data is in. Then run `ssh root@<app host> systemctl reset-failed agentsplit` and `ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel`. Without the files, the server failed five times at boot and hit its start limit (ten starts in ten minutes). The limit stays on purpose: it stops a crash loop on a quarter of a core and leaves a failed unit for the backup's check to report.
 9. Run `direnv exec . deploy-host` ("Deploy"). It moves the host to the newest `nixos-26.11` and makes the commit the boot default.
-10. Check that no unit failed: `ssh root@agentsplit systemctl --failed`.
+10. Check that no unit failed: `ssh root@<app host> systemctl --failed`.
 
 If the join fails, read the boot on the serial port (`gcloud compute instances get-serial-port-output`). Before step 8 root has no password, so the interactive serial console does not log in; delete the VM and create it again from the image, because it holds no data yet. After step 8, the way in when Tailscale fails is the serial console, as root with the password in `secrets/agentsplit-host.yaml`.
 
@@ -276,7 +276,7 @@ On another provider:
 
 1. Write a hardware profile for the provider (a copy of `nix/host/gce.nix` or `nix/host/ec2.nix` with its disk and network drivers and its console), and add a configuration with it to `flake.nix` (`mkHost`). If its disk is not `/dev/nvme0n1`, set `disko.devices.disk.main.device` in the profile.
 2. Create a VM with UEFI, at least 1 GB of memory and a 20 GB disk, with any Linux and root SSH access from the dev box for the install only. nixos-anywhere boots an installer with kexec, which needs about 1 GB free; on a smaller VM, use the provider's image path as on GCE.
-3. Put the secret files in a local folder at `etc/agentsplit/`, with a one-time Tailscale auth key from `infra/bin/tailscale-auth-key` in dots as `tailscale-auth-key`.
+3. Put the secret files in a local folder at `etc/agentsplit/`, with a one-time Tailscale auth key as `tailscale-auth-key`.
 4. Run `nix run --inputs-from . nixpkgs#nixos-anywhere -- --flake .#<configuration> --extra-files <folder> root@<address>`.
 5. Under Tailnet Lock, sign the new node key on the dev box: `sudo tailscale lock sign nodekey:<key>`.
 6. Close the temporary SSH access, and delete `/etc/agentsplit/tailscale-auth-key` on the host.
@@ -288,27 +288,27 @@ R2 holds the receipts, and the tunnel does not depend on an address, so a move c
 
 ## Domain
 
-`BASE_URL` is `https://agentsplit.net` since 2026-11-09. Before that it was `https://agentsplit.freemanjiang.com`, which now answers a 308 to the same path on agentsplit.net, and `www.agentsplit.net` answers a 301 to the apex. The change made every person sign in again, because session cookies belong to one host, and every OAuth agent connect again, because the token audience is `<BASE_URL>/api/mcp`. API keys kept working once the agent used the new URL. The tunnel, DNS and redirect rules are in `infra/cloudflare` in dots.
+`BASE_URL` is `https://agentsplit.net` since 2026-11-09. Before that it was a subdomain of a personal domain, which now answers a 308 to the same path on agentsplit.net, and `www.agentsplit.net` answers a 301 to the apex. The change made every person sign in again, because session cookies belong to one host, and every OAuth agent connect again, because the token audience is `<BASE_URL>/api/mcp`. API keys kept working once the agent used the new URL. The tunnel, DNS and redirect rules are in the infrastructure repository.
 
-1. Install the new VM as in "First install", with `AGENTSPLIT_MAINTENANCE=1`. Tailscale names it `agentsplit-1` while the old host exists, so give that name to each command, for example `HOST_CONFIG=agentsplit-ec2 deploy-host root@agentsplit-1`.
-2. Get Freeman's approval, and turn on the maintenance switch on the old host.
+1. Install the new VM as in "First install", with `AGENTSPLIT_MAINTENANCE=1`. Tailscale gives it a second name while the old host exists (`<new host>` here), so give that name to each command, for example `HOST_CONFIG=agentsplit-ec2 deploy-host root@<new host>`.
+2. Get the owner's approval, and turn on the maintenance switch on the old host.
 3. Run `systemctl start agentsplit-db-dump` on the old host, and pull the dump.
 4. Restore it on the new host, as in steps 2 to 5 of "Restore a dump on the host".
 5. Stop the tunnel on the old host: `systemctl stop agentsplit-tunnel`. Two connectors of one tunnel share the traffic, so both hosts must never serve at the same time.
 6. Clear the maintenance switch on the new host, and start its server.
 7. Check the app as in step 7 of "Restore a dump on the host".
-8. Delete the old VM after Freeman's approval, and rename the new node to `agentsplit` in Tailscale.
+8. Delete the old VM after the owner's approval, and give the new node the old host's name in Tailscale.
 
 ## Preview
 
-There is no preview deployment. Freeman approved removing the Coolify preview on 2026-11-07. Review changes on a local dev server with synthetic data ("Dev server" in [docs/BUILDING.md](docs/BUILDING.md)).
+There is no preview deployment. The Coolify preview was removed. Review changes on a local dev server with synthetic data ("Dev server" in [docs/BUILDING.md](docs/BUILDING.md)).
 
 ## Previous hosting: Coolify (removed)
 
-From 2026-11-05 to 2026-11-08, production ran on Coolify on the shared Oracle host, built from a Compose file with the Docker Compose build pack. Freeman approved its removal on 2026-11-09, after a week of clean production on the NixOS host. On 2026-11-16 the Coolify application was deleted with its containers, volumes, networks and images. There is no rollback to Coolify. The rollback runbooks are in the Git history of this file, and the Compose file, the Dockerfile and its environment are in the Git history of the repository.
+From 2026-11-05 to 2026-11-08, production ran on Coolify on a shared host, built from a Compose file with the Docker Compose build pack. It was removed after a week of clean production on the NixOS host. On 2026-11-16 the Coolify application was deleted with its containers, volumes, networks and images. There is no rollback to Coolify. The rollback runbooks are in the Git history of this file, and the Compose file, the Dockerfile and its environment are in the Git history of the repository.
 
-The final copy of the stack is on the dev box, in `~/backups/agentsplit/coolify-final/`. Its `README.md` says how to restore it:
+The final copy of the stack is in the dev box's backup folder. Its `README.md` says how to restore it:
 
 - A `pg_dump` of the database `agentsplit` from the PostgreSQL 18 `db2`: the data at the move to the NixOS host on 2026-11-08.
 - A `pg_dump` of the database `agentsplit` from the PostgreSQL 17 `db` of the app before v2: the data at the cutover on 2026-11-05.
-- Every receipt object of the Garage bucket, with a manifest of sizes and SHA-256 hashes. The 13 objects are the same as production's in R2.
+- Every receipt object of the Garage bucket, with a manifest of sizes and SHA-256 hashes. The objects are the same as production's in R2.
