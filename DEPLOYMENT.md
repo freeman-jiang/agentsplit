@@ -234,7 +234,7 @@ The server encrypts each provider refresh token that it stores and keeps no acce
 
 1. Get the owner's approval for this run.
 2. Take a backup (Backups, above).
-3. Run the command on the app host. `<app host>` is its SSH address:
+3. Run the command:
 
    ```sh
    ssh root@<app host> agentsplit-protect-oauth-tokens
