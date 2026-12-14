@@ -139,18 +139,16 @@ if [ -z "$healthy" ]; then
   exit 1
 fi
 
+# Outbound dependencies answer only if the VM's network allows them (nix/check-egress.sh).
+if ! sh nix/check-egress.sh "$target"; then
+  echo "deploy-host: the new system runs, but a dependency does not answer from $target. It is not the boot default." >&2
+  echo "deploy-host: go back now with: ssh $target /nix/var/nix/profiles/system/bin/switch-to-configuration switch" >&2
+  exit 1
+fi
+
 ssh_target "nix-env --profile /nix/var/nix/profiles/system --set $system"
 activate boot
 echo "deploy-host: $target runs $rev and boots into it"
-
-# The VM's network, not this build, decides whether an outbound dependency
-# answers, so no test on the dev box sees a gap. Sign in with Apple has no IPv6
-# address: without IPv4 egress, each Apple sign-in hangs about two minutes and fails.
-if ssh_target "grep -q '^APPLE_TEAM_ID=' /etc/agentsplit/agentsplit.env" &&
-  ! ssh_target 'curl -fsS -o /dev/null --max-time 10 https://appleid.apple.com/auth/keys'; then
-  echo "deploy-host: $target cannot reach appleid.apple.com, so Sign in with Apple fails. Check its IPv4 egress (DEPLOYMENT.md, \"Network, DNS and time on GCE\")." >&2
-  exit 1
-fi
 
 # A new kernel, initrd or kernel modules take effect only at the next boot.
 booted="$(ssh_target 'readlink /run/booted-system/kernel /run/booted-system/initrd /run/booted-system/kernel-modules')"
