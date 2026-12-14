@@ -372,6 +372,20 @@ describe('Google sign-in with Apple on', () => {
     }
   })
 
+  it('signs one Google identity in as one person through the web and iPhone audiences', async () => {
+    const app = testApp({ pool: h.pool, settings: testSettings({ googleIosClientId: GOOGLE_IOS }), apple })
+    const send = (request: Request) => app.fetch(request)
+    const identity = { sub: 'g-both-audiences', email: 'both-audiences@example.com' }
+    const web = await signInWith({ provider: 'google', token: await googleIdToken({ ...identity, audience: GOOGLE_WEB }), send })
+    const phone = await signInWith({ provider: 'google', token: await googleIdToken({ ...identity, audience: GOOGLE_IOS }), send })
+    expect([web.status, phone.status]).toEqual([200, 200])
+    const [onWeb, onPhone] = await Promise.all([principalOf(web.cookie ?? ''), principalOf(phone.cookie ?? '')])
+    expect(onWeb?.userId).toBeDefined()
+    expect(onPhone?.userId).toBe(onWeb?.userId)
+    expect(await usersWithEmail(identity.email)).toHaveLength(1)
+    expect((await accountRows(onWeb?.userId ?? '')).map((row) => [row.providerId, row.accountId])).toEqual([['google', identity.sub]])
+  })
+
   it('keeps a Google user from before Apple on the same account, with the same session', async () => {
     const userId = await googleUser({ sub: 'g-before', email: 'before@example.com', name: 'Bea Before' })
     const first = await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-before', email: 'before@example.com' }) })
