@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import { expect, it } from 'vitest'
 import { APPLE_MANUAL_REVOKE } from '../src/shared/account'
+import { UPDATE_RECOMMENDED, UPDATE_REQUIRED } from '../src/shared/clients'
 
 async function bundle() {
   const context: { localStorage: object; AgentSplit?: { call: (name: string, argument: string) => string } } = {
@@ -100,4 +101,22 @@ it('says how to stop Sign in with Apple only when Apple did not confirm it after
   expect(call('appleNotice', { appleSignIn: 'none' })).toBeNull()
   // A server from before the field.
   expect(call('appleNotice', {})).toBeNull()
+})
+
+// The update screen locks the app, so only two readable build numbers may show it.
+it('asks for an update only when the published builds are readable and newer', async () => {
+  const call = await bundle()
+  const prompt = (build: string, minimum: string | null, recommended: string | null) => call('updatePrompt', { build, minimum, recommended })
+  const required = { prompt: 'required', message: UPDATE_REQUIRED }
+  const recommended = { prompt: 'recommended', message: UPDATE_RECOMMENDED }
+  const none = { prompt: 'none', message: null }
+  expect(prompt('1.261130.2359', '1.261201.1000', null)).toEqual(required)
+  expect(prompt('1.261130.2359', '1.261201', null)).toEqual(required)
+  expect(prompt('1.261205.1000', '1.261201.1000', '1.261210.1000')).toEqual(recommended)
+  expect(prompt('1.261201.1000', '1.261201.1000', '1.261201.1000')).toEqual(none)
+  expect(prompt('1.270101.0000', '1.261201.1000', '1.261210.1000')).toEqual(none)
+  // A server from before the gate, or values that the app cannot read.
+  expect(prompt('1.261130.2359', null, null)).toEqual(none)
+  for (const bound of ['', 'latest', '1.261201.1000 ', '-1', '1..2', '1.2.3.4']) expect(prompt('1.261130.2359', bound, bound)).toEqual(none)
+  for (const build of ['', 'dev', '1.0-beta']) expect(prompt(build, '1.261201.1000', '1.261210.1000')).toEqual(none)
 })

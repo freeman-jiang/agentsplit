@@ -172,8 +172,9 @@ enum Api {
                 static let rate = Reason(rawValue: "rate")
                 static let precondition = Reason(rawValue: "precondition")
                 static let busy = Reason(rawValue: "busy")
+                static let update = Reason(rawValue: "update")
                 /** The values this version knows. A newer server may send others. */
-                static let known: [Reason] = [.state, .rate, .precondition, .busy]
+                static let known: [Reason] = [.state, .rate, .precondition, .busy, .update]
             }
         }
 
@@ -3315,6 +3316,20 @@ enum Limits {
     static let sessionDays = 7
 }
 
+/** The request headers that name this app's platform, version and build (src/shared/clients.ts). */
+enum ClientHeaders {
+    static let platform = "AgentSplit-Client-Platform"
+    static let version = "AgentSplit-Client-Version"
+    static let build = "AgentSplit-Client-Build"
+}
+
+/** The headers of an RPC answer that publish the supported builds (src/shared/clients.ts). */
+enum BuildHeaders {
+    static let minimum = "AgentSplit-Minimum-Build"
+    static let recommended = "AgentSplit-Recommended-Build"
+    static let storeUrl = "AgentSplit-Update-URL"
+}
+
 enum Bridge {
 
     struct FormDocument: Codable, Hashable, Sendable, Identifiable {
@@ -3936,6 +3951,48 @@ enum Bridge {
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encodeIfPresent(signInProviders, forKey: .signInProviders)
+                }
+            }
+        }
+
+        enum UpdatePrompt: BridgeCall {
+            static let tag = "updatePrompt"
+
+            struct Input: Codable, Hashable, Sendable {
+                var build: String
+                var minimum: String? = nil
+                var recommended: String? = nil
+                private enum CodingKeys: String, CodingKey { case build = "build"; case minimum = "minimum"; case recommended = "recommended" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(build, forKey: .build)
+                    try container.encode(minimum, forKey: .minimum)
+                    try container.encode(recommended, forKey: .recommended)
+                }
+            }
+
+            struct Output: Codable, Hashable, Sendable {
+                var prompt: Bridge.Calls.UpdatePrompt.Output.Prompt
+                var message: String? = nil
+                private enum CodingKeys: String, CodingKey { case prompt = "prompt"; case message = "message" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(prompt, forKey: .prompt)
+                    try container.encode(message, forKey: .message)
+                }
+
+                struct Prompt: RawRepresentable, Codable, Hashable, Sendable {
+                    let rawValue: String
+                    init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
+                    static let required = Prompt(rawValue: "required")
+                    static let recommended = Prompt(rawValue: "recommended")
+                    static let none = Prompt(rawValue: "none")
+                    /** The values this version knows. A newer server may send others. */
+                    static let known: [Prompt] = [.required, .recommended, .none]
                 }
             }
         }

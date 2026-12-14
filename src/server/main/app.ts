@@ -6,6 +6,7 @@ import { Context, Layer } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
 import type pg from 'pg'
+import { BUILD_HEADERS, IOS_BUILDS, type Builds } from '../../shared/clients'
 import { todayUtc } from '../../shared/dates'
 import { REQUEST_ID_RESPONSE_HEADER } from '../../shared/ids'
 import { MCP_PATH } from '../../shared/mcp'
@@ -20,6 +21,7 @@ import { originAllowed } from '../auth/origin'
 import { requestSession } from '../auth/session'
 import type { Bucket } from '../bucket'
 import type { CallName, WithDb } from '../calls'
+import { clientCensus } from '../clients'
 import { withBufferedBody } from '../core/body'
 import type { AppSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
@@ -44,7 +46,7 @@ import { HEALTH_PATHS, LIVENESS_PATH, livenessResponse, readinessResponse, robot
 import { downloadReceipt, downloadReceiptArchive, putUpload, uploadReceipt } from '../receipt-routes'
 import { removeStaleUploads } from '../receipt-uploads'
 import { materializeDue } from '../recurring'
-import { Api, AppConfig, AuthMiddlewareLive, ReceiptBucket, RpcRequest, SignIn } from '../rpc'
+import { Api, AppConfig, AuthMiddlewareLive, Clients, ReceiptBucket, RpcRequest, SignIn } from '../rpc'
 import { purgeDeletedReceipts } from '../storage'
 
 /** The largest body of each route that reads it whole. The largest RPC call, an expense with every field full, is well below its limit. */
@@ -66,6 +68,8 @@ export type Platform = {
   readonly assets: (request: Request) => Promise<Response>
   /** Sign in with Apple as server.ts started it, or null when the Apple settings are unset. */
   readonly apple: AppleSignIn | null
+  /** The supported iPhone builds; IOS_BUILDS unless a test sets others. */
+  readonly iosBuilds?: Builds
 }
 
 export function createApp(platform: Platform) {
@@ -76,6 +80,14 @@ export function createApp(platform: Platform) {
   const documents = documentHeaders({ receiptOrigin: receiptDownloads.mode === 'redirect' ? receiptDownloads.origin : undefined })
   /** A response of a route that keeps the document headers, though it may not be HTML: a static file or a receipt route. */
   const asDocument = async (response: Response | Promise<Response>) => secured({ response: await response, headers: documents })
+  const iosBuilds = platform.iosBuilds ?? IOS_BUILDS
+  /** The builds of the apps that call RPC, which the hourly job logs. */
+  const census = clientCensus()
+  /** The headers that publish the supported builds on every RPC answer, so an app learns a new minimum from any call (docs/CLIENT-COMPATIBILITY.md). */
+  const buildHeaders = Object.entries(BUILD_HEADERS).flatMap(([key, header]) => {
+    const value = iosBuilds[key as keyof Builds]
+    return value === null ? [] : [[header, value] as const]
+  })
 
   // Built once: the RPC server's shared fiber must not belong to any one
   // request. Per-request state (the database connection) arrives in each
@@ -86,6 +98,7 @@ export function createApp(platform: Platform) {
       Layer.provide(AuthMiddlewareLive),
       Layer.provide(RpcSerialization.layerJson),
       Layer.provide(Layer.succeed(AppConfig, { baseUrl, secret })),
+      Layer.provide(Layer.succeed(Clients, { builds: iosBuilds, census })),
       Layer.provide(Layer.succeed(ReceiptBucket, bucket)),
       Layer.provide(
         Layer.succeed(SignIn, {
@@ -226,6 +239,7 @@ export function createApp(platform: Platform) {
           await work(withDb).catch((error: unknown) => console.error(`${call.name}: work after the commit failed`, { requestId: call.requestId }, error))
         // The error page shows this ID, and the server logs each failed call with it (AuthMiddlewareLive).
         response.headers.set(REQUEST_ID_RESPONSE_HEADER, requestId)
+        for (const [header, value] of buildHeaders) response.headers.set(header, value)
         return response
       })
     }
@@ -289,7 +303,8 @@ export function createApp(platform: Platform) {
      * go on, and the next run tries it again.
      * It also removes stale upload targets, the objects of deleted receipts
      * that are still in storage, expired DPoP replay rows and expired
-     * idempotency keys, and warns when the Apple web secret gets old. Each step runs
+     * idempotency keys, warns when the Apple web secret gets old, and logs the
+     * RPC calls of each app build (src/server/clients.ts). Each step runs
      * on its own, so one that fails is logged and the others still run. It
      * pauses in maintenance, so nothing writes then.
      */
@@ -297,6 +312,8 @@ export function createApp(platform: Platform) {
       if (config.maintenance) return
       const appleProblem = apple && appleSecretAgeProblem({ apple, now: time })
       if (appleProblem) console.error(`Hourly job: ${appleProblem}`)
+      const builds = census.report()
+      if (builds) console.log(`Hourly job: RPC calls by app build in the last hour: ${builds}`)
       const steps: readonly [string, () => Promise<number>][] = [
         [
           'recurring expenses created',

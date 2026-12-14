@@ -53,6 +53,33 @@ These changes need the three steps:
 
 When the check fails, do not change the frozen file. Follow expand and contract instead.
 
+## Version gate
+
+The version gate ends the support of an old build in a controlled way. Without it, the only way to remove something that an old build uses is to wait until nobody runs that build.
+
+### How it works
+
+1. The app names its platform, version and build in three request headers on every call (`CLIENT_HEADERS` in `src/shared/clients.ts`). `Client.authorize` in `Client.swift` sets them, so every request carries them.
+2. The server reads them in one place, `AuthMiddlewareLive` (`clientOf` in `src/server/clients.ts`). A browser or an agent sends none. A header that is not a known platform and a build number counts as none.
+3. The server counts the RPC calls of each build, and the hourly job logs the count: `Hourly job: RPC calls by app build in the last hour: ios 1.0 (1.261213.2200): 42`. Read this log before you raise the minimum.
+4. Every RPC answer publishes the supported builds in its headers (`BUILD_HEADERS`): the minimum build, the recommended build and the App Store page. The values are the constants in `IOS_BUILDS`. A header is absent while its value is null.
+5. The app reads these headers from each successful answer, and the bundle decides (`updatePrompt`). A build below the minimum shows only the update screen. A build below the recommended build shows a prompt that the person can dismiss. The prompt comes back only for a newer recommended build.
+6. The server also refuses every signed-in read and write of a build below the minimum. It answers `Invalid` with the reason `update` and the update text. Every read and write declares `Invalid`, so the build shows that text even if its update screen did not open. `session.me` and the public reads still answer, so the app can start and show its update screen. A build from before the gate sends no headers, so the server cannot recognize it and never refuses it. Only the frozen contract (`ios/contracts/1.json`) protects those builds.
+
+The values travel in headers, not in an answer body. Headers have no schema, so they work for every build, and also when a body does not decode. The app gets them with every call, without an extra request.
+
+The gate cannot lock an app out by mistake. A missing, unreadable or unreachable value gates nothing. Only two readable build numbers, with the build below the minimum, show the update screen. The server compares the same way.
+
+### Change the supported builds
+
+1. Read the hourly census of the last weeks. Find the builds that people still use.
+2. Set `recommended` in `IOS_BUILDS` to the newest build when its phased release is complete. Before that, people with automatic updates can still be on the old build.
+3. Set `minimum` only to remove something that older builds need, or to stop a build with a harmful defect. Both values must be builds with a frozen contract. `test/ios-compat.test.ts` checks this.
+4. Set `storeUrl` to the app's App Store page. Without it, the update screen shows no button.
+5. In the same pull request, delete the frozen contracts of the builds below the new minimum. The check stops at the minimum, so the contract step of expand and contract can then remove what only those builds used.
+
+A build from Xcode has the build number `1`, so it is below every released minimum. To run a developer build against a server with a minimum, set `CURRENT_PROJECT_VERSION` to a build at or above it.
+
 ## Release practice
 
 1. Before each upload, freeze the build's contract: `bun scripts/ios-compat.ts freeze <build number>`. Commit `ios/contracts/<build number>.json`. `scripts/ios-release.ts` refuses a build without a frozen contract in the commit (`HEAD`) that matches the checkout. A staged or changed copy does not count.
@@ -68,4 +95,5 @@ When the check fails, do not change the frozen file. Follow expand and contract 
 - Stripe, [APIs as infrastructure: future-proofing Stripe with versioning](https://stripe.com/blog/api-versioning): new endpoints and fields are safe; a removed or retyped field breaks a client.
 - Swift Forums, [How to define "unfrozen" enums?](https://forums.swift.org/t/how-to-define-unfrozen-enums/51492) and [SE-0166: defaults for unmapped enums](https://forums.swift.org/t/se-0166-defaults-for-unmapped-enums/5673): an `unknown` case or a `RawRepresentable` struct for values that a newer server adds.
 - Airbnb, [ResilientDecoding](https://github.com/airbnb/ResilientDecoding): lenient decoding for an evolving backend, with the errors kept for inspection.
+- Siren, [Notify users when a new version of your app is available](https://github.com/ArtSabintsev/Siren): the three prompts (force, option, skip), and the warning that an App Store version lookup ignores phased release. AgentSplit uses the server's published builds instead of the App Store lookup.
 - Apollo, [Schema checks](https://www.apollographql.com/docs/graphos/platform/schema-management/checks), and Pact, [Consumer version selectors](https://docs.pact.io/pact_broker/advanced_topics/consumer_version_selectors) (`deployedOrReleased`): check a server change against every client version that is still released.

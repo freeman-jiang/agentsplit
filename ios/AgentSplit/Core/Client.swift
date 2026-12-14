@@ -53,6 +53,9 @@ struct Failure: LocalizedError, Equatable {
     /// contract does not list, so the bundle knows them before a screen shows money
     /// in them (AppState.learn). It throws when it cannot learn them.
     var unknownCurrencies: ((Set<String>) async throws -> Void)?
+    /// Called with the builds that each RPC answer publishes, so the app learns a new
+    /// minimum from any call (Session.published).
+    var published: ((PublishedBuilds) -> Void)?
     private let http: URLSession
     private var next = 0
 
@@ -104,10 +107,15 @@ struct Failure: LocalizedError, Equatable {
         let exit: Exit<Success>?
     }
 
-    /// Plain HTTP headers of every request to the server.
+    /// Plain HTTP headers of every request to the server: the session, the origin, and
+    /// this build, so the server can count the builds in use and refuse one it no longer supports.
     func authorize(_ request: inout URLRequest) {
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.setValue(Config.origin(of: base), forHTTPHeaderField: "Origin")
+        // The server's name for this platform (CLIENT_PLATFORMS in src/shared/vocabulary.ts).
+        request.setValue("ios", forHTTPHeaderField: ClientHeaders.platform)
+        request.setValue(Config.version, forHTTPHeaderField: ClientHeaders.version)
+        request.setValue(Config.build, forHTTPHeaderField: ClientHeaders.build)
     }
 
     /// Runs one procedure. Throws a Failure; `write` picks the text when no answer came back.
@@ -122,9 +130,11 @@ struct Failure: LocalizedError, Equatable {
         let data: Data
         do {
             let (body, response) = try await http.data(for: request)
-            guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
                 throw Failure.describe(nil, write: write)
             }
+            // Only an answer of the RPC handler publishes the builds; a maintenance page or a proxy error says nothing about them.
+            published?(PublishedBuilds(response))
             data = body
         } catch let failure as Failure {
             throw failure
@@ -172,6 +182,27 @@ struct Failure: LocalizedError, Equatable {
             throw Failure(kind: .unknown, message: "Could not load the receipt.", declared: nil)
         }
         return data
+    }
+}
+
+/// The builds that an RPC answer published (BuildHeaders in Contract.swift): the minimum that the
+/// server supports, the one it recommends, and the App Store page. Each is nil when the answer names none.
+struct PublishedBuilds: Equatable, Sendable {
+    let minimum: String?
+    let recommended: String?
+    let storeURL: URL?
+
+    init(minimum: String?, recommended: String?, storeURL: URL?) {
+        self.minimum = minimum
+        self.recommended = recommended
+        self.storeURL = storeURL
+    }
+
+    init(_ response: HTTPURLResponse) {
+        minimum = response.value(forHTTPHeaderField: BuildHeaders.minimum)
+        recommended = response.value(forHTTPHeaderField: BuildHeaders.recommended)
+        // Only an https page opens, so a bad value shows no button rather than a broken one.
+        storeURL = response.value(forHTTPHeaderField: BuildHeaders.storeUrl).flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
     }
 }
 

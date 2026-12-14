@@ -3,12 +3,14 @@
 // `read`, `write` and `publicRead`.
 import { Cause, Context, Effect, Layer, Option } from 'effect'
 import { RpcMiddleware } from 'effect/rpc'
-import { AgentSplitApi, Unauthorized, Unavailable } from '../shared/api'
+import { AgentSplitApi, Invalid, Unauthorized, Unavailable } from '../shared/api'
+import { UPDATE_REQUIRED, type Builds } from '../shared/clients'
 import { ERROR_ANSWERS, errorKind, UNAVAILABLE, type DeclaredError } from '../shared/errors'
 import type { Principal } from './core/access'
 import type { RevokeApple } from './auth/apple'
 import { sessionPrincipal } from './auth/session'
 import type { Bucket } from './bucket'
+import { clientOf, mustUpdate, type ClientBuild, type ClientCensus } from './clients'
 import { answerOf, readAnswerOf, runRead, runWrite, type AfterCommit, type CallName, type WithDb } from './calls'
 import type { Db } from './core/db'
 import type { SignInProvider } from '../shared/vocabulary'
@@ -23,6 +25,9 @@ export class AppConfig extends Context.Service<AppConfig, { readonly baseUrl: st
 export class SignIn extends Context.Service<SignIn, { readonly providers: readonly SignInProvider[]; readonly revokeApple: RevokeApple }>()(
   'agentsplit/SignIn',
 ) {}
+
+/** The iPhone builds that the server supports (IOS_BUILDS), and the census of the builds that call it. */
+export class Clients extends Context.Service<Clients, { readonly builds: Builds; readonly census: ClientCensus }>()('agentsplit/Clients') {}
 
 /** The receipts bucket, for handlers that remove receipts from storage after their write commits. */
 export class ReceiptBucket extends Context.Service<ReceiptBucket, Bucket>()('agentsplit/ReceiptBucket') {}
@@ -39,10 +44,19 @@ export class RpcRequest extends Context.Service<
   { readonly db: Db; readonly requestId: string; readonly defer?: (work: (withDb: WithDb) => Promise<unknown>, call: CallName) => void }
 >()('agentsplit/RpcRequest') {}
 
-/** One call: the request's connection, its name for the log, the signed-in caller or null, and optional post-release defer hook. */
+/**
+ * One call: the request's connection, its name for the log, the signed-in caller or null, whether
+ * the caller's app build must update first (src/server/clients.ts), and optional post-release defer hook.
+ */
 export class CurrentCall extends Context.Service<
   CurrentCall,
-  { readonly db: Db; readonly call: CallName; readonly principal: Principal | null; readonly defer?: (work: (withDb: WithDb) => Promise<unknown>, call: CallName) => void }
+  {
+    readonly db: Db
+    readonly call: CallName
+    readonly principal: Principal | null
+    readonly mustUpdate: boolean
+    readonly defer?: (work: (withDb: WithDb) => Promise<unknown>, call: CallName) => void
+  }
 >()('agentsplit/CurrentCall') {}
 
 export class AuthMiddleware extends RpcMiddleware.Service<AuthMiddleware, { provides: CurrentCall }>()('agentsplit/AuthMiddleware', { error: Unavailable }) {}
@@ -84,6 +98,7 @@ function requestPrincipal(data: { request: RpcRequest['Service']; cookie: string
 export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
   Effect.gen(function* () {
     const config = yield* AppConfig
+    const clients = yield* Clients
     return (effect, { headers, rpc }) =>
       Effect.gen(function* () {
         const request = yield* Effect.serviceOption(RpcRequest)
@@ -94,6 +109,9 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
         }
         const { db, defer } = request.value
         const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
+        // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
+        const client: ClientBuild | null = clientOf(headers as Record<string, string | undefined>)
+        if (client) clients.census.count(client)
         const principal = yield* Effect.tryPromise({
           try: () => requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
           catch: (error) => {
@@ -102,7 +120,7 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
           },
         })
         return yield* effect.pipe(
-          Effect.provideService(CurrentCall, { db, call, principal, ...(defer ? { defer } : {}) }),
+          Effect.provideService(CurrentCall, { db, call, principal, mustUpdate: mustUpdate({ client, builds: clients.builds }), ...(defer ? { defer } : {}) }),
           Effect.tapCause((cause) => logFailure({ call, cause })),
         )
       })
@@ -111,9 +129,18 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
 
 export const currentPrincipal = Effect.map(CurrentCall, (current) => current.principal)
 
-const signedIn = Effect.flatMap(CurrentCall, (current) =>
-  current.principal ? Effect.succeed({ ...current, principal: current.principal }) : Effect.fail(new Unauthorized()),
-)
+/**
+ * The signed-in caller of a read or a write. An app build below the minimum gets
+ * Invalid with reason `update`, which every read and write declares and every
+ * build words with its message. Public reads and session.me still answer, so
+ * such a build can read the reference data and show its update screen.
+ */
+const signedIn = Effect.gen(function* () {
+  const current = yield* CurrentCall
+  if (current.mustUpdate) return yield* Effect.fail(new Invalid({ message: UPDATE_REQUIRED, reason: 'update' }))
+  if (!current.principal) return yield* Effect.fail(new Unauthorized())
+  return { ...current, principal: current.principal }
+})
 
 /** Public reference data: no principal needed, and no access to check. Its only failure is Unavailable. */
 export const publicRead = <A>(work: (db: Db) => Promise<A>) =>

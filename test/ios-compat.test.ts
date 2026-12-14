@@ -6,8 +6,9 @@
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { AgentSplitApi } from '../src/shared/api'
-import { breaks, calledProcedures, currentContract, frozenContracts, procedureOf, releaseProblem, shapeOf, type Contract } from '../scripts/ios-compat'
+import { breaks, buildsProblems, calledProcedures, currentContract, frozenContracts, procedureOf, releaseProblem, shapeOf, type Contract } from '../scripts/ios-compat'
 import type { Node } from '../scripts/ios-schema'
+import { IOS_BUILDS } from '../src/shared/clients'
 
 describe('the frozen builds', () => {
   const frozen = frozenContracts()
@@ -16,11 +17,29 @@ describe('the frozen builds', () => {
     expect(frozen.length).toBeGreaterThan(0)
   })
 
+  // Every frozen build, also one below the minimum: a build from before the version gate sends no
+  // build headers, so the server cannot refuse it. Support ends when a reviewed change deletes the file.
   for (const { build, contract } of frozen) {
     it(`keeps build ${build} working`, () => {
       expect(breaks(contract, currentContract(Object.keys(contract.procedures)))).toEqual([])
     })
   }
+
+  it('gate only on frozen builds, with an App Store page to update from', () => {
+    expect(buildsProblems({ builds: IOS_BUILDS, frozen: frozen.map((f) => f.build) })).toEqual([])
+    const store = 'https://apps.apple.com/app/id0000000000'
+    const frozenBuilds = ['1', '1.261201.1000', '1.261210.1000']
+    expect(buildsProblems({ builds: { minimum: '1.261201.1000', recommended: '1.261210.1000', storeUrl: store }, frozen: frozenBuilds })).toEqual([])
+    expect(buildsProblems({ builds: { minimum: '1.261299.0000', recommended: '1.261201.1000', storeUrl: store }, frozen: frozenBuilds })).toEqual([
+      'minimum 1.261299.0000 is not a frozen build in ios/contracts',
+      'recommended 1.261201.1000 is below minimum 1.261299.0000',
+    ])
+    for (const storeUrl of [null, 'http://apps.apple.com/app/id0000000000', 'https:', 'apps.apple.com']) {
+      expect(buildsProblems({ builds: { minimum: null, recommended: '1.261210.1000', storeUrl }, frozen: frozenBuilds })).toEqual([
+        `storeUrl must be the https address of the App Store page while a build is gated, not ${String(storeUrl)}`,
+      ])
+    }
+  })
 
   // The release script passes the committed file (git show HEAD:...), so a staged or changed copy counts as none.
   it('release only a build whose committed contract is this checkout\'s', () => {

@@ -35,6 +35,10 @@ export const SIGN_IN_PROVIDERS = ['google', 'apple'] as const
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number]
 export const SIGN_IN_PROVIDER_LABELS = { google: 'Google', apple: 'Apple' } as const satisfies Record<SignInProvider, string>
 
+/** The native apps that name themselves in the client headers (src/shared/clients.ts). */
+export const CLIENT_PLATFORMS = ['ios'] as const
+export type ClientPlatform = (typeof CLIENT_PLATFORMS)[number]
+
 export const ROLES = ['admin', 'member'] as const
 export type Role = (typeof ROLES)[number]
 

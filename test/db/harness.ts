@@ -22,6 +22,7 @@ import { signIn } from '../kit/session'
 import { fakeBucket } from './fake-bucket'
 import type { CurrencyCode } from '~/shared/currencies'
 import { MCP_PATH } from '~/shared/mcp'
+import type { Builds } from '~/shared/clients'
 import type { Role } from '~/shared/vocabulary'
 
 export { BASE, SECRET }
@@ -41,6 +42,7 @@ export function testApp(data: {
   connect?: () => Promise<PoolClient>
   assets?: (request: Request) => Promise<Response>
   apple?: AppleSignIn
+  iosBuilds?: Builds
 }) {
   return createApp({
     config: data.settings ?? testSettings(),
@@ -49,21 +51,22 @@ export function testApp(data: {
     bucket: data.bucket ?? fakeBucket().bucket,
     assets: data.assets ?? (async () => new Response('SPA page', { headers: { 'Content-Type': 'text/html' } })),
     apple: data.apple ?? null,
+    ...(data.iosBuilds ? { iosBuilds: data.iosBuilds } : {}),
   })
 }
 
 /**
  * `perf` turns on PERF_INSTRUMENTATION: each answer reports its statements
  * (perf.ts). `maintenance` turns on AGENTSPLIT_MAINTENANCE. `apple` turns on
- * Sign in with Apple.
+ * Sign in with Apple. `iosBuilds` replaces the supported iPhone builds (IOS_BUILDS).
  */
-export async function startHarness(options: { perf?: boolean; maintenance?: boolean; apple?: AppleSignIn } = {}) {
+export async function startHarness(options: { perf?: boolean; maintenance?: boolean; apple?: AppleSignIn; iosBuilds?: Builds } = {}) {
   const database = await testDatabase()
   const { pool, withDb } = database
   if (options.perf) instrumentPool(pool)
   const storage = fakeBucket()
   const settings = testSettings({ perfInstrumentation: options.perf ?? false, maintenance: options.maintenance ?? false })
-  const app = testApp({ pool, settings, bucket: storage.bucket, ...(options.apple ? { apple: options.apple } : {}) })
+  const app = testApp({ pool, settings, bucket: storage.bucket, ...(options.apple ? { apple: options.apple } : {}), ...(options.iosBuilds ? { iosBuilds: options.iosBuilds } : {}) })
   /** One request through the app, as Bun.serve hands it over. */
   const fetch = (request: Request) => app.fetch(request)
   const mcp = mcpClient({ baseUrl: BASE, send: fetch })

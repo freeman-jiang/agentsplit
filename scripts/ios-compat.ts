@@ -2,12 +2,12 @@
 // today's server keeps it (docs/CLIENT-COMPATIBILITY.md). A released build is
 // frozen: its procedures, payloads, answers and errors stay in
 // ios/contracts/<build>.json, in a small shape model of their JSON Schema.
-// test/ios-compat.test.ts compares each frozen build that the server still
-// supports with today's contract.
+// test/ios-compat.test.ts compares each frozen build with today's contract.
 //   bun scripts/ios-compat.ts freeze <build number>   writes ios/contracts/<build number>.json
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AgentSplitApi } from '../src/shared/api'
+import { BUILD_NUMBER, buildParts, compareBuilds, type Builds } from '../src/shared/clients'
 import { discriminator, document, isNumber, isRecord, type Json, type Node } from './ios-schema'
 
 /** The checks of a value that limit what a payload may hold, as JSON Schema names them. */
@@ -325,7 +325,25 @@ export function breaks(old: Contract, now: Contract): string[] {
 // ---------- frozen builds ----------
 
 export const CONTRACTS_FOLDER = 'ios/contracts'
-export const BUILD_NUMBER = /^\d+(\.\d+){0,2}$/
+
+/** An https address with a host: the only App Store page that the app opens (PublishedBuilds in Client.swift). */
+const isStorePage = (text: string | null) => text !== null && URL.canParse(text) && new URL(text).protocol === 'https:' && new URL(text).hostname !== ''
+
+/**
+ * What is wrong with the supported builds (IOS_BUILDS), one line each: a bound that is not a
+ * frozen build would send everyone to the update screen, and a gate without an App Store
+ * page leaves the person with no way to update. Every frozen build stays checked, also one
+ * below the minimum: a build from before the gate sends no headers, so the server cannot refuse it.
+ */
+export function buildsProblems(data: { builds: Builds; frozen: readonly string[] }): string[] {
+  const { minimum, recommended, storeUrl } = data.builds
+  const bounds = Object.entries({ minimum, recommended }).filter((e): e is [string, string] => e[1] !== null)
+  return [
+    ...bounds.filter(([, build]) => !data.frozen.includes(build)).map(([name, build]) => `${name} ${build} is not a frozen build in ${CONTRACTS_FOLDER}`),
+    ...(minimum !== null && recommended !== null && compareBuilds(buildParts(recommended) ?? [], buildParts(minimum) ?? []) < 0 ? [`recommended ${recommended} is below minimum ${minimum}`] : []),
+    ...(bounds.length && !isStorePage(storeUrl) ? [`storeUrl must be the https address of the App Store page while a build is gated, not ${String(storeUrl)}`] : []),
+  ]
+}
 
 /**
  * Why `build` cannot ship, or null when it can (scripts/ios-release.ts). `committed` is its

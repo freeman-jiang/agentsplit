@@ -11,10 +11,11 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
+import { BUILD_NUMBER } from '../src/shared/clients'
 
 const [buildNumber, output] = process.argv.slice(2)
 if (!buildNumber || !output) throw new Error('Usage: bun scripts/ios-package.ts <build number> <output folder>')
-if (!/^\d+(\.\d+){0,2}$/.test(buildNumber)) throw new Error(`${buildNumber} is not a build number, such as 1.261213.2200.`)
+if (!BUILD_NUMBER.test(buildNumber)) throw new Error(`${buildNumber} is not a build number, such as 1.261213.2200.`)
 const clientId = process.env['GOOGLE_IOS_CLIENT_ID'] ?? ''
 if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('Set GOOGLE_IOS_CLIENT_ID to the iOS client ID.')
 

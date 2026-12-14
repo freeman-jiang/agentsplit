@@ -16,6 +16,10 @@ enum Config {
         return url
     }()
 
+    /// This build's version and build number, which every request to the server names (Client.authorize).
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+
     /// The Origin header of every request. The server refuses a cookie-authorized
     /// write from any other origin (src/server/auth/origin.ts).
     static var origin: String { origin(of: baseURL) }

@@ -62,11 +62,16 @@ struct AgentSplitApp: App {
 private struct Root: View {
     let session: Session
     @State private var app: AppState?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        content
+        gated
             .task { await session.restore() }
             .task { await session.watchAppleRevocation() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, session.update.prompt == .required { Task { await session.recheckUpdate() } }
+            }
             .onChange(of: session.state) { _, state in
                 if case .signedIn(let me) = state, let client = session.client, let reference = session.reference {
                     app = AppState(client: client, me: me, reference: reference)
@@ -74,6 +79,20 @@ private struct Root: View {
                     app = nil
                 }
             }
+    }
+
+    /// A build below the server's minimum shows only the update screen; one below the recommended build offers the update once.
+    @ViewBuilder private var gated: some View {
+        if session.update.prompt == .required {
+            UpdateRequired(update: session.update)
+        } else {
+            content.alert("Update AgentSplit", isPresented: Binding(get: { session.offersUpdate }, set: { if !$0 { session.dismissUpdateOffer() } })) {
+                if let url = session.update.storeURL { Button("Update") { openURL(url) } }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text(session.update.message ?? "")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -94,6 +113,22 @@ private struct Root: View {
                 ProgressView().controlSize(.large)
             }
         }
+    }
+}
+
+/// The screen of a build that the server no longer supports. It replaces every other screen.
+private struct UpdateRequired: View {
+    let update: Session.Update
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Mark(height: 34)
+            Text(update.message ?? "").multilineTextAlignment(.center).accessibilityIdentifier("updateRequired")
+            if let url = update.storeURL {
+                Button("Open the App Store") { openURL(url) }.buttonStyle(Pill())
+            }
+        }.padding(30)
     }
 }
 
