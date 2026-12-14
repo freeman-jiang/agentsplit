@@ -76,7 +76,7 @@ struct ExpenseEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
-                        .disabled(write.busy).accessibilityIdentifier("saveEntry")
+                        .confirming().disabled(write.busy).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this expense?", isPresented: $confirmDelete, titleVisibility: .visible) {

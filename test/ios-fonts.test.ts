@@ -102,6 +102,17 @@ describe('iPhone typeface', () => {
     expect(found).toEqual([])
   })
 
+  test('each confirming button of a toolbar is in SemiBold, as iOS sets it', () => {
+    // The app's font around the toolbar would set the button in Regular.
+    const found = swiftSources().flatMap(({ file, code }) =>
+      [...code.matchAll(/ToolbarItem\(\s*placement:\s*\.confirmationAction\s*\)\s*\{/g)].flatMap((match) => {
+        const body = code.slice(match.index, closing(code, match.index + match[0].length - 1))
+        return body.includes('.confirming()') ? [] : [`${file}:${line(code, match.index)}`]
+      }),
+    )
+    expect(found).toEqual([])
+  })
+
   test('each view that sets its own font on its texts is given Geist Sans', () => {
     const found = swiftSources().flatMap(({ file, code }) => selfStyledViews(code).map((offset) => `${file}:${line(code, offset)}`))
     expect(found).toEqual([])

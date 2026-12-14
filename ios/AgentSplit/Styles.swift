@@ -112,13 +112,11 @@ extension UIFont {
     let bar = UINavigationBarAppearance()
     bar.titleTextAttributes = [.font: UIFont.sans(.headline, .semibold, maximum: 22)]
     bar.largeTitleTextAttributes = [.font: UIFont.sans(.largeTitle, .bold, maximum: 44)]
-    for (style, face, keyPath) in [
-        (UIBarButtonItem.Style.plain, Geist.regular, \UINavigationBarAppearance.buttonAppearance),
-        (.plain, .regular, \.backButtonAppearance),
-        (.done, .semibold, \.doneButtonAppearance),
-    ] {
-        let button = UIBarButtonItemAppearance(style: style)
-        button.normal.titleTextAttributes = [.font: UIFont.sans(.body, face, maximum: 22)]
+    // The bar buttons that UIKit draws, such as the back button. A SwiftUI toolbar button takes the
+    // font around it, and a confirming button sets its own (confirming()).
+    for keyPath in [\UINavigationBarAppearance.buttonAppearance, \.backButtonAppearance] {
+        let button = UIBarButtonItemAppearance(style: .plain)
+        button.normal.titleTextAttributes = [.font: UIFont.sans(.body, .regular, maximum: 22)]
         bar[keyPath: keyPath] = button
     }
     // Without a scroll edge appearance, UIKit uses this one with a clear background, as by default.
@@ -175,6 +173,10 @@ extension View {
             font = (role.font ?? font ?? .sans(.body)).monospacedDigit()
         }
     }
+
+    /// The confirming button of a sheet's toolbar, such as Save, in SemiBold as iOS sets it.
+    /// The app's font around the toolbar would set it in Regular.
+    func confirming() -> some View { font(.sans(.body, .semibold)) }
 
     func panel(_ inset: CGFloat = 16) -> some View {
         padding(inset)

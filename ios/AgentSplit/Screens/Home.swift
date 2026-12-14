@@ -202,7 +202,7 @@ struct CreateGroup: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Create") { Task { await submit() } }.font(.sans(.body, .semibold)).accessibilityIdentifier("saveGroup")
+                        Button("Create") { Task { await submit() } }.confirming().accessibilityIdentifier("saveGroup")
                             .disabled(name.trimmingCharacters(in: .whitespaces).count < Limits.groupNameMin)
                     }
                 }

@@ -97,7 +97,7 @@ struct PaymentEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(write.busy).accessibilityIdentifier("saveEntry")
+                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.confirming().disabled(write.busy).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this payment?", isPresented: $confirmDelete, titleVisibility: .visible) {
