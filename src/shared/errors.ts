@@ -109,7 +109,8 @@ export function errorText(error: DeclaredError): string {
     case 'Unauthorized':
       return 'Sign in required'
     case 'NotFound':
-      return NOT_FOUND_MESSAGES[error.entity]
+      // A newer server can name an entity that this build does not know (an installed iPhone app can be older).
+      return Object.hasOwn(NOT_FOUND_MESSAGES, error.entity) ? NOT_FOUND_MESSAGES[error.entity] : 'Not found'
     case 'Conflict':
       // A Conflict made without a message has Error's empty one, and sends it as "".
       return error.message || REVISION_CONFLICT

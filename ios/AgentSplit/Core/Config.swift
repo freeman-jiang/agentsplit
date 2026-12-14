@@ -1,0 +1,40 @@
+import Foundation
+
+/// Where the app finds AgentSplit and Google. Release builds read Info.plist only.
+/// Debug builds also read two launch variables, so tests can run against a local
+/// server with a test session: `AGENTSPLIT_BASE_URL` and `AGENTSPLIT_SESSION_COOKIE`.
+enum Config {
+    static let baseURL: URL = {
+#if DEBUG
+        if let text = ProcessInfo.processInfo.environment["AGENTSPLIT_BASE_URL"], !text.isEmpty {
+            guard let url = URL(string: text), url.host() != nil else { fatalError("AGENTSPLIT_BASE_URL is not a URL: \(text)") }
+            return url
+        }
+#endif
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "AgentSplitBaseURL") as? String,
+              let url = URL(string: text), url.host() != nil else { fatalError("Set AgentSplitBaseURL in Info.plist") }
+        return url
+    }()
+
+    /// The Origin header of every request. The server refuses a cookie-authorized
+    /// write from any other origin (src/server/auth/origin.ts).
+    static var origin: String { origin(of: baseURL) }
+
+    static func origin(of url: URL) -> String {
+        let port = url.port.map { ":\($0)" } ?? ""
+        return "\(url.scheme ?? "https")://\(url.host() ?? "")\(port)"
+    }
+
+    /// The iOS OAuth client of the Google project that signs in to AgentSplit.
+    /// Empty until that client exists; sign-in then says so.
+    static let googleClientID: String? = {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "GoogleIOSClientID") as? String,
+              !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return text
+    }()
+
+#if DEBUG
+    /// A session cookie (`name=value`) to start with, instead of the Keychain.
+    static let testSession: String? = ProcessInfo.processInfo.environment["AGENTSPLIT_SESSION_COOKIE"].flatMap { $0.isEmpty ? nil : $0 }
+#endif
+}

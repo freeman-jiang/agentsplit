@@ -6,7 +6,8 @@ import { cn } from '~/client/cn'
 import { EditLabel } from '~/client/components/log/edit-label'
 import { ActivityRevision } from '~/client/components/log/revision'
 import { deletedIds } from '~/client/components/people'
-import { formatMoment, WEEK_STARTS_ON } from '~/client/dates'
+import { formatMoment } from '~/client/dates'
+import { activityParts, DATE_GROUPS, dateGroup } from '~/client/components/log/activity-text'
 import { editorLink } from '~/client/editor-link'
 import { describeError } from '~/client/errors'
 import { useInfiniteScroll } from '~/client/hooks'
@@ -14,7 +15,6 @@ import { groupQuery } from '~/client/queries/groups'
 import { activitiesQuery } from '~/client/queries/history'
 import { Skeleton } from '~/client/ui/skeleton'
 import type { Activity } from '~/shared/api'
-import { isBaseline } from '~/shared/history'
 
 type ActivityItem = typeof Activity.Type
 
@@ -24,91 +24,23 @@ export const Route = createFileRoute('/$group/activity')({
   component: LogTab,
 })
 
-// ---------- date groups (P-HIST-66) ----------
-
-const DATE_GROUPS = [
-  ['today', 'Today'],
-  ['yesterday', 'Yesterday'],
-  ['earlierThisWeek', 'Earlier this week'],
-  ['lastWeek', 'Last week'],
-  ['earlierThisMonth', 'Earlier this month'],
-  ['lastMonth', 'Last month'],
-  ['earlierThisYear', 'Earlier this year'],
-  ['lastYear', 'Last year'],
-  ['older', 'Older'],
-] as const
-type DateGroup = (typeof DATE_GROUPS)[number][0]
-
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
-const addDays = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days)
-const startOfWeek = (d: Date) => addDays(startOfDay(d), -((d.getDay() - WEEK_STARTS_ON + 7) % 7))
-const sameDay = (a: Date, b: Date) => startOfDay(a).getTime() === startOfDay(b).getTime()
-const monthIndex = (d: Date) => d.getFullYear() * 12 + d.getMonth()
-
-/** The current app's buckets, in local time. */
-function dateGroup(date: Date, today: Date): DateGroup {
-  if (sameDay(date, today)) return 'today'
-  if (sameDay(date, addDays(today, -1))) return 'yesterday'
-  if (sameDay(startOfWeek(date), startOfWeek(today))) return 'earlierThisWeek'
-  if (sameDay(startOfWeek(date), startOfWeek(addDays(today, -7)))) return 'lastWeek'
-  if (monthIndex(date) === monthIndex(today)) return 'earlierThisMonth'
-  if (monthIndex(date) === monthIndex(today) - 1) return 'lastMonth'
-  if (date.getFullYear() === today.getFullYear()) return 'earlierThisYear'
-  if (date.getFullYear() === today.getFullYear() - 1) return 'lastYear'
-  return 'older'
-}
-
 // ---------- summaries (P-HIST-68) ----------
 
-
 function Summary({ activity }: { activity: ActivityItem }) {
-  const name = activity.actorName ?? 'Someone'
   // One weight for the people and expenses in a line, instead of bold and italic.
-  const who = <span className="font-medium text-foreground">{name}</span>
-  // The server fills an expense event's `data` with the title of its latest saved state (activityText in server/activity.ts).
-  const expenseTitle = activity.data ?? ''
-  const title = <span className="font-medium text-foreground">“{expenseTitle}”</span>
-  if (isBaseline(activity))
-    return (
-      <>
-        The log starts here for <span className="font-medium text-foreground">{expenseTitle}</span>
-      </>
-    )
-  switch (activity.type) {
-    case 'create_group':
-      return <>{who} created the group</>
-    case 'join_group':
-      return <>{who} joined the group</>
-    case 'leave_group':
-      return <>{who} left the group</>
-    case 'update_group':
-      // Access changes name people, never emails or user IDs (P-ACCESS-30).
-      return activity.data ? (
-        <>
-          {activity.data} by {who}.
-        </>
-      ) : (
-        <>{who} changed the group settings.</>
-      )
-    case 'create_expense':
-      return (
-        <>
-          {who} added the expense {title}.
-        </>
-      )
-    case 'update_expense':
-      return (
-        <>
-          {who} edited the expense {title}.
-        </>
-      )
-    case 'delete_expense':
-      return (
-        <>
-          {who} deleted the expense {title}.
-        </>
-      )
-  }
+  return (
+    <>
+      {activityParts(activity).map((part, index) =>
+        part.strong ? (
+          <span key={index} className="font-medium text-foreground">
+            {part.text}
+          </span>
+        ) : (
+          part.text
+        ),
+      )}
+    </>
+  )
 }
 
 // ---------- page ----------

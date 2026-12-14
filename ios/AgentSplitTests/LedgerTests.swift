@@ -1,0 +1,452 @@
+import XCTest
+@testable import AgentSplit
+
+/// Answers each RPC request with an answer that a local server gave for that
+/// procedure (Fixtures/<tag>.json, recorded from synthetic data), and keeps the requests.
+/// One recorded answer message: the success value of an Exit.
+struct Recorded<Value: Decodable>: Decodable {
+    struct Exit: Decodable { let value: Value }
+    let exit: Exit
+}
+
+final class RecordedServer: URLProtocol {
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// The answer for a tag, when a test wants another one than the recorded success.
+    nonisolated(unsafe) static var answers: [String: String] = [:]
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        var request = request
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var body = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                body.append(buffer, count: count)
+            }
+            stream.close()
+            request.httpBody = body
+        }
+        Self.requests.append(request)
+        do {
+            let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
+            guard let tag = calls?.first?["tag"] as? String, let id = calls?.first?["id"] as? String else { throw URLError(.badURL) }
+            let name = Self.answers[tag] ?? tag
+            guard let url = Bundle(for: Self.self).url(forResource: name, withExtension: "json") else { throw URLError(.fileDoesNotExist) }
+            // The server answers with the request's own ID, and the client reads only that answer.
+            guard let recorded = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
+            let data = try JSONSerialization.data(withJSONObject: recorded.map { message in
+                var answer = message
+                answer["requestId"] = id
+                return answer
+            })
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+@MainActor final class ContractTests: XCTestCase {
+    private let base = URL(string: "http://localhost:8790")!
+    private var client: Client!
+
+    // Async, so the main-actor client is built on the main actor.
+    override func setUp() async throws {
+        RecordedServer.requests = []
+        RecordedServer.answers = [:]
+        client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
+    }
+
+    /// Each screen's procedure decodes the server's real answer with the generated types.
+    func testEveryScreenDecodesTheServersAnswers() async throws {
+        let me = try await client.call(Api.Rpc.SessionMe.self)
+        XCTAssertEqual(me?.email, "alice@example.com")
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        XCTAssertTrue(reference.currencies.contains { $0.code == .usd })
+        XCTAssertEqual(reference.splitModes, [.evenly, .shares, .percentage, .amount])
+        let directory = try await client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
+        XCTAssertEqual(directory.groups.first?.id, "syn-household")
+        _ = try await client.call(Api.Rpc.FeedBalances.self)
+        let group = try await client.call(Api.Rpc.GroupsGet.self, .init(groupId: "syn-household"))
+        XCTAssertEqual(group.participantId, "syn-alice-p")
+        let page = try await client.call(Api.Rpc.ExpensesList.self, .init(groupId: group.id, filter: .init(sort: .date), limit: Limits.expensePage))
+        XCTAssertEqual(page.expenses.count, Limits.expensePage)
+        let balances = try await client.call(Api.Rpc.BalancesList.self, .init(groupId: group.id))
+        XCTAssertFalse(balances.currencies.isEmpty)
+        let log = try await client.call(Api.Rpc.HistoryActivities.self, .init(groupId: group.id, limit: Limits.logPage))
+        XCTAssertFalse(log.activities.isEmpty)
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(detail.expense.amount, "144.11")
+        _ = try await client.call(Api.Rpc.GroupsDetails.self, .init(groupId: group.id))
+        _ = try await client.call(Api.Rpc.AccountGet.self)
+        _ = try await client.call(Api.Rpc.StatsOverview.self, .init(groupId: group.id))
+    }
+
+    /// The request is the web client's: one Effect RPC message, the session cookie, and the app's origin.
+    func testRequestsCarryTheSessionAndOrigin() async throws {
+        _ = try await client.call(Api.Rpc.ExpensesList.self, .init(groupId: "syn-household", filter: .init(sort: .date), limit: 30))
+        let request = try XCTUnwrap(RecordedServer.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "http://localhost:8790/api/rpc")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "better-auth.session_token=test")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "http://localhost:8790")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [[String: Any]])
+        XCTAssertEqual(body.first?["_tag"] as? String, "Request")
+        XCTAssertEqual(body.first?["tag"] as? String, "expenses.list")
+        let payload = try XCTUnwrap(body.first?["payload"] as? [String: Any])
+        // The server needs the key of a nullable field, even when its value is null.
+        XCTAssertTrue(payload.keys.contains("cursor"))
+        XCTAssertTrue(payload["cursor"] is NSNull)
+    }
+
+    /// A receipt loads from the server's downloadUrl; its `url` is a storage pointer that no client can fetch.
+    func testAReceiptLoadsFromItsDownloadUrl() async throws {
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.receipt"
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        let document = try XCTUnwrap(detail.documents.first)
+        XCTAssertEqual(Receipt.source(document, base: base)?.absoluteString,
+                       "http://localhost:8790/api/receipts?groupId=syn-household&url=r2%3A%2F%2Fagentsplit-receipts%2Fsyn-household%2Fsyn-receipt-1.jpg")
+    }
+
+    /// The server may redirect a receipt to presigned storage; the session cookie stays on the server's host.
+    func testAReceiptRedirectKeepsTheCookieHome() async throws {
+        let task = URLSession.shared.dataTask(with: URL(string: "http://localhost:8790/api/receipts?groupId=g")!)
+        let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(task.originalRequest?.url), statusCode: 307, httpVersion: nil, headerFields: nil))
+        var storage = URLRequest(url: URL(string: "https://storage.example/receipt.jpg?signature=s")!)
+        storage.setValue("better-auth.session_token=test", forHTTPHeaderField: "Cookie")
+        let followed = await ReceiptRedirect().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: storage)
+        XCTAssertEqual(followed?.url, storage.url)
+        XCTAssertNil(followed?.value(forHTTPHeaderField: "Cookie"))
+        var same = URLRequest(url: URL(string: "http://localhost:8790/api/receipts?groupId=h")!)
+        same.setValue("better-auth.session_token=test", forHTTPHeaderField: "Cookie")
+        let home = await ReceiptRedirect().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: same)
+        XCTAssertEqual(home?.value(forHTTPHeaderField: "Cookie"), "better-auth.session_token=test")
+    }
+
+    /// Each later Log page names the activity the first page started at, as the web's activitiesQuery does.
+    func testLogPagesKeepTheFirstPagesBoundary() async throws {
+        let first = Api.Rpc.HistoryActivities.Payload(groupId: "syn-household", limit: Limits.logPage)
+        var page = try await client.call(Api.Rpc.HistoryActivities.self, first)
+        page.hasMore = true
+        page.nextCursor = 50
+        page.atActivityId = "syn-activity-900"
+        let second = try XCTUnwrap(ActivityLog.request(after: page, of: first))
+        XCTAssertEqual(second.cursor, 50)
+        XCTAssertEqual(second.atActivityId, "syn-activity-900")
+        XCTAssertEqual(second.groupId, "syn-household")
+        page.hasMore = false
+        XCTAssertNil(ActivityLog.request(after: page, of: second))
+    }
+
+    /// A currency that the server added while the app runs is registered before the answer
+    /// that names it reaches a screen, so the bundle can show money in it.
+    func testANewCurrencyIsLearnedBeforeTheAnswerReturns() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
+        let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(detail.expense.currency.rawValue, "XTQ")
+        XCTAssertTrue(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
+        XCTAssertEqual(Words.money("12.50", detail.expense.currency), "Q$12.50")
+        // reference.get is read once: a known currency asks for nothing more.
+        let reads = RecordedServer.requests.count
+        _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+        XCTAssertEqual(RecordedServer.requests.count, reads + 1)
+    }
+
+    /// Answers that name a new currency together share one reference read.
+    func testAnswersTogetherShareOneReferenceRead() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.requests = []
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
+        let payload = Api.Rpc.ExpensesDetail.Payload(groupId: "syn-household", expenseId: "syn-2026-12-30-191")
+        async let first = client.call(Api.Rpc.ExpensesDetail.self, payload)
+        async let second = client.call(Api.Rpc.ExpensesDetail.self, payload)
+        _ = try await (first, second)
+        let tags = try RecordedServer.requests.map { request in
+            let calls = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [[String: Any]]
+            return calls?.first?["tag"] as? String
+        }
+        XCTAssertEqual(tags.filter { $0 == "reference.get" }.count, 1)
+        XCTAssertTrue(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
+    }
+
+    /// A currency that the server does not describe fails the read with a message, not the app.
+    func testAnUndescribedCurrencyFailsTheRead() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let app = AppState(client: client, me: me, reference: reference)
+        RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
+        do {
+            _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
+            XCTFail("The answer returned with a currency the bundle cannot show")
+        } catch let failure as Failure {
+            XCTAssertTrue(failure.message.contains("XTQ"))
+        }
+        XCTAssertFalse(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
+    }
+
+    /// A declared error arrives as the web words it, and a conflict is its own kind.
+    func testAConflictReadsAsTheWebSaysIt() async throws {
+        RecordedServer.answers["expenses.delete"] = "conflict"
+        do {
+            _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191", expectedRevision: 99, idempotencyKey: "k"))
+            XCTFail("The delete saved")
+        } catch let failure as Failure {
+            XCTAssertEqual(failure.kind, .conflict)
+            XCTAssertEqual(failure.message, "Someone changed this after you opened it. Load the latest version, then make your change again.")
+        }
+    }
+}
+
+@MainActor final class BridgeTests: XCTestCase {
+    private let people: [Api.Participant] = [.init(id: "a", name: "Ana"), .init(id: "b", name: "Ben"), .init(id: "c", name: "Cy")]
+
+    private func edit(_ state: Bridge.FormState, _ change: Bridge.FormEdit) throws -> Bridge.FormState {
+        try Ledger.run(Bridge.Calls.Edit.self, .init(state: state, people: people, edit: change))
+    }
+
+    private func evaluate(_ state: Bridge.FormState) throws -> Bridge.Calls.Evaluate.Output {
+        try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: "c", documents: []))
+    }
+
+    private func newExpense() throws -> Bridge.FormState {
+        try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: "bridge-test-\(UUID().uuidString)", people: people, viewer: "c", defaultCurrency: .usd))
+    }
+
+    /// Each split mode gives the shares the web form gives, and a payload the server accepts.
+    func testEverySplitMode() throws {
+        var state = try newExpense()
+        state = try edit(state, .fields(.init(fields: .init(title: "Dinner"))))
+        state = try edit(state, .amount(.init(amount: "10.00")))
+        let even = try evaluate(state)
+        XCTAssertEqual(even.issues, [])
+        XCTAssertEqual(Set(even.preview?.values.map { $0 } ?? []), ["3.33", "3.34"])
+        XCTAssertEqual(even.input?.splitMode, .evenly)
+
+        state = try edit(state, .splitMode(.init(splitMode: .shares)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "2")))
+        state = try edit(state, .weight(.init(participantId: "b", weight: "1")))
+        state = try edit(state, .weight(.init(participantId: "c", weight: "1")))
+        XCTAssertEqual(try evaluate(state).preview, ["a": "5.00", "b": "2.50", "c": "2.50"])
+
+        state = try edit(state, .splitMode(.init(splitMode: .percentage)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "50")))
+        state = try edit(state, .weight(.init(participantId: "b", weight: "30")))
+        state = try edit(state, .weight(.init(participantId: "c", weight: "20")))
+        XCTAssertEqual(try evaluate(state).preview, ["a": "5.00", "b": "3.00", "c": "2.00"])
+
+        state = try edit(state, .splitMode(.init(splitMode: .amount)))
+        state = try edit(state, .weight(.init(participantId: "a", weight: "4.00")))
+        let amounts = try evaluate(state)
+        XCTAssertEqual(amounts.preview?["a"], "4.00")
+        // The other people's amounts fill themselves in with the rest.
+        XCTAssertEqual(amounts.preview, ["a": "4.00", "b": "3.00", "c": "3.00"])
+        XCTAssertEqual(amounts.amounts["b"]?.value, "3.00")
+        XCTAssertEqual(amounts.input?.splitMode, .amount)
+    }
+
+    /// Several payers must add up; a negative amount is income.
+    func testSeveralPayersAndARefund() throws {
+        var state = try newExpense()
+        state = try edit(state, .fields(.init(fields: .init(title: "Refund"))))
+        state = try edit(state, .amount(.init(amount: "-6.00")))
+        XCTAssertTrue(try evaluate(state).income)
+        state = try edit(state, .payerMode(.init(payerMode: .several)))
+        state = try edit(state, .payerAmount(.init(participantId: "a", amount: "-2.00")))
+        XCTAssertEqual(try evaluate(state).remainder, "Left to assign: $2.00")
+        XCTAssertFalse(try evaluate(state).issues.isEmpty)
+        state = try edit(state, .payerAmount(.init(participantId: "c", amount: "-4.00")))
+        let result = try evaluate(state)
+        XCTAssertNil(result.remainder)
+        XCTAssertEqual(result.issues, [])
+        XCTAssertEqual(result.input?.payers.map(\.participantId), ["a", "c"])
+    }
+
+    /// A draft the server would refuse shows the web's field messages and builds no payload.
+    func testAnInvalidDraftHasIssuesAndNoInput() throws {
+        let result = try evaluate(try newExpense())
+        XCTAssertNil(result.input)
+        XCTAssertTrue(result.issues.contains { $0.field == "title" })
+        XCTAssertTrue(result.issues.contains { $0.field == "amount" })
+    }
+
+    func testAPaymentChecksItsPeopleAndAmount() throws {
+        func payment(from: String, to: String, amount: String) throws -> Bridge.Calls.Payment.Output {
+            try Ledger.run(Bridge.Calls.Payment.self, .init(fields: .init(from: from, to: to, amount: amount, currency: .usd, date: "2026-12-13", note: ""), people: people, documents: []))
+        }
+        XCTAssertEqual(try payment(from: "a", to: "a", amount: "5").message, "Sender and recipient must be different people.")
+        XCTAssertEqual(try payment(from: "a", to: "b", amount: "0").message, "Enter an amount greater than zero.")
+        let ok = try payment(from: "a", to: "b", amount: "5.00")
+        XCTAssertNil(ok.message)
+        XCTAssertEqual(ok.input?.kind, .payment)
+        XCTAssertEqual(ok.input?.payers.first?.participantId, "a")
+        XCTAssertEqual(ok.input?.shares.map(\.participantId), ["b"])
+    }
+
+    /// The texts the screens show come from the web's own functions.
+    func testTexts() throws {
+        XCTAssertEqual(Words.money("1234.5", .usd), "$1,234.5")
+        let owe = Words.net("-12.30", you: true)
+        XCTAssertEqual(owe.tone, .owe)
+        XCTAssertEqual(owe.magnitude, "12.30")
+        XCTAssertTrue(Words.net("0.00", you: true).zero)
+        XCTAssertFalse(Words.day("2026-12-13").isEmpty)
+        XCTAssertEqual(Words.title("Dinner", vendor: "Cafe"), try Ledger.run(Bridge.Calls.Title.self, .init(title: "Dinner", vendor: "Cafe")))
+        let labels = try Ledger.run(Bridge.Calls.Labels.self, Api.NoPayload())
+        XCTAssertEqual(labels.splitModes["evenly"], "Evenly")
+        XCTAssertEqual(labels.recurrences["monthly"], "Monthly")
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Headings.self, .init(dates: ["2999-01-01"])), ["Upcoming"])
+        XCTAssertFalse(try Ledger.run(Bridge.Calls.Moment.self, .init(time: "2026-12-13T12:00:00.000Z")).isEmpty)
+        XCTAssertTrue(try Ledger.run(Bridge.Calls.DeleteConsequences.self, .init(status: .init(rawValue: "joined"), inExpenses: false)).hasPrefix("Their access to the group ends now."))
+        let deleted = [Api.Participant(id: "d", name: "Dee", deletedAt: "2026-12-01T00:00:00.000Z")] + people
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Selectable.self, .init(people: deleted, keep: [])), ["a", "b", "c"])
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Selectable.self, .init(people: deleted, keep: ["d"])), ["d", "a", "b", "c"])
+        XCTAssertFalse(try Ledger.run(Bridge.Calls.Currencies.self, Api.NoPayload()).isEmpty)
+    }
+
+    /// A server newer than the app: its currencies show once registered, and an entry with an unknown rule does not open in the editor.
+    func testValuesFromANewerServer() throws {
+        XCTAssertEqual(try Ledger.run(Bridge.Calls.Register.self, .init(currencies: [.init(code: "XTS", name: "Test Crown", symbol: "T$", decimals: 3)])), 1)
+        XCTAssertEqual(Words.money("1.500", Api.CurrencyCode(rawValue: "XTS")), "T$1.500")
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "expenses.detail", withExtension: "json"))
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.ExpenseDetail }; let exit: Exit }
+        var expense = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value.expense
+        XCTAssertTrue(Supported.edits(expense))
+        expense.splitMode = Api.SplitMode(rawValue: "byIncome")
+        XCTAssertFalse(Supported.edits(expense))
+        // The bundle knows the web form's rules, which the generated contract lists too.
+        XCTAssertEqual(Supported.rules.splitModes, Api.SplitMode.known)
+    }
+
+    /// The editor sheet reads the group again when an entry names someone its people lack,
+    /// and picks the payment form only for one sender and one recipient (isSimplePayment).
+    func testTheEditorSheetOpensTheFormThatFits() throws {
+        func value<Value: Decodable>(_ name: String, _: Value.Type) throws -> Value {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
+            return try JSONDecoder().decode([Recorded<Value>].self, from: Data(contentsOf: url))[0].exit.value
+        }
+        let group = try value("groups.get", Api.Group.self)
+        let detail = try value("expenses.detail", Api.ExpenseDetail.self)
+        XCTAssertTrue(EntryEditor.knowsEveryone(detail, in: group))
+        var stale = group
+        stale.participants.removeAll { $0.id == "syn-cara-p" }
+        XCTAssertFalse(EntryEditor.knowsEveryone(detail, in: stale))
+
+        var payment = detail.expense
+        XCTAssertFalse(EntryEditor.isSimplePayment(payment))
+        payment.kind = .payment
+        payment.shares = [payment.shares[1]]
+        XCTAssertTrue(EntryEditor.isSimplePayment(payment))
+        payment.shares = Array(detail.expense.shares.prefix(2))
+        XCTAssertFalse(EntryEditor.isSimplePayment(payment))
+    }
+
+    /// A people change keeps the typed settings, and moves their revision on only when it expected the same one.
+    func testAPeopleChangeKeepsTheSettingsDraft() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.GroupDetails }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "groups.details", withExtension: "json"))
+        let details = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        var draft = SettingsDraft(details)
+        draft.name = "Typed name"
+        draft.peopleSaved(expected: details.revision, revision: details.revision + 1)
+        XCTAssertEqual(draft.name, "Typed name")
+        XCTAssertEqual(draft.revision, details.revision + 1)
+        // Someone else saved in between: the save still names the revision the form opened at, and gets the conflict.
+        draft.peopleSaved(expected: details.revision + 5, revision: details.revision + 6)
+        XCTAssertEqual(draft.revision, details.revision + 1)
+
+        // After its own save, the form names the saved revision even when the read after it failed.
+        let unread = draft.saved(revision: details.revision + 2, fresh: nil)
+        XCTAssertEqual(unread.revision, details.revision + 2)
+        XCTAssertEqual(unread.name, "Typed name")
+        // A read at or after the save reopens the form as the server keeps it.
+        var stored = details
+        stored.revision = details.revision + 2
+        stored.name = "Stored name"
+        let reopened = draft.saved(revision: details.revision + 2, fresh: stored)
+        XCTAssertEqual(reopened.name, "Stored name")
+        XCTAssertEqual(reopened.revision, details.revision + 2)
+    }
+
+    /// A group where the account has no person shows that, not "Settled up".
+    func testAnUnlinkedGroupIsNotSettledUp() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.AccountBalances }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "feed.balances", withExtension: "json"))
+        var account = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        guard case .open(let lines) = Standing.of("syn-household", in: account) else { return XCTFail("The household has an open balance") }
+        XCTAssertFalse(lines.isEmpty)
+        XCTAssertEqual(Standing.of("syn-other", in: account), .settled)
+        account.unboundGroupIds = ["syn-other"]
+        XCTAssertEqual(Standing.of("syn-other", in: account), .unlinked)
+    }
+
+    /// The same month of two years makes two bars, which the axis labels alike.
+    func testTheStatsChartKeepsEachYearsMonths() throws {
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.StatsOverview }; let exit: Exit }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "stats.overview", withExtension: "json"))
+        var months = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value.months
+        var earlier = try XCTUnwrap(months.first)
+        earlier.month = "2025-01"
+        months.insert(earlier, at: 0)
+        let bars = StatsScreen.bars(months)
+        XCTAssertEqual(bars.count, months.count)
+        XCTAssertEqual(Set(bars.map(\.id)).count, bars.count)
+        XCTAssertEqual(Words.month(bars[0].id, style: .short), Words.month(bars[1].id, style: .short))
+    }
+
+    /// A create that an earlier attempt saved says so: an expense opens in its editor, a payment leaves.
+    func testAnAlreadySavedEntrySaysSo() {
+        XCTAssertEqual(EntryEditor.alreadySaved(after: .newExpense).text, "This expense was already saved.")
+        XCTAssertFalse(EntryEditor.alreadySaved(after: .newExpense).leave)
+        XCTAssertEqual(EntryEditor.alreadySaved(after: .newPayment(nil, nil)).text, "This payment was already saved.")
+        XCTAssertTrue(EntryEditor.alreadySaved(after: .newPayment(nil, nil)).leave)
+    }
+
+    /// The Log lines read as the web's Log tab.
+    func testActivityLines() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "history.activities", withExtension: "json"))
+        struct Message: Decodable { struct Exit: Decodable { let value: Api.ActivityPage }; let exit: Exit }
+        let page = try JSONDecoder().decode([Message].self, from: Data(contentsOf: url))[0].exit.value
+        let lines = try Ledger.run(Bridge.Calls.Activities.self, page.activities.map {
+            .init(id: $0.id, time: $0.time, type: $0.type, actorName: $0.actorName, data: $0.data, expenseRevision: $0.expenseRevision, source: $0.source)
+        })
+        XCTAssertEqual(lines.count, page.activities.count)
+        XCTAssertTrue(lines.allSatisfy { !$0.parts.isEmpty && !$0.group.isEmpty })
+    }
+
+    /// The editor opens a saved expense as the web editor does, and saving the default split keeps it for the group.
+    func testSavedExpenseAndSplitDefaults() throws {
+        let groupId = "bridge-defaults-\(UUID().uuidString)"
+        var state = try Ledger.run(Bridge.Calls.FromExpense.self, .init(
+            expense: .init(kind: .expense, title: "Rent", notes: "", categoryId: 0, expenseDate: "2026-12-01", currency: .usd, amount: "100.00",
+                           splitMode: .shares, payers: [.init(participantId: "a", amount: "100.00")],
+                           shares: [.init(participantId: "a", weight: "3"), .init(participantId: "b", weight: "1")], recurrence: .monthly),
+            people: people, documents: []))
+        XCTAssertEqual(state.weights["a"], "3")
+        XCTAssertEqual(state.selected["c"], false)
+        XCTAssertEqual(try evaluate(state).preview, ["a": "75.00", "b": "25.00"])
+        state = try edit(state, .fields(.init(fields: .init(saveDefault: true))))
+        XCTAssertTrue(try Ledger.run(Bridge.Calls.SaveDefaults.self, .init(groupId: groupId, state: state, people: people)))
+        let next = try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: groupId, people: people, viewer: "c", defaultCurrency: .usd))
+        XCTAssertEqual(next.splitMode, .shares)
+        XCTAssertEqual(next.weights["a"], "3")
+    }
+}

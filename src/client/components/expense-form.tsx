@@ -25,8 +25,8 @@ import { RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES, type Sp
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { ExpenseDocuments } from './expense-documents'
-import { amountInput, autoAmounts, check, isIncome, payerRemainder, saveSplitDefaults, type FormState } from './expense-form-state'
-import { toInput, useEntryWrite, type EntryTarget } from './entry-write'
+import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderText, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
+import { useEntryWrite, type EntryTarget } from './entry-write'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
@@ -88,7 +88,8 @@ export function ExpenseForm(props: ExpenseFormProps) {
   const order = useMemo(() => participants.map((p) => p.id), [participants])
   const names = useMemo(() => labelsOf(participants), [participants])
 
-  const set = (patch: Partial<FormState>) => setState((s) => ({ ...s, ...patch }))
+  const set = (fields: Extract<FormEdit, { type: 'fields' }>['fields']) => apply({ type: 'fields', fields })
+  const apply = (edit: FormEdit) => setState((s) => editForm(s, order, edit))
   const touch = (field: string) => setTouched((t) => new Set(t).add(field))
   const income = isIncome(state.amount)
   const noun = income ? 'income' : 'expense'
@@ -105,9 +106,8 @@ export function ExpenseForm(props: ExpenseFormProps) {
   const category = reference.categories.find((c) => c.id === state.categoryId)
   const headingVerb = props.mode === 'create' ? 'Add' : 'Edit'
 
-  // Changing the mode or the amount forgets which amounts were typed (P-MONEY-85).
-  const setAmount = (amount: string) => set({ amount, edits: {}, ...(isIncome(amount) ? { kind: 'expense' as const } : {}) })
-  const setMode = (splitMode: SplitMode) => set({ splitMode, edits: {} })
+  const setAmount = (amount: string) => apply({ type: 'amount', amount })
+  const setMode = (splitMode: SplitMode) => apply({ type: 'splitMode', splitMode })
 
   // After each submit renders its field errors, the first marked field takes the focus.
   useEffect(() => {
@@ -128,7 +128,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
 
   const sharesError = shown('shares')
   const payersError = shown('payers')
-  const remainder = state.payerMode === 'several' ? payerRemainder(state, order) : null
+  const remainder = state.payerMode === 'several' ? payerRemainderText(state, order) : null
 
   return (
     <form
@@ -178,7 +178,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   aria-label={income ? 'Currency of income' : 'Currency of expense'}
                   compact
                   value={state.currency}
-                  onChange={(currency) => set({ currency, edits: {} })}
+                  onChange={(currency) => apply({ type: 'currency', currency })}
                   wrapperClassName="w-24 shrink-0"
                   className="h-11"
                 />
@@ -227,7 +227,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                         className="w-32 text-right"
                         value={state.payerAmounts[p.id] ?? ''}
                         aria-invalid={!!rowError('payers', p.id)}
-                        onChange={(e) => set({ payerAmounts: { ...state.payerAmounts, [p.id]: e.target.value } })}
+                        onChange={(e) => apply({ type: 'payerAmount', participantId: p.id, amount: e.target.value })}
                       />
                       {rowError('payers', p.id) && <p className="mt-1 text-xs text-destructive">{rowError('payers', p.id)}</p>}
                     </div>
@@ -235,11 +235,9 @@ export function ExpenseForm(props: ExpenseFormProps) {
                 ))}
               </ul>
             )}
-            {remainder !== null && remainder !== 0n && (
+            {remainder !== null && (
               <p className="text-xs text-muted-foreground" data-testid="payer-remainder">
-                {remainder < 0n
-                  ? `Assigned ${money(formatMinor({ amount: minor(-remainder), currency: state.currency }), state.currency)} more than the amount`
-                  : `Left to assign: ${money(formatMinor({ amount: remainder, currency: state.currency }), state.currency)}`}
+                {remainder}
               </p>
             )}
             {payersError && <p className="text-sm text-destructive">{payersError}</p>}
@@ -248,9 +246,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
               variant="link"
               className="h-auto p-0 underline underline-offset-4"
               onClick={() =>
-                state.payerMode === 'one'
-                  ? set({ payerMode: 'several', payerAmounts: state.payer ? { [state.payer]: state.amount } : {} })
-                  : set({ payerMode: 'one', payer: Object.keys(state.payerAmounts).find((id) => state.payerAmounts[id]?.trim()) ?? state.payer })
+                apply({ type: 'payerMode', payerMode: state.payerMode === 'one' ? 'several' : 'one' })
               }
             >
               {state.payerMode === 'one' ? 'Several people paid' : 'One person paid'}
@@ -267,7 +263,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
               type="button"
               variant="link"
               className="h-auto p-0 underline underline-offset-4"
-              onClick={() => set({ selected: Object.fromEntries(order.map((id) => [id, !allSelected])), edits: {} })}
+              onClick={() => apply({ type: 'selectAll', selected: !allSelected })}
             >
               {allSelected ? 'Select none' : 'Select all'}
             </Button>
@@ -286,7 +282,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                     <Checkbox
                       id={`share-${p.id}`}
                       checked={selected}
-                      onCheckedChange={(value) => set({ selected: { ...state.selected, [p.id]: value === true }, edits: {} })}
+                      onCheckedChange={(value) => apply({ type: 'select', participantId: p.id, selected: value === true })}
                     />
                     <Label htmlFor={`share-${p.id}`} className="font-normal">
                       {personLabel(p)}
@@ -308,13 +304,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                           value={selected ? input.value : ''}
                           placeholder={input.placeholder}
                           aria-invalid={!!error}
-                          onChange={(e) => {
-                            const value = e.target.value
-                            set({
-                              weights: { ...state.weights, [p.id]: value },
-                              ...(state.splitMode === 'amount' ? { edits: { ...state.edits, [p.id]: value.trim() === '' ? 'cleared' : 'edited' } } : {}),
-                            })
-                          }}
+                          onChange={(e) => apply({ type: 'weight', participantId: p.id, weight: e.target.value })}
                           onBlur={() => touch('shares')}
                         />
                         <span className="w-14 text-xs text-muted-foreground">

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Compiles the iPhone app's asset catalog (the app icon and the mark) into ios/release/Assets. Run it on
+# a Mac: Apple's asset compiler, actool, runs only on macOS.
+#
+# Usage, from the repository root: ios/release/compile-assets
+# Input: ios/AgentSplit/Assets.xcassets. Outputs: ios/release/Assets/Assets.car, the icon PNG that iOS
+# reads from the bundle, and partial.plist with the Info.plist keys for the icon. scripts/ios-package.ts
+# puts them into the app that xtool builds on Linux. Run this again when the catalog changes, and commit
+# the outputs.
+set -eu
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d -t agentsplit-assets)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/out"
+xcrun actool AgentSplit/Assets.xcassets --compile "$work/out" --platform iphoneos \
+  --minimum-deployment-target 17.4 --app-icon AppIcon --target-device iphone \
+  --output-partial-info-plist "$work/partial.plist" --output-format human-readable-text
+plutil -convert xml1 "$work/partial.plist"
+rm -rf release/Assets
+mkdir release/Assets
+cp "$work"/out/* "$work/partial.plist" release/Assets/
+ls -l release/Assets

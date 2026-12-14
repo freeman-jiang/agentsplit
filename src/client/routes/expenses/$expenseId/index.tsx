@@ -8,7 +8,8 @@ import { ExpenseForm } from '~/client/components/expense-form'
 import { stateFromExpense } from '~/client/components/expense-form-state'
 import { ExpenseLog } from '~/client/components/log/expense-log'
 import { money } from '~/client/components/money'
-import { isSimplePayment, PaymentForm } from '~/client/components/payment-form'
+import { PaymentForm } from '~/client/components/payment-form'
+import { isSimplePayment } from '~/client/components/payment-draft'
 import { describeError } from '~/client/errors'
 import { expenseDetailQuery, paymentsQuery, referenceQuery } from '~/client/queries/expenses'
 import { expenseContextQuery } from '~/client/queries/feed'
@@ -73,7 +74,7 @@ function Editor({ data, saved, reference }: { data: Context; saved: typeof Expen
   // The current app's privateExpense options apply to ungrouped expenses only (P-UNGROUP-66, P-UNGROUP-67).
   const target = usePageTarget({ groupId: data.group.id, privateExpense: data.context !== null, back: backTo(data) })
   const onReload = () => void opened.reload()
-  if (isSimplePayment(detail)) return <PaymentForm key={opened.key} mode="edit" detail={detail} participants={data.participants} target={target} onReload={onReload} />
+  if (isSimplePayment(detail.expense)) return <PaymentForm key={opened.key} mode="edit" detail={detail} participants={data.participants} target={target} onReload={onReload} />
   // An expense, or a payment of any other shape, uses the expense editor, which keeps every detail (P-BAL-89).
   return (
     <ExpenseForm

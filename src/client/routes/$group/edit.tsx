@@ -6,7 +6,9 @@ import { toast } from 'sonner'
 import { DeleteDialog } from '~/client/components/delete-dialog'
 import { GroupForm } from '~/client/components/group-form'
 import { InvitationLink } from '~/client/components/invitation-link'
+import { deleteConsequences } from '~/client/components/people'
 import { describeError } from '~/client/errors'
+import { afterPeopleSaved, reopensAfterSave } from './-settings-revision'
 import { groupDetailsQuery } from '~/client/queries/groups'
 import { afterWrite, type WriteScope } from '~/client/queries/keys'
 import { newIdempotencyKey, rpc } from '~/client/rpc'
@@ -29,15 +31,6 @@ export const Route = createFileRoute('/$group/edit')({
 
 type Details = typeof GroupDetails.Type
 type Person = Details['people'][number]
-
-/** What deleting `person` changes, for the confirmation. */
-function deleteConsequences(person: Person) {
-  const access = person.status === 'joined' ? 'Their access to the group ends now. ' : person.status === 'invited' ? 'Their invitation is revoked. ' : ''
-  const ledger = person.inExpenses
-    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. A recurring expense that includes them keeps including them until you edit it. '
-    : 'They are in no expenses. '
-  return `${access}${ledger}You cannot add them to new expenses, and you cannot undo this.`
-}
 
 /** A people change saved on this page: the revision it expected, and the one it made. */
 type PeopleSaved = (saved: { expected: number; revision: number }) => void
@@ -85,7 +78,7 @@ function Settings() {
             ).finally(refresh)
             // The form opens the saved settings as the server stored them; if that read failed, it keeps the values just saved.
             const fresh = queryClient.getQueryData(groupDetailsQuery(groupId).queryKey)
-            if (fresh && fresh.revision >= result.revision) reopen(fresh)
+            if (fresh && reopensAfterSave({ fresh: fresh.revision, saved: result.revision })) reopen(fresh)
             else setState((o) => ({ ...o, revision: result.revision }))
             toast.success('Group settings saved')
             // A new or removed slug changes the page's URL (P-GROUP-104).
@@ -94,7 +87,7 @@ function Settings() {
           onReload={() => void reload()}
         />
       )}
-      <People details={data} onPeopleSaved={(saved) => setState((o) => (o.revision === saved.expected ? { ...o, revision: saved.revision } : o))} />
+      <People details={data} onPeopleSaved={(saved) => setState((o) => ({ ...o, revision: afterPeopleSaved({ opened: o.revision, ...saved }) }))} />
     </div>
   )
 }

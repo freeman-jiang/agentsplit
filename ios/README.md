@@ -1,0 +1,117 @@
+# AgentSplit for iPhone
+
+The SwiftUI app targets iOS 17.4 or later. It is a second client of the same server as the web app. It uses the same API, the same session and the same form rules, so a server change reaches both clients the same way.
+
+## Design
+
+The app shares three things with the web client. It copies none of them.
+
+1. **The API.** The app calls `/api/rpc` with the web client's Effect RPC JSON protocol. `Generated/Contract.swift` holds a Swift type for every procedure, payload, answer and declared error in `src/shared/api`. `scripts/ios-contract.ts` writes it from the Effect schemas. A new value in a closed list (a currency, an activity type, a union member) decodes as an unknown value, so an older app keeps working. The client records each unknown value while it decodes an answer. Before it returns an answer with an unknown currency, it reads `reference.get` again and registers the currency in the bundle. The editor opens only entries whose kind, split mode and repeat rule the bundle supports (the `supported` bridge call).
+2. **The form and display rules.** `Ledger.js` is the web client's own TypeScript, bundled by `scripts/build-ios.ts` from `scripts/ios-ledger.ts`. JavaScriptCore runs it. It holds the expense form state and its edits, the checks, the split preview, the RPC payload, the payment form, the money and balance texts, the expense row figures, the Log wording, the date headings and the error texts. `scripts/ios-bridge.ts` declares each call's types, and the Swift types come from those declarations. SwiftUI owns every screen and control.
+3. **The session.** The app signs in with Google and gets a Better Auth session, like the web client. It sends the session cookie and the app's `Origin` on each request. The server treats it as the web client: the same checks, limits and history source.
+
+The rules that stay in Swift are layout, navigation and the Keychain.
+
+### The contract changes must be additive
+
+An installed app can be older than the server. So a contract change must keep older clients working:
+
+- Add optional fields, new procedures and new values. Do not remove or rename a field, a procedure or a value that a released app uses.
+- Do not make an optional payload field required.
+- To change a shape, add the new procedure or field next to the old one. Remove the old one only after no supported app version calls it.
+
+After a change to `src/shared/api` or to the shared form rules, run `bun scripts/build-ios.ts` and commit both generated files. CI runs `bun scripts/build-ios.ts --check`, which fails when they are stale.
+
+## Run against a local server
+
+The app never needs the live service for development. Use the synthetic data in a development database ([Building AgentSplit](../docs/BUILDING.md)).
+
+1. Start a development server whose `BASE_URL` is the address that the Simulator uses, such as `http://<dev host>:8790`. The server accepts a write only from its own origin, so the two must match.
+2. Seed the database and write a test session cookie:
+
+   ```sh
+   DATABASE_URL=postgresql://postgres@127.0.0.1:5437/agentsplit_dev_<area> bun scripts/seed-synthetic.ts <cookie-file>
+   ```
+
+3. In Xcode, edit the Run action of the AgentSplit scheme. Set the environment variables `AGENTSPLIT_BASE_URL` to the server address and `AGENTSPLIT_SESSION_COOKIE` to the contents of the cookie file.
+4. Run the Debug build on an iPhone Simulator.
+
+Only Debug builds read these variables. Only Debug builds allow plain HTTP to local network hosts (`Info-Debug.plist`). Release builds use `AgentSplitBaseURL` in `Info.plist`, which is `https://agentsplit.net`.
+
+## Test
+
+The unit tests need no server. They decode answers that a local server gave for synthetic data (`AgentSplitTests/Fixtures`) and run every bridge call.
+
+The UI tests run the main flows against a local server: a new group, all four split modes, several payers, a refund, balances, a suggested payment, an edit, a delete, the Log and the stats. They attach a screenshot of each step. Pass the server and the session to the test runner:
+
+```sh
+TEST_RUNNER_AGENTSPLIT_BASE_URL=http://<dev host>:8790 \
+TEST_RUNNER_AGENTSPLIT_SESSION_COOKIE="$(cat <cookie-file>)" \
+xcodebuild test -project ios/AgentSplit.xcodeproj -scheme AgentSplit \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -skip-testing:AgentSplitUITests/SignOutJourney
+```
+
+`SignOutJourney` ends the session, so run it last, on its own, with `-only-testing:AgentSplitUITests/SignOutJourney`.
+
+The server test runs the bundle against an isolated server, through the web RPC. Run it from the repository root in the development shell:
+
+```sh
+bun run test -- test/db/ios-ledger.test.ts
+```
+
+## Google sign-in
+
+Sign-in needs a Google Auth Platform client of type **iOS** for the bundle ID `net.agentsplit.ios`, in the same Google project as the web client.
+
+1. Pass the client ID to the build as the setting `GOOGLE_IOS_CLIENT_ID`. `Info.plist` and `Info-Debug.plist` read it into `GoogleIOSClientID`, so the ID is not in the repository.
+2. Set `GOOGLE_IOS_CLIENT_ID` on the server to the same ID (DEPLOYMENT.md). The server then accepts Google ID tokens for that client.
+
+The app opens Google in the system authentication sheet with PKCE. It sends the ID token to `/api/auth/sign-in/social` and keeps the session cookie in the Keychain, for this device only. The sheet returns on the client's reversed-ID scheme, so the app registers no URL type. Without a client ID, the sign-in button says that sign-in is not set up.
+
+## Release
+
+The App Store build has the bundle ID `net.agentsplit.ios` and the App Store profile "AgentSplit App Store". `scripts/ios-release.ts` signs an unsigned build and uploads it to TestFlight. The build comes from Linux with xtool, or from a Mac with Xcode. The distribution key never goes to the Mac.
+
+### Build on Linux (aarch64)
+
+xtool builds the Xcode project, but Apple's asset compiler (`actool`) runs only on macOS. So a Mac compiles the asset catalog once with `ios/release/compile-assets`, and `ios/release/Assets` holds the result. Run that script again on a Mac when `ios/AgentSplit/Assets.xcassets` changes, and commit its output.
+
+1. Commit every change in `ios/`. The build uses the committed folder.
+2. From the repository root, run `bun scripts/ios-package.ts <build number> <output folder>` with `GOOGLE_IOS_CLIENT_ID` in the environment. Give each upload a new build number, such as `1.261213.2200`. The script builds with the flake's `xtool` (`nix/xtool.nix`), adds the compiled catalog, and writes the icon keys, the Xcode version, the build number and the client ID. Before the first build, install xtool's Darwin SDK from an Xcode download: `"$(nix build --no-link --print-out-paths .#xtool)/bin/xtool" sdk install <path to Xcode .xip>`.
+3. Sign and upload `<output folder>/AgentSplit.app` (below).
+
+The flake's `xtool` is xtool 2, which differs from xtool 1 in two ways that matter on a shared machine:
+
+- xtool 2 deletes the Darwin SDK of xtool 1 in `~/.swiftpm/swift-sdks`, and setting `HOME` does not stop it. The wrapper in `nix/xtool.nix` puts private folders over `~/.swiftpm`, `~/.config/xtool` and `~/.cache/xtool`, in `$AGENTSPLIT_XTOOL_HOME` (default `~/.local/state/agentsplit-xtool`). Never run xtool 2 outside this wrapper on a machine where another project uses xtool 1.
+- xtool 2 writes the whole process environment into its error lines. The wrapper starts xtool with an empty environment. Do not print or share xtool's logs from a run outside the wrapper.
+
+### Build on a Mac
+
+1. Build the Release app for devices. Give each upload a new build number:
+
+   ```sh
+   xcodebuild build -project ios/AgentSplit.xcodeproj -scheme AgentSplit -configuration Release \
+     -destination 'generic/platform=iOS' -derivedDataPath <build folder> \
+     CODE_SIGNING_ALLOWED=NO INFOPLIST_OUTPUT_FORMAT=xml \
+     CURRENT_PROJECT_VERSION=<build number> GOOGLE_IOS_CLIENT_ID=<the iOS client ID>
+   ```
+
+2. Copy `<build folder>/Build/Products/Release-iphoneos/AgentSplit.app` to the machine that holds the keys.
+
+### Sign and upload
+
+1. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
+2. The TestFlight group "Internal" has access to every build, so its testers get each valid build.
+
+Apple's API cannot create an App Store Connect app record, so the record is created once on the website (Apps, +, New App). Until it exists, the script stops before it signs.
+
+## What the web has that the phone does not yet
+
+- Receipt upload. The phone shows receipts and keeps them when it saves an edit.
+- Private (ungrouped) expenses, and the dashboard feed across groups.
+- Joining a group from an invitation link, member roles, and linking a member to a person.
+- Exports, the full statistics page, the history views, API keys and agent connections.
+- Sign in with Apple. App Store review asks for it next to Google sign-in; internal TestFlight does not.
+- The collected data types in `PrivacyInfo.xcprivacy` and the App Store privacy details. Both wait for a public release.
+
+The app uses the existing mark and the Geist Serif font. See [the font license](AgentSplit/OFL.txt).

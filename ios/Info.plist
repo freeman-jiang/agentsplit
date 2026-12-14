@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- scripts/ios-release.ts signs only a Release build. -->
+    <key>AgentSplitBuild</key>
+    <string>Release</string>
+    <key>AgentSplitBaseURL</key>
+    <string>https://agentsplit.net</string>
+    <key>GoogleIOSClientID</key>
+    <string>$(GOOGLE_IOS_CLIENT_ID)</string>
+    <key>UIAppFonts</key>
+    <array><string>GeistSerif-Regular.ttf</string></array>
+</dict>
+</plist>

@@ -1,6 +1,6 @@
 // The form's money rules: what it previews, auto-fills and saves must be what the server stores.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { amountInput, autoAmounts, check, loadSplitDefaults, newExpenseState, saveSplitDefaults, stateFromExpense, toDraft, type FormState } from '~/client/components/expense-form-state'
+import { amountInput, autoAmounts, check, editForm, loadSplitDefaults, newExpenseState, saveSplitDefaults, stateFromExpense, toDraft, type FormState } from '~/client/components/expense-form-state'
 
 const people = ['pa', 'pb', 'pc']
 const base = (over: Partial<FormState> = {}): FormState => ({
@@ -98,5 +98,21 @@ describe('expense form state', () => {
     localStorage.setItem('g-defaultSplittingOptions-v2', JSON.stringify({ splitMode: 'BY_SHARES', paidFor: [{ participant: 'gone', shares: '1' }] }))
     expect(loadSplitDefaults({ groupId: 'g', participants: people }).splitMode).toBe('evenly')
     expect(localStorage.getItem('g-defaultSplittingOptions-v2')).toBeNull()
+  })
+
+  it('keeps typed amounts when the currency or the split mode picked is the one already set', () => {
+    // The iPhone's currency list sends a pick of the current currency; the typed split must survive it.
+    const typed = base({ amount: '30', splitMode: 'amount', weights: { pa: '10', pb: '20' }, edits: { pa: 'edited', pb: 'edited' } })
+    expect(editForm(typed, people, { type: 'currency', currency: 'USD' })).toBe(typed)
+    expect(editForm(typed, people, { type: 'splitMode', splitMode: 'amount' })).toBe(typed)
+    expect(editForm(typed, people, { type: 'currency', currency: 'EUR' }).edits).toEqual({})
+  })
+
+  it('picks the first payer in the group order when several payers become one, whatever the key order', () => {
+    // The iPhone's bridge sends the amounts as a JSON object whose key order can change.
+    const ab = base({ amount: '30', payerMode: 'several', payerAmounts: { pb: '20', pc: '10' } })
+    const ba = base({ amount: '30', payerMode: 'several', payerAmounts: { pc: '10', pb: '20' } })
+    expect(editForm(ab, people, { type: 'payerMode', payerMode: 'one' }).payer).toBe('pb')
+    expect(editForm(ba, people, { type: 'payerMode', payerMode: 'one' }).payer).toBe('pb')
   })
 })
