@@ -204,7 +204,8 @@ final class Journeys: Journey {
         wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$33.00'")).firstMatch)
         capture("13 Edited")
 
-        // Delete it.
+        // Delete it. A tap on Edit while the saved editor still slides away opens nothing, so wait until it is gone.
+        gone(app.buttons["saveEntry"])
         tap(app.buttons["editEntry"])
         tap(app.buttons["deleteEntry"])
         tap(app.buttons["Delete"].firstMatch)
