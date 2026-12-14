@@ -204,10 +204,12 @@ final class Journeys: Journey {
         wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '$33.00'")).firstMatch)
         capture("13 Edited")
 
-        // Delete it. A tap on Edit while the saved editor still slides away opens nothing, so wait until it is gone.
+        // Delete it. Wait until the saved editor is gone, so the Save button found next is the new editor's.
+        // Delete is the editor's last row, below the fold, and the Form makes it only when it scrolls in.
         gone(app.buttons["saveEntry"])
         tap(app.buttons["editEntry"])
-        tap(app.buttons["deleteEntry"])
+        wait(app.buttons["saveEntry"])
+        tap(reveal(app.buttons["deleteEntry"]))
         tap(app.buttons["Delete"].firstMatch)
         wait(app.buttons["addEntry"])
         gone(text("Groceries"))
