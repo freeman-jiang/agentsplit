@@ -7,9 +7,8 @@
 // relay (APPLE_PROXY_URL) it goes to the relay with the relay's secret. Every
 // other request passes unchanged. DEPLOYMENT.md ("Sign in with Apple from an
 // IPv6-only host") says when a host needs the relay.
-import type { AppleRelay } from '../core/config'
+import { APPLE_ORIGIN, type AppleRelay } from '../core/config'
 
-export const APPLE_ORIGIN = 'https://appleid.apple.com'
 /** The endpoints that the server calls, by exact URL. The authorize page is a browser redirect, not a fetch. */
 const APPLE_PATHS: ReadonlySet<string> = new Set(['/auth/keys', '/auth/token', '/auth/revoke'])
 /** The relay refuses a request without this header (403) and never sends it on to Apple. */

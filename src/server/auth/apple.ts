@@ -10,10 +10,10 @@ import { and, eq, sql } from 'drizzle-orm'
 import { Option, Schema } from 'effect'
 import { decodeJwt, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose'
 import { account } from '../../../db/schema/auth'
-import type { AppleSettings } from '../core/config'
+import { APPLE_ORIGIN, type AppleSettings } from '../core/config'
 import type { Db } from '../core/db'
 import type { AppleRevocation } from '../../shared/vocabulary'
-import { APPLE_ORIGIN, installAppleFetch } from './apple-fetch'
+import { installAppleFetch } from './apple-fetch'
 import { openToken, sealToken } from './stored-tokens'
 
 export const APPLE_ISSUER = APPLE_ORIGIN
