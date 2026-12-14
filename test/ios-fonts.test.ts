@@ -50,8 +50,10 @@ const SYSTEM_FONT = [
   /\.(?:fontWeight|fontWidth|fontDesign|bold|italic|monospaced)\(/g,
   /\.weight\(\s*\.(?:ultraLight|thin|light|regular|medium|semibold|bold|heavy|black)\b/g,
 ]
-// UIKit fonts, custom fonts and the font of the environment, which only the chokepoint sets.
-const OUTSIDE_CHOKEPOINT = [/\bUIFont\b/g, /\.custom\(/g, /\\\.font\b/g]
+// UIKit fonts, custom fonts and the font of the environment, which only the chokepoint sets. A
+// confirming toolbar button goes through ConfirmItem there, because the app's font around the
+// toolbar would set it in Regular, not in SemiBold as iOS sets it.
+const OUTSIDE_CHOKEPOINT = [/\bUIFont\b/g, /\.custom\(/g, /\\\.font\b/g, /\.confirmationAction\b/g]
 
 const line = (code: string, offset: number) => code.slice(0, offset).split('\n').length
 
@@ -59,16 +61,21 @@ const line = (code: string, offset: number) => code.slice(0, offset).split('\n')
  * The views that set the system font on texts of their own, where the font of the environment
  * does not reach: an axis label that names no font, and an empty state built from a title string.
  */
-function selfStyledViews(code: string): number[] {
-  const labels = [...code.matchAll(/\bAxisValueLabel\b/g)].flatMap((match) => {
-    let end = match.index + match[0].length
-    if (code[end] === '(') end = closing(code, end)
+function selfStyledViews({ source, code }: { source: string; code: string }): number[] {
+  // The offsets in the code are the offsets in the source, and brackets are found in the source.
+  const brackets = (from: number) => {
+    let end = from
+    if (source[end] === '(') end = closing(source, end)
     const body = /^\s*\{/.exec(code.slice(end))
-    if (body) end = closing(code, end + body[0].length - 1)
-    // The modifiers on the label, in any order: `.name(...)` after `.name(...)`.
-    for (let modifier = /^\s*\.(\w+)\(/.exec(code.slice(end)); modifier; modifier = /^\s*\.(\w+)\(/.exec(code.slice(end))) {
+    return body ? closing(source, end + body[0].length - 1) : end
+  }
+  const labels = [...code.matchAll(/\bAxisValueLabel\b/g)].flatMap((match) => {
+    let end = brackets(match.index + match[0].length)
+    // The modifiers on the label, in any order: `.name(...)` or `.name { ... }`, one after another.
+    for (let modifier = /^\s*\.(\w+)(?=\s*[({])/.exec(code.slice(end)); modifier; modifier = /^\s*\.(\w+)(?=\s*[({])/.exec(code.slice(end))) {
       if (modifier[1] === 'font') return []
-      end = closing(code, end + modifier[0].length - 1)
+      end += modifier[0].length
+      end = brackets(end + (/^\s*/.exec(code.slice(end))?.[0].length ?? 0))
     }
     return [match.index]
   })
@@ -102,19 +109,8 @@ describe('iPhone typeface', () => {
     expect(found).toEqual([])
   })
 
-  test('each confirming button of a toolbar is in SemiBold, as iOS sets it', () => {
-    // The app's font around the toolbar would set the button in Regular.
-    const found = swiftSources().flatMap(({ file, code }) =>
-      [...code.matchAll(/ToolbarItem\(\s*placement:\s*\.confirmationAction\s*\)\s*\{/g)].flatMap((match) => {
-        const body = code.slice(match.index, closing(code, match.index + match[0].length - 1))
-        return body.includes('.confirming()') ? [] : [`${file}:${line(code, match.index)}`]
-      }),
-    )
-    expect(found).toEqual([])
-  })
-
   test('each view that sets its own font on its texts is given Geist Sans', () => {
-    const found = swiftSources().flatMap(({ file, code }) => selfStyledViews(code).map((offset) => `${file}:${line(code, offset)}`))
+    const found = swiftSources().flatMap((file) => selfStyledViews(file).map((offset) => `${file.file}:${line(file.code, offset)}`))
     expect(found).toEqual([])
   })
 })

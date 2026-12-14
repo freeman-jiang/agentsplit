@@ -31,10 +31,10 @@ import XCTest
     /// Geist's digits are proportional, so equal widths of "1111" and "0000" show that a figure has tabular digits.
     func testFiguresHaveTabularDigitsInGeistSans() {
         XCTAssertNotEqual(width(Text("1111").font(.sans(.title, .semibold))), width(Text("0000").font(.sans(.title, .semibold))), accuracy: 0.5)
-        func tabular<V: View>(_ label: String, _ figure: (String) -> V) {
+        func tabular<V: View>(_ label: String, file: StaticString = #filePath, line: UInt = #line, _ figure: (String) -> V) {
             let ones = width(figure("1111"))
-            XCTAssertGreaterThan(ones, 0, label)
-            XCTAssertEqual(ones, width(figure("0000")), accuracy: 0.01, label)
+            XCTAssertGreaterThan(ones, 0, label, file: file, line: line)
+            XCTAssertEqual(ones, width(figure("0000")), accuracy: 0.01, label, file: file, line: line)
         }
         for role in [Figure.hero, .title, .field, .lead] {
             tabular("Text \(role)") { Text($0).figure(role) }
@@ -42,9 +42,12 @@ import XCTest
             tabular("View \(role)") { digits in VStack { Text(digits) }.figure(role) }
         }
         // An inline figure keeps the font around it, or takes the Body style when there is none.
+        // The font around a view is the one set outside its modifier.
         tabular("Text inline") { Text($0).font(.sans(.caption)).figure() }
-        tabular("View inline") { digits in VStack { Text(digits) }.font(.sans(.caption)).figure() }
+        tabular("View inline") { digits in VStack { Text(digits) }.figure().font(.sans(.caption)) }
         tabular("View inline, no font") { digits in VStack { Text(digits) }.figure() }
+        XCTAssertLessThan(width(VStack { Text("0000") }.figure().font(.sans(.caption))), width(VStack { Text("0000") }.figure()) - 1,
+                          "An inline figure keeps the Caption style around it.")
     }
 
     /// A Geist font follows Dynamic Type: the largest accessibility size sets it larger, also at a size of its own.

@@ -113,12 +113,11 @@ extension UIFont {
     bar.titleTextAttributes = [.font: UIFont.sans(.headline, .semibold, maximum: 22)]
     bar.largeTitleTextAttributes = [.font: UIFont.sans(.largeTitle, .bold, maximum: 44)]
     // The bar buttons that UIKit draws, such as the back button. A SwiftUI toolbar button takes the
-    // font around it, and a confirming button sets its own (confirming()).
-    for keyPath in [\UINavigationBarAppearance.buttonAppearance, \.backButtonAppearance] {
-        let button = UIBarButtonItemAppearance(style: .plain)
-        button.normal.titleTextAttributes = [.font: UIFont.sans(.body, .regular, maximum: 22)]
-        bar[keyPath: keyPath] = button
-    }
+    // font around it, and a confirming button sets its own (ConfirmItem).
+    let button = UIBarButtonItemAppearance(style: .plain)
+    button.normal.titleTextAttributes = [.font: UIFont.sans(.body, .regular, maximum: 22)]
+    bar.buttonAppearance = button
+    bar.backButtonAppearance = button
     // Without a scroll edge appearance, UIKit uses this one with a clear background, as by default.
     UINavigationBar.appearance().standardAppearance = bar
     UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .medium, maximum: 17)], for: .normal)
@@ -126,6 +125,17 @@ extension UIFont {
     UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = UIFont.sans(.body, .regular)
     UIBarButtonItem.appearance(whenContainedInInstancesOf: [UISearchBar.self])
         .setTitleTextAttributes([.font: UIFont.sans(.body, .regular, maximum: 22)], for: .normal)
+}
+
+/// The confirming button of a sheet's toolbar, such as Save, in SemiBold as iOS sets it.
+/// The app's font around the toolbar would set it in Regular. The source test allows the
+/// confirmation placement only here.
+struct ConfirmItem<Content: View>: ToolbarContent {
+    @ViewBuilder let content: () -> Content
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) { content().font(.sans(.body, .semibold)) }
+    }
 }
 
 /// A figure's place in the type hierarchy (docs/NUMBERS.md). Each role is a text style
@@ -173,10 +183,6 @@ extension View {
             font = (role.font ?? font ?? .sans(.body)).monospacedDigit()
         }
     }
-
-    /// The confirming button of a sheet's toolbar, such as Save, in SemiBold as iOS sets it.
-    /// The app's font around the toolbar would set it in Regular.
-    func confirming() -> some View { font(.sans(.body, .semibold)) }
 
     func panel(_ inset: CGFloat = 16) -> some View {
         padding(inset)

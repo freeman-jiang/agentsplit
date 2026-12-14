@@ -200,9 +200,9 @@ struct CreateGroup: View {
             .navigationTitle("Create group").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
+                ConfirmItem {
                     if busy { ProgressView() } else {
-                        Button("Create") { Task { await submit() } }.confirming().accessibilityIdentifier("saveGroup")
+                        Button("Create") { Task { await submit() } }.accessibilityIdentifier("saveGroup")
                             .disabled(name.trimmingCharacters(in: .whitespaces).count < Limits.groupNameMin)
                     }
                 }
