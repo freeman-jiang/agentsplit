@@ -1,6 +1,6 @@
 # Capacity
 
-This document states how many monthly active people one small VM can host, and how to measure it again. `scripts/capacity.ts` makes the measurement. The target is the production host of [DEPLOYMENT.md](../DEPLOYMENT.md): a GCE e2-micro with 2 shared vCPUs at about a quarter of a core sustained, 1 GB of memory, a 30 GB pd-standard disk, and 1 GB of free data out each month.
+This document states how many monthly active people one small VM can host, and how to measure it again. `scripts/capacity.ts` makes the measurement. The target is the production host of [DEPLOYMENT.md](../DEPLOYMENT.md): a small shared-core GCE VM with 2 shared vCPUs at about a quarter of a core sustained, 1 GB of memory, a 30 GB standard persistent disk, and 1 GB of free data out each month.
 
 ## Latest results
 
@@ -285,7 +285,7 @@ A 429 from any limit stops the run, and so does any other failed request. The pr
 - **Data out**: the edge's bytes, plus an assumed `--packet-overhead` (64 bytes) per 1,200-byte packet and one packet per request for its acknowledgement, plus the backup pulls of a person's data after a year (`--backup-pulls`, 0 by default; the production host pulls 30 dumps a month). The paid line uses `--egress-price` above the free allowance.
 - **Disk**: a year of data per person, plus `--dumps-kept` dumps of it (0 by default; the production host keeps 72, hourly for 3 days), against `--disk-gb` (20 GB usable).
 - **Page cache**: a balance reads its group's rows of `balance_totals`, one per participant and currency, which triggers keep in step with every payer and share row (`db/migrations/0020_running_balances.sql`). That table must stay in memory, against `--page-cache-mb` (400 MB). It grows with people and currencies, not with expenses, so the line uses its size per person after the month. Before 0020, each balance summed every payer and share row of its group, so a year of the tables `expenses`, `expense_payers` and `expense_shares` had to stay in memory. The expense lists, the activity log and the idempotency keys are read a page or a key at a time through indexes.
-- **Disk writes**: WAL fsyncs and page writes per person-month times the peak factor, against `--write-iops` (45: 1.5 per GB of a 30 GB pd-standard disk).
+- **Disk writes**: WAL fsyncs and page writes per person-month times the peak factor, against `--write-iops` (45: 1.5 per GB of a 30 GB standard persistent disk).
 - **Disk reads with an empty cache**: buffer reads per person-month times the peak factor, against `--read-iops` (22). This is a floor if nothing were cached. It does not bind while the page cache holds the data.
 
 ### What is not counted
@@ -301,7 +301,7 @@ A 429 from any limit stops the run, and so does any other failed request. The pr
 2. Run the same file on the target. On the production host, Bun is in the server package, and the file needs only Bun:
 
    ```sh
-   ssh root@agentsplit 'w=$(systemctl cat agentsplit | sed -n "s/^ExecStart=//p" | head -1); bun=$(grep -o "/nix/store/[^\" ]*/bin/bun" "$w" | head -1); "$bun" run -' < scripts/capacity/calibrate.ts
+   ssh root@<app host> 'w=$(systemctl cat agentsplit | sed -n "s/^ExecStart=//p" | head -1); bun=$(grep -o "/nix/store/[^\" ]*/bin/bun" "$w" | head -1); "$bun" run -' < scripts/capacity/calibrate.ts
    ```
 
    This is CPU work only, for about 5 seconds. It reads nothing on the host but `/proc/cpuinfo`.

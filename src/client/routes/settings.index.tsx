@@ -63,7 +63,7 @@ function Settings() {
 function Profile(props: { name: string; email: string }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-medium">{props.name}</h2>
+      {props.name.trim() && <h2 className="text-lg font-medium">{props.name}</h2>}
       <p className="break-words text-muted-foreground">{props.email} · Verified</p>
       <NameForm name={props.name} inputId="account-display-name" />
       <Button variant="outline" onClick={() => void signOut().catch((cause: unknown) => toast.error(describeError(cause).message))}>
@@ -80,7 +80,8 @@ const SETTINGS_PATH = '/settings'
 /**
  * The providers that sign in to this account, and a link for each other one
  * (Better Auth's /link-social). A link may have another email, and it never
- * changes this account's name or email.
+ * changes this account's name or email. With one provider there is nothing to
+ * link, so the page shows nothing, as before Apple.
  */
 function SignInMethods(props: { linked: readonly SignInProvider[] }) {
   const providers = signInProvidersOf(useSuspenseQuery(referenceQuery).data)
@@ -101,6 +102,7 @@ function SignInMethods(props: { linked: readonly SignInProvider[] }) {
       setPending(null)
     }
   }
+  if (providers.length < 2) return null
   return (
     <section className="space-y-3">
       <h2 className="text-xl font-medium">Sign-in methods</h2>

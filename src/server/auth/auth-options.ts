@@ -10,10 +10,14 @@ import { jwt } from 'better-auth/plugins/jwt'
 import { LIMITS } from '../../shared/limits'
 import { sha256Base64url } from '../core/ids'
 import { OAUTH_SCOPES } from '../../shared/account'
+import { APPLE_ACCOUNT_FIELDS } from './apple'
 import { mcpResource, oauthIssuer } from './constants'
 
 /** Better Auth takes its lifetimes in seconds. */
 export const DAY_SECONDS = 24 * 60 * 60
+
+/** The app's own columns on Better Auth's account table, for the schema generator and the server alike. */
+export const ACCOUNT_FIELDS = APPLE_ACCOUNT_FIELDS
 
 /** Better Auth's own rate limits (sign-in, client registration) count in its rate_limit table. */
 export const AUTH_RATE_LIMIT = { enabled: true, storage: 'database', modelName: 'rateLimit' } as const

@@ -12,7 +12,7 @@ async function addPerson(page: Page, data: { name: string; email?: string }) {
   return row
 }
 
-test('a group created with an email shows its invitation link once, and a bad email gets a clear error', async ({ page, context, baseURL }) => {
+test('a group created with an email shows its invitation link once, and a bad email gets a clear error', async ({ page, context, browser, baseURL }) => {
   const account = await seedNewAccount(context, baseURL ?? '')
   await page.goto('/groups/create')
   await page.getByLabel('Group name').fill('Flat with invitations')
@@ -55,6 +55,15 @@ test('a group created with an email shows its invitation link once, and a bad em
   await expect(kim.getByRole('button', { name: 'Copy link' })).toBeVisible()
   // One thing to copy: the link.
   await expect(kim.getByRole('button')).toHaveCount(1)
+
+  // Another account learns why the link does not work for it, and not the invited address.
+  const other = await browser.newContext()
+  await seedNewAccount(other, baseURL ?? '')
+  const otherPage = await other.newPage()
+  await otherPage.goto((await kim.locator('code').textContent()) ?? '')
+  await expect(otherPage.getByText('It is for another email address, or it expired, or an admin revoked it.')).toBeVisible()
+  await expect(otherPage.getByText('kim@example.com')).toHaveCount(0)
+  await other.close()
 
   await page.getByRole('link', { name: 'Open group' }).click()
   await expect(page).toHaveURL(/\/expenses$/)

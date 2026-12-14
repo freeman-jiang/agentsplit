@@ -11,17 +11,23 @@ import { bootstrapOwner } from './owner-bootstrap'
 import type { AuthSettings } from '../core/config'
 import type { Db } from '../core/db'
 import { apiKeyCount } from './api-key'
-import { APPLE_ISSUER, applePlugin, appleProviderOptions, type AppleSignIn } from './apple'
-import { AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
+import { APPLE_ISSUER, applePlugin, appleProviderOptions, appleTokenClientOf, type AppleSignIn } from './apple'
+import { ACCOUNT_FIELDS, AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
 import { accountLinking } from './linking'
 import { connectionClaims } from './oauth-connections'
-import { KEEP_REFRESH_TOKENS_ONLY, TOKEN_ENCRYPTION } from './stored-tokens'
+import { TOKEN_ENCRYPTION, withoutUnusedTokens } from './stored-tokens'
 
 /** Refuses a new API key for an account that has LIMITS.apiKeys keys. The caller is the session, or the userId of a server call. */
 async function checkApiKeyLimit(db: Db, userId: string) {
   const result = await db.execute<{ keys: number }>(sql`SELECT ${apiKeyCount(userId)} AS keys`)
   if ((result.rows[0]?.keys ?? 0) >= LIMITS.apiKeys) throw new APIError('FORBIDDEN', { message: apiKeyLimitMessage })
 }
+
+/** Every account row that Better Auth writes: no unused token (stored-tokens.ts), and the client of an Apple web token (apple.ts). */
+const accountRow = <Row extends { readonly refreshToken?: string | null | undefined }>(row: Row, context: { readonly params?: Record<string, string | undefined> | undefined } | null) => ({
+  ...withoutUnusedTokens(row),
+  ...appleTokenClientOf({ refreshToken: row.refreshToken, callbackProvider: context?.params?.['id'] }),
+})
 
 /**
  * Better Auth with the app's plugins and hooks. The settings were checked at
@@ -48,7 +54,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       },
       ...(apple ? { apple: appleProviderOptions(apple) } : {}),
     },
-    account: { accountLinking: accountLinking({ apple: apple !== null }), ...TOKEN_ENCRYPTION },
+    account: { accountLinking: accountLinking({ apple: apple !== null }), additionalFields: ACCOUNT_FIELDS, ...TOKEN_ENCRYPTION },
     session: { expiresIn: LIMITS.sessionDays * DAY_SECONDS, updateAge: DAY_SECONDS, cookieCache: { enabled: false } },
     rateLimit: AUTH_RATE_LIMIT,
     hooks: {
@@ -71,7 +77,10 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       }),
     },
     databaseHooks: {
-      account: KEEP_REFRESH_TOKENS_ONLY,
+      account: {
+        create: { before: async (row, context) => ({ data: accountRow(row, context) }) },
+        update: { before: async (row, context) => ({ data: accountRow(row, context) }) },
+      },
       session: {
         create: {
           // Runs once per sign-in, never on a session lookup. A failure is logged

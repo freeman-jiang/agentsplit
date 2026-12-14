@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as auth from '../../db/schema/auth'
 import { APPLE_MANUAL_REVOKE } from '~/shared/account'
 import { APPLE_ISSUER, APPLE_REVOKE_URL, APPLE_TOKEN_URL, appleRevoker, startAppleSignIn, type AppleSignIn } from '~/server/auth/apple'
+import { accessText } from '~/server/activity'
 import { sessionPrincipal } from '~/server/auth/session'
 import { openToken, protectStoredTokens, sealToken } from '~/server/auth/stored-tokens'
 import { makeDb } from '~/server/core/db'
@@ -38,7 +39,8 @@ type Recorded = { url: string; body: URLSearchParams }
 /** The requests that reached Apple's token and revoke endpoints. */
 const appleCalls: Recorded[] = []
 /** What Apple's token and revoke endpoints answer next. */
-let tokenAnswer: () => Response = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
+/** The token endpoint gets the request's abort signal, so a stand-in can hang until it fires. */
+let tokenAnswer: (signal: AbortSignal | null) => Response | Promise<Response> = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
 let revokeAnswer: (body: URLSearchParams) => Response = () => new Response(null, { status: 200 })
 
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -134,7 +136,14 @@ const sessionCount = async (userId: string) => (await h.withDb((db) => db.select
 const accountRows = (userId: string) =>
   h.withDb((db) =>
     db
-      .select({ providerId: auth.account.providerId, accountId: auth.account.accountId, accessToken: auth.account.accessToken, idToken: auth.account.idToken, refreshToken: auth.account.refreshToken })
+      .select({
+        providerId: auth.account.providerId,
+        accountId: auth.account.accountId,
+        accessToken: auth.account.accessToken,
+        idToken: auth.account.idToken,
+        refreshToken: auth.account.refreshToken,
+        appleTokenClient: auth.account.appleTokenClient,
+      })
       .from(auth.account)
       .where(eq(auth.account.userId, userId))
       .orderBy(auth.account.providerId),
@@ -225,7 +234,7 @@ beforeAll(async () => {
     if (url === APPLE_TOKEN_URL || url === APPLE_REVOKE_URL) {
       const body = new URLSearchParams(init?.body instanceof URLSearchParams ? init.body : String(init?.body ?? ''))
       appleCalls.push({ url, body })
-      return url === APPLE_TOKEN_URL ? tokenAnswer() : revokeAnswer(body)
+      return url === APPLE_TOKEN_URL ? tokenAnswer(init?.signal ?? null) : revokeAnswer(body)
     }
     return realFetch(input, init)
   })
@@ -313,7 +322,8 @@ describe('the web flow', () => {
     // Apple got the web client's code with the Services ID.
     expect(appleCalls.find((call) => call.url === APPLE_TOKEN_URL)?.body.get('client_id')).toBe(SERVICES_ID)
     const [row] = await accountRows(principal?.userId ?? '')
-    expect(row).toMatchObject({ providerId: 'apple', accountId: 'apple-web', accessToken: null, idToken: null })
+    // The token belongs to the Services ID, so deletion revokes it there.
+    expect(row).toMatchObject({ providerId: 'apple', accountId: 'apple-web', accessToken: null, idToken: null, appleTokenClient: 'web' })
     expect(row?.refreshToken).not.toContain('refresh-of-apple-web')
     expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: 'refresh-of-apple-web' })
   })
@@ -419,7 +429,7 @@ describe('notifications', () => {
     const signedIn = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-forged', email: 'forged@example.com' }) })
     const userId = signedIn.userId ?? ''
     expect((await notify({ keys: forgerKey, event: { type: 'consent-revoked', sub: 'apple-forged' } })).status).toBe(400)
-    expect((await notify({ audience: SERVICES_ID, event: { type: 'consent-revoked', sub: 'apple-forged' } })).status).toBe(400)
+    expect((await notify({ audience: 'another.client', event: { type: 'consent-revoked', sub: 'apple-forged' } })).status).toBe(400)
     expect(await appleRows(userId)).toHaveLength(1)
     expect(await sessionCount(userId)).toBe(1)
   })
@@ -429,7 +439,8 @@ describe('notifications', () => {
     expect((await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-both', email: 'both@example.com' }) })).userId).toBe(both)
     const appleOnly = (await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-only', email: 'only@example.com' }) })).userId ?? ''
 
-    expect((await notify({ event: { type: 'consent-revoked', sub: 'apple-both' } })).status).toBe(200)
+    // Apple addresses the notifications of a web-only sign-in to the Services ID.
+    expect((await notify({ audience: SERVICES_ID, event: { type: 'consent-revoked', sub: 'apple-both' } })).status).toBe(200)
     expect(await appleRows(both)).toEqual([])
     expect(await sessionCount(both)).toBe(1)
 
@@ -460,6 +471,14 @@ describe('tokens for revocation', () => {
       throw new TypeError('fetch failed')
     }
     expect((await sendCode()).status).toBe(502)
+    // And one that Apple never finishes. The stand-in fails as the request's timeout does; a request without one would wait forever.
+    tokenAnswer = (signal) => (signal ? Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')) : new Promise<Response>(() => {}))
+    expect((await sendCode()).status).toBe(502)
+    // And an answer that breaks off, or that is not Apple's JSON.
+    tokenAnswer = () => new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError('terminated')) }))
+    expect((await sendCode()).status).toBe(502)
+    tokenAnswer = () => new Response('<html>Bad gateway</html>', { status: 200 })
+    expect((await sendCode()).status).toBe(502)
     tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
     expect((await sendCode()).status).toBe(400)
 
@@ -474,25 +493,23 @@ describe('tokens for revocation', () => {
     expect(appleCalls.at(-1)?.body.get('client_id')).toBe(BUNDLE_ID)
     // Only the refresh token stays, encrypted.
     const [row] = await appleRows(userId)
-    expect(row).toMatchObject({ accessToken: null, idToken: null })
+    expect(row).toMatchObject({ accessToken: null, idToken: null, appleTokenClient: 'app' })
     expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: 'refresh-of-apple-delete' })
 
     // Apple sees the revoke only after the rows are gone, and a refusal keeps the deletion.
+    // The token is the app's, so only the bundle ID's answer counts: the Services ID may answer 200 for a token it does not own.
     const rowsAtRevoke: Promise<number>[] = []
-    revokeAnswer = () => {
+    revokeAnswer = (body) => {
       rowsAtRevoke.push(appleRows(userId).then((rows) => rows.length))
-      return new Response(null, { status: 400 })
+      return new Response(null, { status: body.get('client_id') === SERVICES_ID ? 200 : 400 })
     }
     appleCalls.length = 0
     const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: signedIn.cookie ?? '' })
     // Apple refused, so the person learns how to stop the sign-in themselves.
     expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
-    expect(await Promise.all(rowsAtRevoke)).toEqual([0, 0])
+    expect(await Promise.all(rowsAtRevoke)).toEqual([0])
     const revokes = appleCalls.filter((call) => call.url === APPLE_REVOKE_URL)
-    expect(revokes.map((call) => [call.body.get('client_id'), call.body.get('token')])).toEqual([
-      [SERVICES_ID, 'refresh-of-apple-delete'],
-      [BUNDLE_ID, 'refresh-of-apple-delete'],
-    ])
+    expect(revokes.map((call) => [call.body.get('client_id'), call.body.get('token')])).toEqual([[BUNDLE_ID, 'refresh-of-apple-delete']])
     expect(await h.withDb((db) => db.select({ verified: auth.user.emailVerified }).from(auth.user).where(eq(auth.user.id, userId)))).toEqual([{ verified: false }])
   })
 
@@ -520,17 +537,18 @@ describe('tokens for revocation', () => {
       appleCalls.length = 0
       return google
     }
-    const revokedTokens = () => appleCalls.filter((call) => call.url === APPLE_REVOKE_URL).map((call) => call.body.get('token'))
+    const revokedTokens = () => appleCalls.filter((call) => call.url === APPLE_REVOKE_URL).map((call) => [call.body.get('client_id'), call.body.get('token')])
 
     const own = await twoAppleSignIns('two-apple-own')
     const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: own.cookie })
     expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
-    expect(revokedTokens()).toEqual(['refresh-of-two-apple-own', 'refresh-of-two-apple-own'])
+    // The linked token came from the web flow, so it goes to the Services ID only.
+    expect(revokedTokens()).toEqual([[SERVICES_ID, 'refresh-of-two-apple-own']])
 
     const operated = await twoAppleSignIns('two-apple-operator')
     const result = await deleteAccountCommand({ db, who: operated.id, revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
     expect(result).toEqual({ exitCode: 0, out: [`Deleted account ${operated.id}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
-    expect(revokedTokens()).toEqual(['refresh-of-two-apple-operator', 'refresh-of-two-apple-operator'])
+    expect(revokedTokens()).toEqual([[SERVICES_ID, 'refresh-of-two-apple-operator']])
   })
 
   it('revokes for the operator command too, after the commit, and says what to tell the person when it cannot', async () => {
@@ -557,6 +575,15 @@ describe('tokens for revocation', () => {
     const other = await appleUser('apple-operator-unset')
     const unset = await deleteAccountCommand({ db, who: other, revokeApple: appleRevoker(undefined) })
     expect(unset).toEqual({ exitCode: 0, out: [`Deleted account ${other}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
+
+    // A row from before the client was recorded goes to both clients. A 200 from one counts only when the other answered too.
+    const legacy = await appleUser('apple-operator-outage')
+    revokeAnswer = (body) => {
+      if (body.get('client_id') === BUNDLE_ID) throw new TypeError('fetch failed')
+      return new Response(null, { status: 200 })
+    }
+    const outage = await deleteAccountCommand({ db, who: legacy, revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
+    expect(outage).toEqual({ exitCode: 0, out: [`Deleted account ${legacy}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
   })
 })
 
@@ -618,5 +645,16 @@ describe('blank names', () => {
       [bound.id, participantNameOf('')],
       [friend.id, 'Fay Friend'],
     ])
+  })
+
+  it('show as participantNameOf shows them in the access texts that history keeps', () => {
+    const unnamed = participantNameOf('')
+    expect([
+      accessText.joined(''),
+      accessText.bound({ member: '  ', participant: 'Pat' }),
+      accessText.role({ name: '', role: 'admin' }),
+      accessText.left(' '),
+      accessText.removed(''),
+    ]).toEqual([`${unnamed} joined`, `Member identity of ${unnamed} bound to Pat`, `${unnamed} made an admin`, `${unnamed} left`, `${unnamed} removed`])
   })
 })

@@ -3,13 +3,13 @@
 //   bun scripts/gen-auth-schema.ts
 import { writeFileSync } from 'node:fs'
 import { getSchema } from 'better-auth/db'
-import { AUTH_RATE_LIMIT, authPlugins } from '../src/server/auth/auth-options'
+import { ACCOUNT_FIELDS, AUTH_RATE_LIMIT, authPlugins } from '../src/server/auth/auth-options'
 
 type Table = ReturnType<typeof getSchema>[string]
 type Field = Table['fields'][string]
 type Reference = NonNullable<Field['references']>
 
-const schema = getSchema({ plugins: authPlugins(), rateLimit: AUTH_RATE_LIMIT })
+const schema = getSchema({ plugins: authPlugins(), rateLimit: AUTH_RATE_LIMIT, account: { additionalFields: ACCOUNT_FIELDS } })
 
 /**
  * Rules of v1's schema that getSchema() does not declare: unique

@@ -5,6 +5,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { activities } from '../../db/schema/app'
 import type { CurrencyCode } from '../shared/currencies'
 import { DELETED_PERSON } from '../shared/account'
+import { participantNameOf } from '../shared/groups'
 import { titleWithVendor } from '../shared/history'
 import type { V2ExpenseSnapshot, V2GroupSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind, Recurrence, Role, SplitMode } from '../shared/vocabulary'
@@ -115,15 +116,17 @@ export function attributionOf(data: { events: readonly AttributionEvent[]; viewe
 /**
  * The texts of access changes. Each names people by name, never by email or
  * user ID, so readers show it in full (P-ACCESS-30). The Log reads an
- * update_group text as "<text> by <actor>.".
+ * update_group text as "<text> by <actor>.". A member's name is its account's
+ * name, which a sign-in can leave blank: the text then says what
+ * participantNameOf says, because history keeps the text as written.
  */
 export const accessText = {
-  joined: (name: string) => `${name} joined`,
-  left: (name: string) => `${name} left`,
-  removed: (name: string) => `${name} removed`,
+  joined: (name: string) => `${participantNameOf(name)} joined`,
+  left: (name: string) => `${participantNameOf(name)} left`,
+  removed: (name: string) => `${participantNameOf(name)} removed`,
   deleted: (name: string) => `${name} deleted from the group`,
-  role: (data: { name: string; role: Role }) => `${data.name} made ${data.role === 'admin' ? 'an admin' : 'a member'}`,
-  bound: (data: { member: string; participant: string }) => `Member identity of ${data.member} bound to ${data.participant}`,
+  role: (data: { name: string; role: Role }) => `${participantNameOf(data.name)} made ${data.role === 'admin' ? 'an admin' : 'a member'}`,
+  bound: (data: { member: string; participant: string }) => `Member identity of ${participantNameOf(data.member)} bound to ${data.participant}`,
   invitation: (data: { action: 'created' | 'revoked'; participantName: string | null }) =>
     `Invitation ${data.action}${data.participantName ? ` for ${data.participantName}` : ''}`,
 }

@@ -45,6 +45,7 @@ export const account = pgTable(
     password: text(),
     createdAt: timestamp({ withTimezone: true, mode: 'date' }).notNull(),
     updatedAt: timestamp({ withTimezone: true, mode: 'date' }).notNull(),
+    appleTokenClient: text(),
   },
   (t) => [index().on(t.userId), unique().on(t.providerId, t.accountId)],
 )
