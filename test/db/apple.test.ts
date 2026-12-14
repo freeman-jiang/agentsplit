@@ -172,12 +172,12 @@ const cookiesOf = (...responses: Response[]) => {
 }
 
 /** Apple's token answer for the web flow: an ID token for the Services ID, and a refresh token. */
-async function webTokens(data: { sub: string; email: string; refreshToken: string }) {
+async function webTokens(data: { sub: string; email: string; refreshToken: string; verified?: boolean }) {
   const now = Math.floor(Date.now() / 1000)
   const idToken = await jwt({
     keys: appleKey,
     kid: 'apple-key',
-    claims: { iss: APPLE_ISSUER, aud: SERVICES_ID, sub: data.sub, iat: now, exp: now + 600, email: data.email, email_verified: 'true' },
+    claims: { iss: APPLE_ISSUER, aud: SERVICES_ID, sub: data.sub, iat: now, exp: now + 600, email: data.email, email_verified: String(data.verified ?? true) },
   })
   return () => Response.json({ access_token: `access-${data.sub}`, refresh_token: data.refreshToken, id_token: idToken, token_type: 'bearer', expires_in: 3600 })
 }
@@ -284,6 +284,35 @@ describe('linking', () => {
     expect(signedIn).toMatchObject({ status: 200, userId })
     expect(await usersWithEmail('link-me@example.com')).toEqual([{ id: userId, name: 'Lin Google', email: 'link-me@example.com' }])
     expect((await appleRows(userId)).map((row) => row.accountId)).toEqual(['apple-link'])
+  })
+
+  it('links a verified Google email to the Apple account with that email, so either provider opens one account', async () => {
+    const first = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-first', email: 'apple-first@example.com' }) })
+    expect(first.status).toBe(200)
+    const second = await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-second', email: 'apple-first@example.com' }) })
+    expect(second).toMatchObject({ status: 200, userId: first.userId })
+    expect(await usersWithEmail('apple-first@example.com')).toHaveLength(1)
+    expect((await accountRows(first.userId ?? '')).map((row) => row.accountId)).toEqual(['apple-first', 'g-second'])
+  })
+
+  it("links Apple's web form POST with a verified email to the Google account with that email", async () => {
+    const userId = await googleUser({ sub: 'g-web-link', email: 'web-link@example.com', name: 'Wes Google' })
+    tokenAnswer = await webTokens({ sub: 'apple-web-link', email: 'web-link@example.com', refreshToken: 'refresh-of-web-link' })
+    const signedIn = await webApple({})
+    expect(signedIn).toMatchObject({ status: 302, location: '/' })
+    expect(await principalOf(signedIn.cookie ?? '')).toMatchObject({ userId, name: 'Wes Google' })
+    expect(await usersWithEmail('web-link@example.com')).toHaveLength(1)
+    expect((await appleRows(userId)).map((row) => row.accountId)).toEqual(['apple-web-link'])
+  })
+
+  it("never links Apple's web form POST with an unverified email to an existing account", async () => {
+    const userId = await googleUser({ sub: 'g-web-victim', email: 'web-victim@example.com', name: 'Victim' })
+    tokenAnswer = await webTokens({ sub: 'apple-web-attacker', email: 'web-victim@example.com', refreshToken: 'refresh-of-attacker', verified: false })
+    const signedIn = await webApple({})
+    expect(signedIn.cookie).toBeNull()
+    expect(signedIn.location).toContain('error=')
+    expect(await appleRows(userId)).toEqual([])
+    expect(await usersWithEmail('web-victim@example.com')).toHaveLength(1)
   })
 
   it('makes a separate account for a relay address, never a second account with an existing email', async () => {
