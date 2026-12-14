@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterAll, describe, expect, it } from 'vitest'
 import { assetHandler, clientFiles, loadAssets } from '../src/server/assets'
-import { readSettings } from '../src/server/core/config'
+import { readOperatorSettings, readSettings } from '../src/server/core/config'
 import { nextRun } from '../src/server/hourly'
 
 describe('static files', () => {
@@ -102,6 +102,16 @@ describe('settings', () => {
     expect(() => readSettings({ ...env, GOOGLE_CLIENT_ID: ' ' })).toThrow('Set GOOGLE_CLIENT_ID')
     expect(() => readSettings({ ...env, DATABASE_POOL_SIZE: '10k' })).toThrow('Set DATABASE_POOL_SIZE to a whole number of connections')
     expect(() => readSettings({ ...env, RECEIPT_DOWNLOADS: 'presign' })).toThrow('Set RECEIPT_DOWNLOADS to stream or redirect')
+  })
+
+  // The operator command that encrypts the stored tokens must use the server's key, or the server can never read them.
+  it('refuses the same secrets in the operator commands as at start', () => {
+    expect(readOperatorSettings({ BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET }).secret).toBe(env.BETTER_AUTH_SECRET)
+    expect(readOperatorSettings({}).secret).toBeUndefined()
+    for (const read of [readSettings, readOperatorSettings]) {
+      expect(() => read({ ...env, BETTER_AUTH_SECRET: 'short' })).toThrow('Set BETTER_AUTH_SECRET to at least 32 characters')
+      expect(() => read({ ...env, BETTER_AUTH_SECRETS: 'a,b' })).toThrow('Unset BETTER_AUTH_SECRETS')
+    }
   })
 
   // Where browsers cannot reach the storage, a redirect would break every receipt image.
