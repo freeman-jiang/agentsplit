@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
-import { signInProvidersQuery } from '~/client/queries/account'
+import { referenceQuery, signInProvidersOf } from '~/client/queries/expenses'
 import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
 
 const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER_LABELS[provider]} sign-in. Try again.`
@@ -58,7 +58,7 @@ export function ProviderMark(props: { provider: SignInProvider }) {
  * Google shows until the providers are read, and alone if the read fails.
  */
 export function LoginButton(props: { selectAccount: boolean; callbackURL: string; errorCallbackURL: string }) {
-  const providers = useQuery(signInProvidersQuery).data ?? ['google']
+  const providers = signInProvidersOf(useQuery(referenceQuery).data)
   const [pending, setPending] = useState<SignInProvider | null>(null)
   const [error, setError] = useState('')
   async function start(provider: SignInProvider) {

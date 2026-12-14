@@ -149,7 +149,7 @@ describe('deleting an account', () => {
   })
 
   it('reports the groups it left and keeps every balance', async () => {
-    expect(deleted).toEqual({ deleted: true, groupsLeft: 1 })
+    expect(deleted).toEqual({ deleted: true, groupsLeft: 1, appleSignIn: 'none' })
     expect(byId(await rpc('del-alice', 'balances.list', { groupId: 'del' }))).toEqual(byId(balancesBefore))
     expect(byId(await rpc('del-cara', 'balances.list', { groupId: 'del' }))).toEqual(byId(balancesBefore))
   })
@@ -221,7 +221,7 @@ describe('refusals', () => {
   })
 
   it('deletes an account whose only group is a private context', async () => {
-    expect(await rpc('priv-frank', 'account.delete', null)).toEqual({ deleted: true, groupsLeft: 1 })
+    expect(await rpc('priv-frank', 'account.delete', null)).toEqual({ deleted: true, groupsLeft: 1, appleSignIn: 'none' })
   })
 
   it('refuses an agent or an API key', async () => {

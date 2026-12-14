@@ -10,7 +10,7 @@ import { todayUtc } from '../../shared/dates'
 import { REQUEST_ID_RESPONSE_HEADER } from '../../shared/ids'
 import { MCP_PATH } from '../../shared/mcp'
 import { AUTH_PATH, exportRouteOf, RECEIPTS_PATH, receiptUploadTokenOf, ROBOTS_PATH, RPC_PATH, SITEMAP_PATH } from '../../shared/paths'
-import { appleSecretAgeProblem, appleTokenRevoker, type AppleSignIn } from '../auth/apple'
+import { appleRevoker, appleSecretAgeProblem, type AppleSignIn } from '../auth/apple'
 import { createAuth, type Auth } from '../auth/auth'
 import { httpReader } from '../auth/authenticate'
 import { METADATA_PATHS, protectedResourceMetadata } from '../auth/challenge'
@@ -90,7 +90,7 @@ export function createApp(platform: Platform) {
       Layer.provide(
         Layer.succeed(SignIn, {
           providers: apple ? ['google', 'apple'] : ['google'],
-          revokeApple: apple ? appleTokenRevoker(apple.settings) : null,
+          revokeApple: appleRevoker(apple ? { settings: apple.settings, secret } : undefined),
         }),
       ),
     ),

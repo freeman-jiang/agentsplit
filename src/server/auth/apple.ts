@@ -6,12 +6,15 @@
 import type { BetterAuthPlugin } from 'better-auth'
 import { APIError, createAuthEndpoint, sessionMiddleware } from 'better-auth/api'
 import { getApplePublicKey } from 'better-auth/social-providers'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { Option, Schema } from 'effect'
 import { decodeJwt, importPKCS8, jwtVerify, SignJWT } from 'jose'
 import { account } from '../../../db/schema/auth'
 import type { AppleSettings } from '../core/config'
+import type { ApplePending } from '../account'
 import type { Db } from '../core/db'
+import type { AppleRevocation } from '../../shared/vocabulary'
+import { openToken, sealToken } from './stored-tokens'
 
 export const APPLE_ISSUER = 'https://appleid.apple.com'
 /** Apple's endpoints. Tests stub them. */
@@ -72,7 +75,6 @@ export function appleSecretAgeProblem(data: { apple: AppleSignIn; now: Date }): 
 const audiences = (aud: string | string[] | undefined) => (aud === undefined ? [] : typeof aud === 'string' ? [aud] : aud)
 
 const TokenAnswer = Schema.Struct({
-  access_token: Schema.optional(Schema.String),
   refresh_token: Schema.String,
   id_token: Schema.String,
 })
@@ -142,54 +144,70 @@ async function unlinkApple(db: Db, sub: string) {
   return result.rows[0] ?? null
 }
 
-/** The refresh tokens of `userId`'s Apple sign-ins, which deleteAccount revokes after its commit. */
-export async function appleRefreshTokens(db: Db, userId: string): Promise<string[]> {
-  const rows = await db
-    .select({ token: account.refreshToken })
-    .from(account)
-    .where(and(eq(account.userId, userId), eq(account.providerId, PROVIDER), isNotNull(account.refreshToken)))
-  return rows.flatMap((row) => (row.token ? [row.token] : []))
-}
+/** What revocation answers for a deleted account; the deletion has committed before it runs. */
+export type RevokeApple = (pending: ApplePending) => Promise<AppleRevocation>
 
-export type AppleTokenRevoker = (data: { refreshTokens: readonly string[] }) => Promise<void>
+/** Apple gets this long per request, so a slow answer delays the reply to the person, never the deletion. */
+const REVOKE_TIMEOUT_MS = 5_000
 
 /**
- * Revokes refresh tokens at Apple. A token belongs to the web client or to
- * the app, and the row does not say which, so each token goes to both: Apple
- * refuses the other client. Throws when Apple accepted none for a token.
+ * The one revocation of a deleted account's Apple sign-in (TN3194), for every
+ * path that deletes an account. A token belongs to the web client or to the
+ * app, and the row does not say which, so each token goes to both: Apple
+ * refuses the other client. It never throws. Each failure is logged, and the
+ * answer is `manual`: the person must stop the sign-in in their Apple Account
+ * settings, and the caller says how.
  */
-export const appleTokenRevoker =
-  (settings: AppleSettings): AppleTokenRevoker =>
-  async ({ refreshTokens }) => {
-    const now = new Date()
-    for (const token of refreshTokens) {
-      const statuses: number[] = []
-      for (const clientId of [settings.servicesId, settings.bundleId]) {
-        const body = new URLSearchParams({
-          client_id: clientId,
-          client_secret: await appleClientSecret({ settings, clientId, now }),
-          token,
-          token_type_hint: 'refresh_token',
-        })
-        statuses.push((await fetch(APPLE_REVOKE_URL, { method: 'POST', body })).status)
-      }
-      if (!statuses.includes(200)) throw new Error(`Apple revoked no token: it answered ${statuses.join(' and ')}`)
+export const appleRevoker =
+  (apple: { readonly settings: AppleSettings; readonly secret: string } | undefined): RevokeApple =>
+  async (pending) => {
+    if (!pending.signIn) return 'none'
+    if (!apple) {
+      console.error('Sign in with Apple: a deleted account had an Apple sign-in, and the Apple settings are unset, so nothing was revoked')
+      return 'manual'
     }
+    if (pending.refreshTokens.length === 0) {
+      console.error('Sign in with Apple: a deleted account had an Apple sign-in without a refresh token, so nothing was revoked')
+      return 'manual'
+    }
+    const { settings, secret } = apple
+    const now = new Date()
+    const revokeAt = async (clientId: string, token: string) => {
+      try {
+        const body = new URLSearchParams({ client_id: clientId, client_secret: await appleClientSecret({ settings, clientId, now }), token, token_type_hint: 'refresh_token' })
+        return String((await fetch(APPLE_REVOKE_URL, { method: 'POST', body, signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS) })).status)
+      } catch (error) {
+        return error instanceof Error ? error.name : 'an error'
+      }
+    }
+    let revoked = 0
+    for (const stored of pending.refreshTokens) {
+      const opened = await openToken({ secret, stored })
+      if (opened.state === 'unreadable') {
+        console.error('Sign in with Apple: a stored refresh token does not decrypt with BETTER_AUTH_SECRET, so it was not revoked')
+        continue
+      }
+      const answers = [await revokeAt(settings.servicesId, opened.token), await revokeAt(settings.bundleId, opened.token)]
+      if (answers.includes('200')) revoked++
+      else console.error(`Sign in with Apple: Apple revoked no token: it answered ${answers.join(' and ')}`)
+    }
+    return revoked === pending.refreshTokens.length ? 'revoked' : 'manual'
   }
 
 const CodeBody = Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.NonEmptyString }))
 const NotificationBody = Schema.toStandardSchemaV1(Schema.Struct({ payload: Schema.NonEmptyString }))
 
 /** The two Apple routes under /api/auth. */
-export function applePlugin(data: { apple: AppleSignIn; db: Db }) {
+export function applePlugin(data: { apple: AppleSignIn; db: Db; secret: string }) {
   const { settings } = data.apple
   return {
     id: 'agentsplit-apple',
     endpoints: {
       /**
        * The iPhone app sends its authorization code after it signs in with
-       * the ID token. The tokens from the exchange let deleteAccount revoke
-       * the sign-in. The code must belong to the caller's own Apple sign-in.
+       * the ID token. The refresh token from the exchange, encrypted
+       * (stored-tokens.ts), lets deletion revoke the sign-in. The code must
+       * belong to the caller's own Apple sign-in.
        */
       appleAuthorizationCode: createAuthEndpoint(
         '/apple/authorization-code',
@@ -209,7 +227,7 @@ export function applePlugin(data: { apple: AppleSignIn; db: Db }) {
             throw new APIError('FORBIDDEN', { message: 'This code belongs to another Apple sign-in' })
           await data.db
             .update(account)
-            .set({ refreshToken: tokens.refresh_token, accessToken: tokens.access_token ?? null, idToken: tokens.id_token, updatedAt: new Date() })
+            .set({ refreshToken: await sealToken({ secret: data.secret, token: tokens.refresh_token }), updatedAt: new Date() })
             .where(eq(account.id, row.id))
           return ctx.json({ stored: true })
         },

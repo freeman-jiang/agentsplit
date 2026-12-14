@@ -4,8 +4,8 @@
 import { Schema } from 'effect'
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { LIMITS } from '../limits'
-import { SIGN_IN_PROVIDERS } from '../vocabulary'
-import { Id, NameInput, ReadError, Unavailable, WriteError } from './core'
+import { APPLE_REVOCATIONS, SIGN_IN_PROVIDERS } from '../vocabulary'
+import { Id, NameInput, ReadError, WriteError } from './core'
 
 export const SignInProviderSchema = Schema.Literals(SIGN_IN_PROVIDERS)
 
@@ -44,8 +44,6 @@ const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(L
 export const ConsentClient = Schema.Struct({ clientId: Schema.String, name: Schema.NullOr(Schema.String) })
 
 export class AccountApi extends RpcGroup.make(
-  /** The providers that this deployment signs in with. No session needed: the sign-in page reads it. */
-  Rpc.make('account.signInProviders', { success: Schema.Array(SignInProviderSchema), error: Unavailable }),
   Rpc.make('account.get', { success: Account, error: ReadError }),
   Rpc.make('account.updateProfile', {
     payload: { name: NameInput },
@@ -60,7 +58,8 @@ export class AccountApi extends RpcGroup.make(
   }),
   /** Deletes the signed-in person's account in place: "Deleted person", amounts kept (src/server/account.ts). */
   Rpc.make('account.delete', {
-    success: Schema.Struct({ deleted: Schema.Literal(true), groupsLeft: Schema.Number }),
+    /** `appleSignIn`: manual when the person must stop Sign in with Apple in their Apple Account settings. */
+    success: Schema.Struct({ deleted: Schema.Literal(true), groupsLeft: Schema.Number, appleSignIn: Schema.optionalKey(Schema.Literals(APPLE_REVOCATIONS)) }),
     error: WriteError,
   }),
   /** The client named on the consent page; null when it is unknown or disabled. */

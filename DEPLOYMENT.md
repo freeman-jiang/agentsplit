@@ -106,7 +106,7 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | Variable | Purpose |
 | --- | --- |
 | `BASE_URL` | The public origin. OAuth issuers, cookies and upload targets use it. |
-| `BETTER_AUTH_SECRET` | Signs session cookies and decrypts the imported signing keys. It must stay the production value (AUTH.md). It must have at least 32 characters, or the server does not start. |
+| `BETTER_AUTH_SECRET` | Signs session cookies, decrypts the imported signing keys and encrypts the stored provider refresh tokens. It must stay the production value (AUTH.md). `BETTER_AUTH_SECRETS` is refused. It must have at least 32 characters, or the server does not start. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google sign-in client. |
 | `GOOGLE_IOS_CLIENT_ID` | Optional. The iPhone app's Google client (AUTH.md). Unset, the iPhone app cannot sign in. |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID` | Optional. Sign in with Apple (AUTH.md): the team, the Sign in with Apple key and its PEM text (a secret; write each line break as `\n`), the web client's Services ID and the iPhone app's bundle ID. Set all five or none: one without the others stops the start. Unset, the app has no Apple sign-in. |
@@ -222,11 +222,26 @@ To delete an account on request:
    ssh root@agentsplit agentsplit-delete-account <email>
    ```
 
-   The command runs as the server's database role. It prints `Deleted account <user ID>. It left <n> group(s).` and exits 0. It also takes a user ID in place of the email.
+   The command runs as the server's database role, with the server's settings file for `BETTER_AUTH_SECRET` and the `APPLE_*` settings. It prints `Deleted account <user ID>. It left <n> group(s).` and exits 0. It also takes a user ID in place of the email. For an account with Sign in with Apple, it then asks Apple to revoke the sign-in, as Settings does, and prints `Apple revoked the Sign in with Apple tokens.` When Apple does not confirm, it prints why and the text to send to the person, and the deletion stays.
 4. If it prints "You are the only admin of “<group>”. Make another member an admin first.", nothing changed. Ask the person to make another member an admin, or to remove the other members. Then run the command again.
 5. Reply to the person yourself, within 30 days of the request. AgentSplit sends no mail. Say that backups keep the deleted data for up to 60 days, and encrypted copies of them for up to about five months.
 
 The command exits 1 with "No single account has the email or ID <value>. Nothing changed." when no account, or more than one, matches.
+
+## Stored OAuth tokens
+
+The server encrypts each provider refresh token that it stores and keeps no access or ID token (AUTH.md, Stored provider tokens). Rows written before that rule hold plain tokens. Run this once on each instance, after the deploy that adds the rule:
+
+1. Get the owner's approval for this run.
+2. Take a backup (Backups, above).
+3. Run the command:
+
+   ```sh
+   ssh root@agentsplit agentsplit-protect-oauth-tokens
+   ```
+
+   It prints `Encrypted <n> refresh token(s). Cleared the access and ID tokens of <m> row(s).` and exits 0. It runs in one transaction, so a failure changes nothing. A second run prints zeros.
+4. If it also prints that some refresh tokens do not decrypt with `BETTER_AUTH_SECRET`, it exits 1. Those rows were encrypted with another secret, and their revocation will fail. Nothing else needs to change.
 
 ## First install
 

@@ -677,14 +677,26 @@ async function resolveGroup(tx: Db, ref: string) {
   return result.rows[0]?.id ?? null
 }
 
-/** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable". */
+/**
+ * The one switch for a signed-in visitor whose email is not the invited one,
+ * while the invitation is still open. `name-address` names the invited address,
+ * so a person with two sign-ins (Apple and Google) knows which one to use; it
+ * discloses that address to whoever holds the link. `unavailable` says only
+ * that the invitation does not work, as before Apple. It waits for the
+ * owner's decision.
+ */
+const OPEN_INVITATION_FOR_ANOTHER_EMAIL: 'name-address' | 'unavailable' = 'name-address'
+
+/** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable", but see the switch above. */
 export async function previewInvitation(db: Db, data: { principal: Principal; token: string }) {
   const invitation = await findInvitation(db, data.token)
   if (!invitation) return { status: 'unavailable' as const }
   if (invitationProblem({ invitation, email: data.principal.email })) {
     // Open for its own address: the caller's email is the only problem.
     const open = invitationProblem({ invitation, email: invitation.email }) === null
-    return open ? { status: 'other-account' as const, invitedEmail: invitation.email } : { status: 'unavailable' as const }
+    return open && OPEN_INVITATION_FOR_ANOTHER_EMAIL === 'name-address'
+      ? { status: 'other-account' as const, invitedEmail: invitation.email }
+      : { status: 'unavailable' as const }
   }
   const [group] = await db.select({ kind: groups.kind, name: groups.name }).from(groups).where(eq(groups.id, invitation.groupId))
   if (!group) return { status: 'unavailable' as const }

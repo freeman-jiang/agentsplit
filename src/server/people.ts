@@ -8,11 +8,12 @@ import { iso } from './sql'
 /**
  * The name to show for a participant: the bound, verified account's current
  * name, else `name`, the participant's own name, as in the current app
- * (P-GROUP-55). The group filter lets the (group_id, participant_id) unique
- * index find the membership.
+ * (P-GROUP-55). A blank account name (Apple can sign in without one) counts
+ * as none, as participantNameOf does. The group filter lets the
+ * (group_id, participant_id) unique index find the membership.
  */
 export const displayName = (data: { group: SQL; participant: SQL; name: SQL }) => sql`coalesce(
-  (SELECT bu.name FROM memberships bm JOIN "user" bu ON bu.id = bm.user_id AND bu.email_verified
+  (SELECT nullif(btrim(bu.name), '') FROM memberships bm JOIN "user" bu ON bu.id = bm.user_id AND bu.email_verified
     WHERE bm.group_id = ${data.group} AND bm.participant_id = ${data.participant}),
   ${data.name})`
 

@@ -15,13 +15,13 @@ AgentSplit v2 uses self-hosted Better Auth with Google as its identity provider,
 
 ## Sign in with Apple
 
-Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.md). Without them the server runs as before and shows no Apple button. `src/server/auth/apple.ts` holds what Better Auth's Apple provider does not do.
+Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.md). Without them the server runs as before: no client shows an Apple button, and linking stays off. The reference data (`reference.get`, which needs no session) lists the providers in `signInProviders`, and the web and the iPhone app show a button only for those. `src/server/auth/apple.ts` holds what Better Auth's Apple provider does not do.
 
-- Sign in with Apple asks for the name and the email. The person can hide the email behind an Apple relay address.
+- Sign in with Apple asks for the name and the email. The person can hide the email behind an Apple relay address, and can share no name. An account without a name sees a prompt for one on the dashboard.
 - **Clients.** The web flow uses the Services ID (`APPLE_SERVICES_ID`). Its return URL is `<BASE_URL>/api/auth/callback/apple`, which Apple calls with a form POST, so `https://appleid.apple.com` is a trusted origin. The iPhone app signs in natively and posts Apple's ID token, with its nonce and the first-time name, to `/api/auth/sign-in/social`. The server accepts Apple ID tokens whose audience is the Services ID or the bundle ID (`APPLE_APP_BUNDLE_ID`).
 - **Client secrets.** Each call to Apple carries a client secret: an ES256 JWT that the Sign in with Apple key signs, for the client that makes the call. The server signs the web client's secret at start, for 180 days, so each deploy renews it. A key that cannot sign stops the start. The hourly job logs an error when the secret is 150 days old.
-- **The app's tokens.** After a native sign-in, the app posts its authorization code to `/api/auth/apple/authorization-code`, with the session. The server exchanges the code at Apple as the app's client, checks that the code belongs to the caller's own Apple sign-in, and keeps the refresh token on that sign-in.
-- **Account deletion.** After the deletion commits, the server revokes the account's Apple refresh tokens at Apple (Apple's TN3194). A failed revoke is logged and does not undo the deletion.
+- **The app's tokens.** After a native sign-in, the app posts its authorization code to `/api/auth/apple/authorization-code`, with the session. The server exchanges the code at Apple as the app's client, checks that the code belongs to the caller's own Apple sign-in, and keeps the refresh token, encrypted, on that sign-in.
+- **Account deletion.** After the deletion commits, the server asks Apple to revoke the account's Apple refresh tokens (Apple's TN3194). Settings and the operator command `agentsplit-delete-account` use the same code. A failed revoke is logged and does not undo the deletion. When Apple does not confirm, or the server never got a token (the app's code exchange failed), the person is told to stop Sign in with Apple in their Apple Account settings.
 - **Notifications.** Apple posts signed notifications to `<BASE_URL>/api/auth/apple/notifications`. The server checks the signature with Apple's keys, the issuer and the audience (the bundle ID). Revoked consent and a deleted Apple Account remove the Apple sign-in. If the account has no other sign-in left, its sessions end too. The email events change nothing: AgentSplit sends no mail.
 - **Missing email.** A token without an email never makes an account, and the server never invents an address. A returning person whose token has no email is refused too, because Better Auth asks for the email before it looks up the sign-in. Apple puts the email in each ID token once the person has shared it.
 
@@ -29,7 +29,8 @@ Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.m
 
 `src/server/auth/linking.ts` holds these rules.
 
-- At sign-in, a provider email that the provider marks verified, and that equals the email of an existing verified account, links to that account. An Apple relay address matches no existing account, so it makes a new one.
+- Without Apple, linking is off, as before Apple: a second identity with the email of an existing account is refused, and Settings offers nothing to link.
+- With Apple, at sign-in, a provider email that the provider marks verified, and that equals the email of an existing verified account, links to that account. An Apple relay address matches no existing account, so it makes a new one.
 - No provider is trusted by name. An unverified provider email never links, so it cannot take over an account.
 - On `/settings`, under Sign-in methods, a signed-in person can link the other provider, also with another email (Better Auth `/link-social`, which needs the session).
 - A link never changes the account's name or email. Invitations check that email.
@@ -80,6 +81,14 @@ Better Auth's OAuth provider issues tokens for the MCP endpoint (`/api/mcp`). Th
 The import copied users, Google accounts, sessions, hashed API keys, OAuth clients, consents, refresh tokens, connections and the `jwks` signing keys. The `jwks` keys are encrypted with `BETTER_AUTH_SECRET`, and v2 uses the same production secret. So session cookies, API keys and OAuth tokens issued before the cutover keep working, and agents did not need to connect again.
 
 If `BETTER_AUTH_SECRET` changes, every session cookie and every issued token stops working, and the signing keys must be generated again.
+
+## Stored provider tokens
+
+`src/server/auth/stored-tokens.ts` holds these rules. The app reads one provider token only: an Apple refresh token, which deletion revokes. So the `account` table keeps the refresh token, encrypted with XChaCha20-Poly1305 under a key from `BETTER_AUTH_SECRET` (Better Auth's `encryptOAuthTokens`), and no access or ID token. A database hook clears those on every write.
+
+Rows from before this rule hold plain tokens. A sign-in reads none of them, so they never fail a sign-in. The operator command `agentsplit-protect-oauth-tokens` encrypts their refresh tokens and clears their other tokens, once, after a backup (DEPLOYMENT.md). A second run changes nothing.
+
+If `BETTER_AUTH_SECRET` changes, the stored refresh tokens no longer decrypt: deletion then cannot revoke them and tells the person to stop the sign-in themselves. `BETTER_AUTH_SECRETS` (Better Auth's key rotation) is refused at start, because the app's own token code uses `BETTER_AUTH_SECRET`.
 
 ## Limits
 

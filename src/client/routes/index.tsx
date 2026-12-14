@@ -18,12 +18,13 @@ import { CurrencySelect } from '~/client/ui/currency-select'
 import { DisclosureSummary } from '~/client/ui/disclosure'
 import { Input } from '~/client/ui/input'
 import { NativeSelect } from '~/client/ui/native-select'
-import type { FeedFilter, FeedItem, FeedScope } from '~/shared/api'
+import type { FeedFilter, FeedItem, FeedScope, Me } from '~/shared/api'
 import { isCalendarDate } from '~/shared/dates'
 import { LIMITS } from '~/shared/limits'
 import { EXPENSE_KINDS } from '~/shared/vocabulary'
 import { DashboardBalance } from './-dashboard-balance'
 import { FirstRun } from './-first-run'
+import { NameForm } from '~/client/components/name-form'
 import { labelsOf } from '~/client/components/people'
 
 // Every filter stays as the URL has it, so a value the feed cannot use shows a message (toFilter).
@@ -62,7 +63,7 @@ export const Route = createFileRoute('/')({
 
 function Home() {
   const { data: me } = useQuery(meQuery)
-  return me ? <Dashboard /> : <Landing />
+  return me ? <Dashboard me={me} /> : <Landing />
 }
 
 function Landing() {
@@ -128,7 +129,21 @@ function toFilter(s: SearchParams, search: string): { filter: typeof FeedFilter.
 
 const ADVANCED: Key[] = ['person', 'payer', 'currency', 'category', 'type', 'from', 'to']
 
-function Dashboard() {
+/** Asks for a display name when the sign-in gave none: Apple may share no name, and the others in a group would see a blank one. */
+function NamePrompt() {
+  return (
+    <section aria-labelledby="name-prompt-title" className="space-y-3 rounded-2xl border p-4 sm:p-6">
+      <h2 id="name-prompt-title" className="text-xl font-semibold tracking-tight">
+        Add your name
+      </h2>
+      <p className="text-sm text-muted-foreground">Your sign-in did not share a name. The people in your groups see the name that you save here.</p>
+      <NameForm name="" inputId="prompt-display-name" />
+    </section>
+  )
+}
+
+function Dashboard(props: { me: typeof Me.Type }) {
+  const { me } = props
   const params = Route.useSearch()
   const navigate = Route.useNavigate()
   const options = useQuery(feedOptionsQuery)
@@ -167,6 +182,7 @@ function Dashboard() {
             </Link>
           </Button>
         </div>
+        {me.name.trim() === '' && <NamePrompt />}
         <DashboardBalance />
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-xl font-semibold tracking-tight">Expenses</h2>

@@ -7,6 +7,7 @@ import { FAIR_USE_LIMITS } from '../limits'
 import { CurrencyCodeSchema } from '../money'
 import { RECEIPT_CONTENT_TYPES } from '../vocabulary'
 import { Attribution, Balance, CalendarDateOutput, Expense, ExpenseKindSchema, Id, ReadError, RecurrenceSchema, SplitModeSchema, Transfer, Unavailable, WriteError } from './core'
+import { SignInProviderSchema } from './account'
 import { ReceiptTombstone } from './storage'
 
 export const Category = Schema.Struct({ id: Schema.Number, grouping: Schema.String, name: Schema.String })
@@ -49,6 +50,12 @@ export const Reference = Schema.Struct({
   attachments: Schema.Struct({ enabled: Schema.Boolean, contentTypes: Schema.Array(Schema.Literals(RECEIPT_CONTENT_TYPES)), maxBytes: Schema.Number }),
   /** The fair-use limits (FAIR_USE_LIMITS in src/shared/limits.ts). */
   limits: Schema.Struct({ ...Record.map(FAIR_USE_LIMITS, () => Schema.Number), fairUse: Schema.String }),
+  /**
+   * The providers that this deployment signs in with, so no client shows a
+   * button that cannot work. Every server sends it; a server from before it
+   * sends none, which means Google only.
+   */
+  signInProviders: Schema.optionalKey(Schema.Array(SignInProviderSchema)),
 })
 
 export class ExpensesApi extends RpcGroup.make(

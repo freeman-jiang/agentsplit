@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { LoginButton } from '~/client/components/login-button'
-import { signInProvidersQuery } from '~/client/queries/account'
+import { referenceQuery } from '~/client/queries/expenses'
 import { meQuery } from '~/client/queries/session'
 import { searchParams, stringParam } from '~/client/search'
 import { isInvitationPath, safeNextPath } from '~/shared/account'
@@ -17,7 +17,7 @@ export const Route = createFileRoute('/sign-in')({
     if (await context.queryClient.ensureQueryData(meQuery)) throw redirect({ href: safeNextPath(search.next) ?? '/' })
   },
   // Read before the page shows, so the Apple button does not appear late. A failed read leaves Google alone.
-  loader: ({ context }) => context.queryClient.ensureQueryData(signInProvidersQuery).catch(() => undefined),
+  loader: ({ context }) => context.queryClient.ensureQueryData(referenceQuery).catch(() => undefined),
   component: SignIn,
 })
 

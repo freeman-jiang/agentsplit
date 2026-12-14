@@ -2,14 +2,19 @@
 // token endpoint and revoke endpoint are local stand-ins, and so are
 // Google's keys. Each failure here is silent in development: a second
 // account with the same person's email, a stranger who takes over an
-// account, a notification that nobody checks, or a token that stays live at
-// Apple after the account is gone.
-import { and, eq } from 'drizzle-orm'
+// account, a notification that nobody checks, a token readable in a database
+// dump, or a token that stays live at Apple after the account is gone.
+import { and, eq, sql } from 'drizzle-orm'
 import { exportPKCS8, generateKeyPair } from 'jose'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as auth from '../../db/schema/auth'
-import { APPLE_ISSUER, APPLE_REVOKE_URL, APPLE_TOKEN_URL, startAppleSignIn, type AppleSignIn } from '~/server/auth/apple'
+import { APPLE_MANUAL_REVOKE } from '~/shared/account'
+import { APPLE_ISSUER, APPLE_REVOKE_URL, APPLE_TOKEN_URL, appleRevoker, startAppleSignIn, type AppleSignIn } from '~/server/auth/apple'
 import { sessionPrincipal } from '~/server/auth/session'
+import { openToken, protectStoredTokens, sealToken } from '~/server/auth/stored-tokens'
+import { makeDb } from '~/server/core/db'
+import { deleteAccountCommand } from '~/server/main/admin-commands'
+import { displayNames } from '~/server/people'
 import { BASE, SECRET, testSettings } from '../kit/config'
 import { startHarness, testApp, webRpc, type Harness } from './harness'
 
@@ -86,10 +91,12 @@ async function googleIdToken(data: { sub: string; email: string; verified?: bool
   })
 }
 
-/** A native ID-token sign-in through the whole app, as the iPhone app sends it. */
-async function signInWith(data: { provider: 'apple' | 'google'; token: string; name?: { firstName: string; lastName: string } }) {
+type Send = (request: Request) => Promise<Response>
+
+/** A native ID-token sign-in through the whole app, as the iPhone app sends it. `send` is another app on the same database. */
+async function signInWith(data: { provider: 'apple' | 'google'; token: string; name?: { firstName: string; lastName: string }; send?: Send }) {
   await h.withDb((db) => db.delete(auth.rateLimit))
-  const response = await h.fetch(
+  const response = await (data.send ?? h.fetch)(
     new Request(`${BASE}/api/auth/sign-in/social`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: BASE },
@@ -122,6 +129,82 @@ const usersWithEmail = (email: string) => h.withDb((db) => db.select({ id: auth.
 const appleRows = (userId: string) =>
   h.withDb((db) => db.select().from(auth.account).where(and(eq(auth.account.userId, userId), eq(auth.account.providerId, 'apple'))))
 const sessionCount = async (userId: string) => (await h.withDb((db) => db.select().from(auth.session).where(eq(auth.session.userId, userId)))).length
+const accountRows = (userId: string) =>
+  h.withDb((db) =>
+    db
+      .select({ providerId: auth.account.providerId, accountId: auth.account.accountId, accessToken: auth.account.accessToken, idToken: auth.account.idToken, refreshToken: auth.account.refreshToken })
+      .from(auth.account)
+      .where(eq(auth.account.userId, userId))
+      .orderBy(auth.account.providerId),
+  )
+const principalOf = (cookie: string) => h.withDb((db) => sessionPrincipal(db, { cookie, secret: SECRET, baseUrl: BASE }))
+
+/** The cookies of `responses`, later ones first, as a browser sends them back. */
+const cookiesOf = (...responses: Response[]) => {
+  const jar = new Map<string, string>()
+  for (const response of responses)
+    for (const line of response.headers.getSetCookie()) {
+      const [pair = ''] = line.split(';')
+      const name = pair.slice(0, pair.indexOf('='))
+      if (pair.endsWith('=')) jar.delete(name)
+      else jar.set(name, pair)
+    }
+  return [...jar.values()].join('; ')
+}
+
+/** Apple's token answer for the web flow: an ID token for the Services ID, and a refresh token. */
+async function webTokens(data: { sub: string; email: string; refreshToken: string }) {
+  const now = Math.floor(Date.now() / 1000)
+  const idToken = await jwt({
+    keys: appleKey,
+    kid: 'apple-key',
+    claims: { iss: APPLE_ISSUER, aud: SERVICES_ID, sub: data.sub, iat: now, exp: now + 600, email: data.email, email_verified: 'true' },
+  })
+  return () => Response.json({ access_token: `access-${data.sub}`, refresh_token: data.refreshToken, id_token: idToken, token_type: 'bearer', expires_in: 3600 })
+}
+
+/**
+ * Apple's web flow through the app, as a browser runs it: the start (a sign-in,
+ * or a link with the session `cookie`), Apple's form POST from its own origin
+ * without cookies, and the GET that Better Auth redirects it to.
+ */
+async function webApple(data: { name?: { firstName: string; lastName: string }; cookie?: string }) {
+  await h.withDb((db) => db.delete(auth.rateLimit))
+  const link = data.cookie !== undefined
+  const start = await h.fetch(
+    new Request(`${BASE}/api/auth/${link ? 'link-social' : 'sign-in/social'}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE, ...(link ? { cookie: data.cookie } : {}) },
+      body: JSON.stringify({ provider: 'apple', callbackURL: link ? '/settings' : '/' }),
+    }),
+  )
+  const { url } = (await start.json()) as { url: string }
+  const authorize = new URL(url)
+  expect(authorize.origin).toBe(APPLE_ISSUER)
+  const form = new URLSearchParams({ code: 'web-code', state: authorize.searchParams.get('state') ?? '' })
+  if (data.name) form.set('user', JSON.stringify({ name: data.name, email: 'ignored@example.com' }))
+  const posted = await h.fetch(
+    new Request(`${BASE}/api/auth/callback/apple`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: APPLE_ISSUER }, body: form }),
+  )
+  expect(posted.status).toBe(302)
+  const cookie = [data.cookie, cookiesOf(start)].filter(Boolean).join('; ')
+  const done = await h.fetch(new Request(new URL(posted.headers.get('location') ?? '', BASE), { headers: { cookie } }))
+  const session = done.headers.getSetCookie().find((c) => c.startsWith('better-auth.session_token='))?.split(';')[0] ?? null
+  return { status: done.status, location: done.headers.get('location'), cookie: session }
+}
+
+/** One RPC answer of `send`, without a session. */
+async function publicRpc(send: Send, tag: string) {
+  const response = await send(
+    new Request(`${BASE}/api/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE },
+      body: JSON.stringify([{ _tag: 'Request', id: '1', tag, payload: null, headers: [] }]),
+    }),
+  )
+  const messages = (await response.json()) as { _tag: string; exit?: { _tag: string; value?: unknown } }[]
+  return messages.find((m) => m._tag === 'Exit')?.exit
+}
 
 beforeAll(async () => {
   ;[appleKey, googleKey, forgerKey] = await Promise.all([rsa(), rsa(), rsa()])
@@ -206,6 +289,50 @@ describe('linking', () => {
   })
 })
 
+describe('linking with Apple off', () => {
+  it('refuses a second Google identity with the email of an existing account, as before Apple', async () => {
+    const app = testApp({ pool: h.pool })
+    const off = (request: Request) => app.fetch(request)
+    const email = 'two-googles@example.com'
+    const first = await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-off-1', email }), send: off })
+    expect(first.status).toBe(200)
+    expect(await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-off-2', email }), send: off })).toMatchObject({ status: 401, cookie: null })
+    expect((await accountRows(first.userId ?? '')).map((row) => row.accountId)).toEqual(['g-off-1'])
+  })
+})
+
+describe('the web flow', () => {
+  it("signs a new person in through Apple's form POST, with the name Apple posts, and stores only the encrypted refresh token", async () => {
+    tokenAnswer = await webTokens({ sub: 'apple-web', email: 'web@example.com', refreshToken: 'refresh-of-apple-web' })
+    const signedIn = await webApple({ name: { firstName: 'Wen', lastName: 'Web' } })
+    expect(signedIn).toMatchObject({ status: 302, location: '/' })
+    const principal = await principalOf(signedIn.cookie ?? '')
+    expect(principal).toMatchObject({ email: 'web@example.com', name: 'Wen Web' })
+    // Apple got the web client's code with the Services ID.
+    expect(appleCalls.find((call) => call.url === APPLE_TOKEN_URL)?.body.get('client_id')).toBe(SERVICES_ID)
+    const [row] = await accountRows(principal?.userId ?? '')
+    expect(row).toMatchObject({ providerId: 'apple', accountId: 'apple-web', accessToken: null, idToken: null })
+    expect(row?.refreshToken).not.toContain('refresh-of-apple-web')
+    expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: 'refresh-of-apple-web' })
+  })
+
+  it('links Apple to a signed-in Google account from Settings, even with another email, and the Google session keeps working', async () => {
+    const google = await h.account('linker', { name: 'Lee Linker' })
+    await h.withDb((db) => db.insert(auth.account).values({ id: 'acct-linker', accountId: 'g-linker', providerId: 'google', userId: google.id, createdAt: new Date(), updatedAt: new Date() }))
+    const before = await principalOf(google.cookie)
+    tokenAnswer = await webTokens({ sub: 'apple-linker', email: 'other-address@example.com', refreshToken: 'refresh-of-apple-linker' })
+    const linked = await webApple({ cookie: google.cookie })
+    expect(linked).toMatchObject({ status: 302, location: '/settings' })
+    // The same person on the same session, with both sign-ins and the account's own name and email.
+    expect(await principalOf(google.cookie)).toEqual(before)
+    expect((await accountRows(google.id)).map((row) => [row.providerId, row.accountId])).toEqual([
+      ['apple', 'apple-linker'],
+      ['google', 'g-linker'],
+    ])
+    expect(await usersWithEmail('other-address@example.com')).toEqual([])
+  })
+})
+
 describe('audiences', () => {
   it('accepts Apple ID tokens for the web client and the app, and nothing else', async () => {
     for (const [audience, status] of [
@@ -236,7 +363,27 @@ describe('Google sign-in with Apple on', () => {
         }),
       )
       expect({ audience, status: response.status }).toEqual({ audience, status: 200 })
+      const cookie = response.headers.getSetCookie().find((c) => c.startsWith('better-auth.session_token='))?.split(';')[0] ?? ''
+      const principal = await principalOf(cookie)
+      expect(principal).toMatchObject({ email: `${audience}@example.com` })
+      expect((await accountRows(principal?.userId ?? '')).map((row) => [row.providerId, row.accountId, row.idToken])).toEqual([['google', `g-${audience}`, null]])
     }
+  })
+
+  it('keeps a Google user from before Apple on the same account, with the same session', async () => {
+    const userId = await googleUser({ sub: 'g-before', email: 'before@example.com', name: 'Bea Before' })
+    const first = await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-before', email: 'before@example.com' }) })
+    expect(first).toMatchObject({ status: 200, userId })
+    expect(await principalOf(first.cookie ?? '')).toMatchObject({ userId, name: 'Bea Before', email: 'before@example.com' })
+    expect((await accountRows(userId)).map((row) => row.accountId)).toEqual(['g-before'])
+  })
+})
+
+describe('the sign-in providers in the reference data', () => {
+  it('follow the Apple settings, so no client shows an Apple button that cannot work', async () => {
+    expect(await publicRpc(h.fetch, 'reference.get')).toMatchObject({ _tag: 'Success', value: { signInProviders: ['google', 'apple'] } })
+    const off = testApp({ pool: h.pool })
+    expect(await publicRpc((request) => off.fetch(request), 'reference.get')).toMatchObject({ _tag: 'Success', value: { signInProviders: ['google'] } })
   })
 })
 
@@ -298,7 +445,10 @@ describe('tokens for revocation', () => {
     expect((await sendCode()).status).toBe(200)
     // The app's code is exchanged as the app's own client.
     expect(appleCalls.at(-1)?.body.get('client_id')).toBe(BUNDLE_ID)
-    expect((await appleRows(userId))[0]?.refreshToken).toBe('refresh-of-apple-delete')
+    // Only the refresh token stays, encrypted.
+    const [row] = await appleRows(userId)
+    expect(row).toMatchObject({ accessToken: null, idToken: null })
+    expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: 'refresh-of-apple-delete' })
 
     // Apple sees the revoke only after the rows are gone, and a refusal keeps the deletion.
     const rowsAtRevoke: Promise<number>[] = []
@@ -308,8 +458,8 @@ describe('tokens for revocation', () => {
     }
     appleCalls.length = 0
     const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: signedIn.cookie ?? '' })
-    expect(exit._tag).toBe('Success')
-    await vi.waitFor(() => expect(rowsAtRevoke).toHaveLength(2))
+    // Apple refused, so the person learns how to stop the sign-in themselves.
+    expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
     expect(await Promise.all(rowsAtRevoke)).toEqual([0, 0])
     const revokes = appleCalls.filter((call) => call.url === APPLE_REVOKE_URL)
     expect(revokes.map((call) => [call.body.get('client_id'), call.body.get('token')])).toEqual([
@@ -317,5 +467,83 @@ describe('tokens for revocation', () => {
       [BUNDLE_ID, 'refresh-of-apple-delete'],
     ])
     expect(await h.withDb((db) => db.select({ verified: auth.user.emailVerified }).from(auth.user).where(eq(auth.user.id, userId)))).toEqual([{ verified: false }])
+  })
+
+  it('says that revocation is up to the person when the server never got a refresh token, and still deletes', async () => {
+    const signedIn = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-no-code', email: 'no-code@example.com' }) })
+    revokeAnswer = () => new Response(null, { status: 200 })
+    const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: signedIn.cookie ?? '' })
+    expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
+    expect(appleCalls.filter((call) => call.url === APPLE_REVOKE_URL)).toEqual([])
+  })
+
+  it('revokes for the operator command too, after the commit, and says what to tell the person when it cannot', async () => {
+    const db = makeDb(h.pool)
+    const appleUser = async (sub: string) => {
+      const signedIn = await signInWith({ provider: 'apple', token: await appleIdToken({ sub, email: `${sub}@example.com` }) })
+      const token = await sealToken({ secret: SECRET, token: `refresh-of-${sub}` })
+      await h.withDb((d) => d.update(auth.account).set({ refreshToken: token }).where(and(eq(auth.account.accountId, sub), eq(auth.account.providerId, 'apple'))))
+      return signedIn.userId ?? ''
+    }
+    const userId = await appleUser('apple-operator')
+    const rowsAtRevoke: Promise<number>[] = []
+    revokeAnswer = (body) => {
+      rowsAtRevoke.push(appleRows(userId).then((rows) => rows.length))
+      return new Response(null, { status: body.get('client_id') === BUNDLE_ID ? 200 : 400 })
+    }
+    const revoked = await deleteAccountCommand({ db, who: 'apple-operator@example.com', revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
+    expect(revoked).toEqual({ exitCode: 0, out: [`Deleted account ${userId}. It left 0 group(s).`, 'Apple revoked the Sign in with Apple tokens.'], err: [] })
+    expect(await Promise.all(rowsAtRevoke)).toEqual([0, 0])
+    // Apple gets the token itself, decrypted from the row.
+    expect(appleCalls.filter((call) => call.url === APPLE_REVOKE_URL).map((call) => call.body.get('token'))).toEqual(['refresh-of-apple-operator', 'refresh-of-apple-operator'])
+
+    // Without the Apple settings, the deletion still happens, and the operator learns what to tell the person.
+    const other = await appleUser('apple-operator-unset')
+    const unset = await deleteAccountCommand({ db, who: other, revokeApple: appleRevoker(undefined) })
+    expect(unset).toEqual({ exitCode: 0, out: [`Deleted account ${other}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
+  })
+})
+
+describe('stored tokens', () => {
+  it('encrypts the rows from before encryption, clears the unused tokens, changes nothing on a second run, and sign-in still works', async () => {
+    const googleId = await googleUser({ sub: 'g-plain', email: 'plain@example.com', name: 'Pia Plain' })
+    const appleId = (await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-plain', email: 'apple-plain@example.com' }) })).userId ?? ''
+    const foreign = await sealToken({ secret: 'another-secret-of-at-least-32-characters', token: 'refresh-of-another-server' })
+    await h.withDb(async (db) => {
+      await db.update(auth.account).set({ accessToken: 'ya29.plain-access', idToken: 'plain.id.token', refreshToken: '1//plain-google-refresh' }).where(eq(auth.account.userId, googleId))
+      await db.update(auth.account).set({ accessToken: 'plain-apple-access', idToken: 'plain.apple.id', refreshToken: 'r0123.0.plain-apple-refresh' }).where(eq(auth.account.userId, appleId))
+    })
+    // Decrypting a plain row must never fail a sign-in.
+    expect((await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-plain', email: 'plain@example.com' }) })).status).toBe(200)
+
+    const db = makeDb(h.pool)
+    // Other tests' rows count too: those with a plain refresh token.
+    const others = await h.withDb((d) => d.execute<{ token: string }>(sql`SELECT refresh_token AS token FROM account WHERE refresh_token IS NOT NULL AND user_id NOT IN (${googleId}, ${appleId})`))
+    const before = (await Promise.all(others.rows.map((row) => openToken({ secret: SECRET, stored: row.token })))).filter((o) => o.state === 'plain').length
+    await h.withDb((d) => d.insert(auth.account).values({ id: 'acct-foreign', accountId: 'apple-foreign', providerId: 'apple', userId: appleId, refreshToken: foreign, createdAt: new Date(), updatedAt: new Date() }))
+    const first = await protectStoredTokens(db, { secret: SECRET })
+    expect(first).toMatchObject({ sealed: 2 + before, unreadable: 1 })
+    expect(await protectStoredTokens(db, { secret: SECRET })).toEqual({ sealed: 0, cleared: 0, unreadable: 1 })
+    for (const [userId, refresh] of [
+      [googleId, '1//plain-google-refresh'],
+      [appleId, 'r0123.0.plain-apple-refresh'],
+    ] as const) {
+      const [row] = (await accountRows(userId)).filter((r) => r.accountId !== 'apple-foreign')
+      expect(row).toMatchObject({ accessToken: null, idToken: null })
+      expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: refresh })
+    }
+    expect((await accountRows(appleId)).find((r) => r.accountId === 'apple-foreign')?.refreshToken).toBe(foreign)
+    // Both kinds of sign-in work on the protected rows.
+    expect((await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-plain', email: 'plain@example.com' }) })).userId).toBe(googleId)
+    expect((await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-plain', email: 'apple-plain@example.com' }) })).userId).toBe(appleId)
+  })
+})
+
+describe('blank names', () => {
+  it('show the participant name where a sign-in gave the account no name', async () => {
+    const blank = await h.account('blank-name', { name: '' })
+    await h.group({ id: 'g-blank', people: ['p-blank'], members: [[blank.id, 'p-blank', 'admin']] })
+    const rows = await h.withDb((db) => db.execute<{ id: string; name: string }>(displayNames(sql`${'g-blank'}`)))
+    expect(rows.rows.map((row) => row.name)).toEqual(['Name p-blank'])
   })
 })

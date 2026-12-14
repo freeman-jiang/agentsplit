@@ -6,7 +6,7 @@ import { RpcMiddleware } from 'effect/rpc'
 import { AgentSplitApi, Unauthorized, Unavailable } from '../shared/api'
 import { ERROR_ANSWERS, errorKind, UNAVAILABLE, type DeclaredError } from '../shared/errors'
 import type { Principal } from './core/access'
-import type { AppleTokenRevoker } from './auth/apple'
+import type { RevokeApple } from './auth/apple'
 import { sessionPrincipal } from './auth/session'
 import type { Bucket } from './bucket'
 import { answerOf, readAnswerOf, runRead, runWrite, type AfterCommit, type CallName, type WithDb } from './calls'
@@ -20,7 +20,7 @@ export class AppConfig extends Context.Service<AppConfig, { readonly baseUrl: st
  * The sign-in providers of this deployment, and the revocation of Apple
  * tokens after an account deletion (null without Apple sign-in).
  */
-export class SignIn extends Context.Service<SignIn, { readonly providers: readonly SignInProvider[]; readonly revokeApple: AppleTokenRevoker | null }>()(
+export class SignIn extends Context.Service<SignIn, { readonly providers: readonly SignInProvider[]; readonly revokeApple: RevokeApple }>()(
   'agentsplit/SignIn',
 ) {}
 

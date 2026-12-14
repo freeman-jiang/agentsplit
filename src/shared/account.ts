@@ -57,3 +57,10 @@ export const DELETED_PERSON = 'Deleted person'
  * matches it, and the address frees the real one for a new account.
  */
 export const deletedAccountEmail = (userId: string) => `deleted-${userId}@agentsplit.invalid`
+
+/**
+ * What a person does when AgentSplit could not revoke their Sign in with Apple
+ * at deletion (TN3194): Apple keeps the sign-in until they stop it.
+ */
+export const APPLE_MANUAL_REVOKE =
+  'Apple did not confirm that it stopped Sign in with Apple for AgentSplit. To stop it, open your Apple Account settings (on an iPhone: Settings, your name, Sign-In & Security, Sign in with Apple), choose AgentSplit and stop using Sign in with Apple.'

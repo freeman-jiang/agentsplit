@@ -86,9 +86,24 @@ function readApple(optional: (name: string) => string | undefined): AppleSetting
   return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId') }
 }
 
+const optionalIn = (env: Env) => (name: string) => env[name]?.trim() || undefined
+
+/**
+ * What the operator commands read besides DATABASE_URL (main/admin.ts): the
+ * auth secret, which decrypts the stored tokens, and the Apple settings,
+ * which revoke them. Each may be unset; the Apple settings need the secret.
+ */
+export function readOperatorSettings(env: Env): { readonly secret: string | undefined; readonly apple: AppleSettings | undefined } {
+  const optional = optionalIn(env)
+  const apple = readApple(optional)
+  const secret = optional('BETTER_AUTH_SECRET')
+  if (apple && !secret) throw new Error('Set BETTER_AUTH_SECRET: it decrypts the Apple tokens to revoke')
+  return { secret, apple }
+}
+
 /** The settings in `env`. Throws on the first missing or malformed one. */
 export function readSettings(env: Env): ServerSettings {
-  const optional = (name: string) => env[name]?.trim() || undefined
+  const optional = optionalIn(env)
   const required = (name: string) => {
     const value = optional(name)
     if (!value) throw new Error(`Set ${name}`)
@@ -107,6 +122,8 @@ export function readSettings(env: Env): ServerSettings {
   if (!URL.canParse(baseUrl)) throw new Error('Set BASE_URL to the public URL of the app, such as https://agentsplit.example')
   const secret = required('BETTER_AUTH_SECRET')
   if (secret.length < 32) throw new Error('Set BETTER_AUTH_SECRET to at least 32 characters')
+  // Better Auth would encrypt with these instead, and the app's own token code (stored-tokens.ts) uses BETTER_AUTH_SECRET.
+  if (optional('BETTER_AUTH_SECRETS')) throw new Error('Unset BETTER_AUTH_SECRETS: the server encrypts stored tokens with BETTER_AUTH_SECRET')
   const endpoint = required('S3_UPLOAD_ENDPOINT')
   // Streaming stays the default: it works when browsers cannot reach the storage, such as a Garage on an internal network.
   const downloads = optional('RECEIPT_DOWNLOADS') ?? 'stream'

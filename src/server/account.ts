@@ -10,8 +10,6 @@ import { trimmedName } from '../shared/groups'
 import { LIMITS } from '../shared/limits'
 import type { Db } from './core/db'
 import type { Principal } from './core/access'
-import { appleRefreshTokens, type AppleTokenRevoker } from './auth/apple'
-import type { AfterCommit } from './calls'
 import { SIGN_IN_PROVIDERS, type SignInProvider } from '../shared/vocabulary'
 import { clientStillGranted, revokeOAuthConnection } from './auth/oauth-connections'
 import { accessText, recordGroupEvent } from './activity'
@@ -106,13 +104,28 @@ export async function revokeConnection(db: Db, data: { principal: Principal; cli
   return { revoked: true as const }
 }
 
-/** Revokes the account's Apple tokens once the deletion commits (TN3194). A failure is logged and keeps the deletion. */
-type AppleRevocation = { readonly revoke: AppleTokenRevoker; readonly afterCommit: AfterCommit }
+/**
+ * What a deletion leaves for Apple, read before the account rows go: no Apple
+ * sign-in, or one with its stored refresh tokens. A sign-in without a token
+ * (the app's code exchange never reached the server) cannot be revoked. Every
+ * caller passes it, after the commit, to the one revocation (appleRevoker in
+ * auth/apple.ts), which logs each failure and never undoes the deletion.
+ */
+export type ApplePending = { readonly signIn: false } | { readonly signIn: true; readonly refreshTokens: readonly string[] }
+
+async function applePending(tx: Db, userId: string): Promise<ApplePending> {
+  const rows = await tx
+    .select({ token: authSchema.account.refreshToken })
+    .from(authSchema.account)
+    .where(and(eq(authSchema.account.userId, userId), eq(authSchema.account.providerId, 'apple')))
+  if (rows.length === 0) return { signIn: false }
+  return { signIn: true, refreshTokens: rows.flatMap((row) => (row.token ? [row.token] : [])) }
+}
 
 /** The caller deletes their own account. Only a signed-in person can, never an agent or an API key. */
-export async function deleteOwnAccount(tx: Db, data: { principal: Principal; revokeApple?: AppleRevocation }) {
+export async function deleteOwnAccount(tx: Db, data: { principal: Principal }) {
   if (data.principal.source !== 'web' || data.principal.agentKeyId !== null) throw new Forbidden({ message: 'Delete your account on the Account page.' })
-  return deleteAccount(tx, { userId: data.principal.userId, ...(data.revokeApple ? { revokeApple: data.revokeApple } : {}) })
+  return deleteAccount(tx, { userId: data.principal.userId })
 }
 
 /**
@@ -126,9 +139,10 @@ export async function deleteOwnAccount(tx: Db, data: { principal: Principal; rev
  * (deleted_accounts), show "Deleted person" with the amounts unchanged.
  *
  * It refuses while the account is the only admin of a named group that has
- * other members: they would lose the group's admin.
+ * other members: they would lose the group's admin. It returns what Apple
+ * must revoke (ApplePending), which the caller sends after the commit.
  */
-export async function deleteAccount(tx: Db, data: { userId: string; revokeApple?: AppleRevocation }) {
+export async function deleteAccount(tx: Db, data: { userId: string }) {
   const { userId } = data
   const [account] = await tx.execute<{ id: string; deleted: boolean }>(sql`
     SELECT u.id, EXISTS (SELECT 1 FROM deleted_accounts d WHERE d.user_id = u.id) AS deleted FROM "user" u WHERE u.id = ${userId} FOR UPDATE
@@ -161,11 +175,7 @@ export async function deleteAccount(tx: Db, data: { userId: string; revokeApple?
   `)
 
   // Read before the account rows go; Apple is called only after the commit.
-  const appleTokens = data.revokeApple ? await appleRefreshTokens(tx, userId) : []
-  if (data.revokeApple && appleTokens.length > 0) {
-    const { revoke } = data.revokeApple
-    data.revokeApple.afterCommit(() => revoke({ refreshTokens: appleTokens }))
-  }
+  const apple = await applePending(tx, userId)
   await tx.update(oauthConnections).set({ revokedAt: new Date() }).where(and(eq(oauthConnections.userId, userId), isNull(oauthConnections.revokedAt)))
   for (const table of [authSchema.oauthAccessToken, authSchema.oauthRefreshToken, authSchema.oauthConsent, authSchema.session, authSchema.account])
     await tx.delete(table).where(eq(table.userId, userId))
@@ -178,7 +188,7 @@ export async function deleteAccount(tx: Db, data: { userId: string; revokeApple?
     .set({ name: DELETED_PERSON, email: deletedAccountEmail(userId), emailVerified: false, image: null, updatedAt: new Date() })
     .where(eq(authSchema.user.id, userId))
   await tx.insert(deletedAccounts).values({ userId })
-  return { deleted: true as const, groupsLeft: left.rows.length }
+  return { deleted: true as const, groupsLeft: left.rows.length, apple }
 }
 
 /** The client a consent page names, or null when it is unknown or disabled. */

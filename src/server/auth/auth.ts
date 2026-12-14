@@ -13,8 +13,9 @@ import type { Db } from '../core/db'
 import { apiKeyCount } from './api-key'
 import { APPLE_ISSUER, applePlugin, appleProviderOptions, type AppleSignIn } from './apple'
 import { AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
-import { ACCOUNT_LINKING } from './linking'
+import { accountLinking } from './linking'
 import { connectionClaims } from './oauth-connections'
+import { KEEP_REFRESH_TOKENS_ONLY, TOKEN_ENCRYPTION } from './stored-tokens'
 
 /** Refuses a new API key for an account that has LIMITS.apiKeys keys. The caller is the session, or the userId of a server call. */
 async function checkApiKeyLimit(db: Db, userId: string) {
@@ -47,7 +48,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       },
       ...(apple ? { apple: appleProviderOptions(apple) } : {}),
     },
-    account: { accountLinking: ACCOUNT_LINKING },
+    account: { accountLinking: accountLinking({ apple: apple !== null }), ...TOKEN_ENCRYPTION },
     session: { expiresIn: LIMITS.sessionDays * DAY_SECONDS, updateAge: DAY_SECONDS, cookieCache: { enabled: false } },
     rateLimit: AUTH_RATE_LIMIT,
     hooks: {
@@ -70,6 +71,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       }),
     },
     databaseHooks: {
+      account: KEEP_REFRESH_TOKENS_ONLY,
       session: {
         create: {
           // Runs once per sign-in, never on a session lookup. A failure is logged
@@ -100,7 +102,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
         extensions: [connectionClaims(config.db)],
       }),
       // Tuples, so auth.api keeps the endpoint types of the other plugins.
-      ...(apple ? ([applePlugin({ apple, db: config.db })] as const) : ([] as const)),
+      ...(apple ? ([applePlugin({ apple, db: config.db, secret: config.secret })] as const) : ([] as const)),
     ],
   })
 }

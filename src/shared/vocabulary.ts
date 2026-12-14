@@ -96,3 +96,10 @@ export const ACTIVITY_TYPE_NAMES = {
 } as const satisfies Record<ActivityType, string>
 export const ACTIVITY_TYPE_BY_NAME = invert(ACTIVITY_TYPE_NAMES)
 export const ACTIVITY_TYPE_LIST = ACTIVITY_TYPES.map((type) => ACTIVITY_TYPE_NAMES[type])
+
+/**
+ * What became of a deleted account's Apple sign-in: there was none, Apple
+ * revoked it, or the person must stop it in their Apple Account settings.
+ */
+export const APPLE_REVOCATIONS = ['none', 'revoked', 'manual'] as const
+export type AppleRevocation = (typeof APPLE_REVOCATIONS)[number]
