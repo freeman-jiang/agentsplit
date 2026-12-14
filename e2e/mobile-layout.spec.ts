@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { RPC_PATH } from '../src/shared/paths'
 import { seedHousehold } from './fixtures'
+import { offerApple } from './providers'
 
 // The landing page's layout at phone, tablet and desktop widths, in both themes,
 // the sign-in page's buttons, and the dashboard header on the narrowest phone.
@@ -21,24 +21,6 @@ const SIZES = [
 async function expectNoSideScroll(page: Page) {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect.soft(scroll).toBeLessThanOrEqual(client)
-}
-
-/**
- * Adds Apple to the sign-in providers that the server reports. This server has
- * the Apple settings unset (settings.spec.ts needs a single provider), but
- * production offers both, and one button would hide the layout of two.
- */
-async function offerApple(page: Page) {
-  await page.route(`**${RPC_PATH}`, async (route) => {
-    const response = await route.fetch()
-    // The RPC batch answer, as src/client/rpc.ts reads it; only the reference read has the providers.
-    const messages = (await response.json()) as Array<{ exit?: { value?: { signInProviders?: readonly string[] } } }>
-    for (const message of messages) {
-      const value = message.exit?.value
-      if (value?.signInProviders) value.signInProviders = ['google', 'apple']
-    }
-    await route.fulfill({ response, json: messages })
-  })
 }
 
 /**
@@ -90,7 +72,7 @@ async function expectButtonPair(data: { page: Page; google: Locator; apple: Loca
       return { scroll: element.scrollWidth, client: element.clientWidth, height: element.getBoundingClientRect().height, lines }
     })
     expect.soft(label.scroll).toBeLessThanOrEqual(label.client)
-    expect.soft(label.height).toBe(48)
+    expect.soft(label.height).toBe(40)
     expect.soft(label.lines).toBe(1)
   }
   return { g, a, viewport }

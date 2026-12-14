@@ -142,6 +142,51 @@ private struct UpdateRequired: View {
     }
 }
 
+/// Google's sign-in button, by Google's branding guidelines. A light screen gets
+/// Google's Dark theme and a dark screen its Light theme, so the button has the
+/// same contrast as Apple's beside it, which is black in light mode and white in dark mode.
+/// The iOS padding is 16 pt at each end and 12 pt from the G to the text, and the
+/// height is 44 pt, as Apple's button has. Google Sans is not in the app, so the
+/// title uses the system font at Google's medium weight.
+private struct GoogleButton: ButtonStyle {
+    /// One of Google's button themes: the fill, the 1 pt inside stroke and the text.
+    private struct Theme {
+        let fill: Color
+        let stroke: Color
+        let text: Color
+        static let dark = Theme(fill: Color(hex: 0x131314), stroke: Color(hex: 0x8E918F), text: Color(hex: 0xE3E3E3))
+        static let light = Theme(fill: Color(hex: 0xFFFFFF), stroke: Color(hex: 0x747775), text: Color(hex: 0x1F1F1F))
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        Styled(configuration: configuration)
+    }
+
+    /// A view reads the environment of the button: a button style itself may not see a change.
+    private struct Styled: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.colorScheme) private var colorScheme
+
+        var body: some View {
+            let theme = colorScheme == .dark ? Theme.light : Theme.dark
+            configuration.label.font(.subheadline.weight(.medium))
+                .foregroundStyle(theme.text)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(theme.fill, in: Capsule())
+                .overlay(Capsule().strokeBorder(theme.stroke, lineWidth: 1))
+                .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.4)
+        }
+    }
+}
+
+private extension Color {
+    /// A color from its sRGB hex value, as Google's guidelines give it.
+    init(hex: UInt32) {
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
 private struct SignIn: View {
     let session: Session
     let message: String?
@@ -156,28 +201,34 @@ private struct SignIn: View {
             Spacer()
             Image("Mark").resizable().scaledToFit().frame(width: 82, height: 82).accessibilityHidden(true)
             Text("AgentSplit").font(.display(48))
-            Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
+            Text("Split expenses using your agent.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
             Spacer()
             if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
-            // Only a server with Apple sign-in lists Apple, so the button can always work.
-            if session.signInProviders.contains(.apple) { apple }
-            Button {
-                Task { await progress.run(.google) { await session.signIn(browser: browser) } }
-            } label: {
-                HStack(spacing: 8) {
-                    // Google's four-color "G", unchanged, on a white disc: the branding guidelines allow
-                    // the app's own button around it. Progress takes its place while Google signs in.
-                    ZStack {
-                        Circle().fill(.white)
-                        if progress.pending == .google {
-                            ProgressView().controlSize(.small).tint(.black)
-                        } else {
-                            Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
-                        }
-                    }.frame(width: 22, height: 22)
-                    Text("Continue with Google")
-                }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
-            }.buttonStyle(Pill()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
+            // The two buttons sit 12 pt apart, more than the 1/10 of their height that Apple asks around its button.
+            VStack(spacing: 12) {
+                // Only a server with Apple sign-in lists Apple, so the button can always work.
+                if session.signInProviders.contains(.apple) { apple }
+                Button {
+                    Task { await progress.run(.google) { await session.signIn(browser: browser) } }
+                } label: {
+                    HStack(spacing: 12) {
+                        // Google's four-color "G", unchanged, on a white disc, as the guidelines require.
+                        // Progress takes its place while Google signs in.
+                        ZStack {
+                            Circle().fill(.white)
+                            if progress.pending == .google {
+                                ProgressView().controlSize(.small).tint(.black)
+                            } else {
+                                Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
+                            }
+                        }.frame(width: 22, height: 22)
+                        // One line in the 44 pt button: a large text size shrinks the title, and the
+                        // button stops growing at the largest standard size, as Apple's button does.
+                        Text("Continue with Google").lineLimit(1).minimumScaleFactor(0.7)
+                    }.frame(maxWidth: .infinity)
+                }.buttonStyle(GoogleButton()).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .disabled(progress.pending != nil).accessibilityIdentifier("signIn")
+            }
             Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
