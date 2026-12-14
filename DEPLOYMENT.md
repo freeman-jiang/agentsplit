@@ -248,7 +248,7 @@ On GCE, the VM boots the host directly from an image of this flake, so nothing i
 9. Run `direnv exec . deploy-host root@<app host>` ("Deploy"). It moves the host to the newest `nixos-26.11` and makes the commit the boot default.
 10. Check that no unit failed: `ssh root@<app host> systemctl --failed`.
 
-If the join fails, read the boot on the serial port (`gcloud compute instances get-serial-port-output`). Before step 8 root has no password, so the interactive serial console does not log in; delete the VM and create it again from the image, because it holds no data yet. After step 8, the way in when Tailscale fails is the serial console, as root with the password in `secrets/agentsplit-host.yaml`.
+If the join fails, read the boot on the serial port (`gcloud compute instances get-serial-port-output`). Before step 8 root has no password, so the interactive serial console does not log in; delete the VM and create it again from the image, because it holds no data yet. After step 8, the way in when Tailscale fails is the serial console, as root with the password from `<host secrets file>`.
 
 On EC2 (`nixosConfigurations.agentsplit-ec2`, aarch64):
 

@@ -9,16 +9,21 @@
 # Both builds take nixpkgs-host at the head of its release branch, so a deploy
 # never takes the operating system back. HOST_CONFIG selects the
 # configuration (default agentsplit, the GCE host; agentsplit-ec2 for EC2).
+usage() {
+  echo "deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET." >&2
+  exit 2
+}
 update=""
-if [ "${1:-}" = "--update" ]; then
+if [ "${1-}" = "--update" ]; then
   update=1
   shift
 fi
-target="${1:-${AGENTSPLIT_DEPLOY_TARGET:-}}"
-if [ -z "$target" ]; then
-  echo "deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET." >&2
-  exit 2
-fi
+[ "$#" -le 1 ] || usage
+# An argument wins, also an empty one: only a missing argument reads the variable.
+if [ "$#" -eq 1 ]; then target="$1"; else target="${AGENTSPLIT_DEPLOY_TARGET-}"; fi
+case "$target" in
+  "" | -* | *[[:space:]]*) usage ;;
+esac
 config="${HOST_CONFIG:-agentsplit}"
 cd "$(git rev-parse --show-toplevel)"
 
@@ -144,6 +149,6 @@ current="$(ssh_target "readlink $system/kernel $system/initrd $system/kernel-mod
 if [ "$booted" = "$current" ]; then
   exit 0
 fi
-# No reboot, also for the weekly update: a reboot takes AgentSplit down for minutes, which Freeman judged too high a
-# cost for a kernel update (2026-11-18). The new kernel is the boot default, so the next reboot starts it.
+# No reboot, also for the weekly update: a reboot takes AgentSplit down for minutes, which costs too much for a
+# kernel update. The new kernel is the boot default, so the next reboot starts it.
 echo "deploy-host: a new kernel is staged for the next boot; $target keeps running $(ssh_target 'uname -r'). Reboot when it suits: ssh $target systemctl reboot"

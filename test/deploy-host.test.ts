@@ -27,22 +27,42 @@ const run = (data: { args: ReadonlyArray<string>; target?: string }) => {
   return { status: result.status, stderr: result.stderr, calls: recorded, ssh: recorded.split('\n').filter((line) => line.startsWith('ssh ')) }
 }
 
+const USAGE = 'deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET.\n'
+
 describe('deploy-host', () => {
-  it.each([[[]], [['--update']]])('with no target stops before git or ssh (%j)', (args) => {
-    const result = run({ args })
-    expect(result.status).toBe(2)
-    expect(result.stderr).toBe('deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET.\n')
-    expect(result.calls).toBe('')
+  // Each case stops before git or ssh: a missing, empty, blank or flag-like target, or an argument too many.
+  it.each<{ args: ReadonlyArray<string>; target?: string }>([
+    { args: [] },
+    { args: ['--update'] },
+    { args: [''], target: 'root@env-host' },
+    { args: ['--update', ''], target: 'root@env-host' },
+    { args: ['--update'], target: '   ' },
+    { args: ['root@arg host'] },
+    { args: ['-oProxyCommand=true'] },
+    { args: ['root@arg-host', '--update'] },
+    { args: ['--update', '--bad', 'root@arg-host'] },
+  ])('refuses $args with target $target', (data) => {
+    const result = run(data)
+    expect({ status: result.status, stderr: result.stderr, calls: result.calls }).toEqual({ status: 2, stderr: USAGE, calls: '' })
   })
 
-  it('takes the target from AGENTSPLIT_DEPLOY_TARGET', () => {
-    const result = run({ args: ['--update'], target: 'root@env-host' })
-    expect(result.ssh).toEqual(['ssh -o ConnectTimeout=15 root@env-host nixos-version --configuration-revision'])
-    expect(result.stderr).toContain("deploy-host: root@env-host runs no known commit ('')")
+  // --update asks the named host for its commit first; the fake answers none.
+  it.each([
+    { args: ['--update'], target: 'root@env-host', host: 'root@env-host' },
+    { args: ['--update', 'root@arg-host'], target: 'root@env-host', host: 'root@arg-host' },
+  ])('updates $host for $args', (data) => {
+    const result = run(data)
+    expect(result.ssh).toEqual([`ssh -o ConnectTimeout=15 ${data.host} nixos-version --configuration-revision`])
+    expect(result.stderr).toContain(`deploy-host: ${data.host} runs no known commit ('')`)
   })
 
-  it('takes the argument over the variable', () => {
-    const result = run({ args: ['--update', 'root@arg-host'], target: 'root@env-host' })
-    expect(result.ssh).toEqual(['ssh -o ConnectTimeout=15 root@arg-host nixos-version --configuration-revision'])
+  // Without --update, a deploy checks the checkout before it touches the host, so no ssh runs yet.
+  it.each([
+    { args: ['root@arg-host'], target: 'root@env-host' },
+    { args: [], target: 'root@env-host' },
+  ])('deploys, not updates, for $args', (data) => {
+    const result = run(data)
+    expect(result.calls).toContain('git status --porcelain')
+    expect(result.ssh).toEqual([])
   })
 })
