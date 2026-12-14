@@ -1,5 +1,6 @@
 # deploy-host [--update] [user@host]: build the AgentSplit host and switch the
-# host to it. The default target is root@agentsplit on the tailnet.
+# host to it. The target is the argument, or AGENTSPLIT_DEPLOY_TARGET when
+# there is no argument. There is no default: the host's name is private.
 #
 # Without --update, it deploys the committed HEAD of this checkout. With
 # --update (the weekly operating system update, DEPLOYMENT.md), it rebuilds
@@ -13,7 +14,11 @@ if [ "${1:-}" = "--update" ]; then
   update=1
   shift
 fi
-target="${1:-root@agentsplit}"
+target="${1:-${AGENTSPLIT_DEPLOY_TARGET:-}}"
+if [ -z "$target" ]; then
+  echo "deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET." >&2
+  exit 2
+fi
 config="${HOST_CONFIG:-agentsplit}"
 cd "$(git rev-parse --show-toplevel)"
 
@@ -52,14 +57,14 @@ else
 fi
 
 # The host's system can differ from this machine's (an x86_64 host from the
-# aarch64 dev box). Nix builds it only with emulation (boot.binfmt in dots) or
+# aarch64 dev box). Nix builds it only with emulation (boot.binfmt) or
 # a remote builder; stop here when neither is set up.
 flake="git+file://$PWD?rev=$rev"
 host_system="$(nix eval --raw "$flake#nixosConfigurations.$config.pkgs.stdenv.hostPlatform.system")"
 platforms=" $(nix config show system) $(nix config show extra-platforms) "
 if [[ "$platforms" != *" $host_system "* ]] && [ -z "$(nix config show builders)" ]; then
   echo "deploy-host: this machine cannot build $host_system (system and extra-platforms:$platforms; no builders)." >&2
-  echo "deploy-host: turn on emulation (boot.binfmt.emulatedSystems = [ \"$host_system\" ] in dots) and run devbox-apply." >&2
+  echo "deploy-host: turn on emulation (boot.binfmt.emulatedSystems = [ \"$host_system\" ] in this machine's NixOS configuration) and switch to it." >&2
   exit 1
 fi
 if [ "$host_system" != "$(nix config show system)" ] && [ -z "$(nix config show builders)" ] &&
