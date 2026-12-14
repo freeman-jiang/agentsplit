@@ -528,6 +528,33 @@ describe('the Apple nonce', () => {
   })
 })
 
+describe('the shape of an Apple ID token body', () => {
+  /** A sign-in body as a client may send it, whatever its types. */
+  const post = async (body: object) => {
+    await h.withDb((db) => db.delete(auth.rateLimit))
+    const response = await h.fetch(
+      new Request(`${BASE}/api/auth/sign-in/social`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify(body) }),
+    )
+    const cookie = response.headers.getSetCookie().find((c) => c.startsWith('better-auth.session_token=')) ?? null
+    return { status: response.status, cookie }
+  }
+
+  it('is refused by our own check when the nonce or the token is not a string, and other providers pass untouched', async () => {
+    const token = await appleIdToken({ sub: 'apple-nonce-shape', email: 'nonce-shape@example.com' })
+    const answers = [
+      await post({ provider: 'apple', idToken: { token, nonce: null } }),
+      await post({ provider: 'apple', idToken: { token, nonce: 42 } }),
+      await post({ provider: 'apple', idToken: { token: 42, nonce: RAW_NONCE } }),
+    ]
+    expect(answers).toEqual([401, 401, 401].map((status) => ({ status, cookie: null })))
+    expect(await usersWithEmail('nonce-shape@example.com')).toEqual([])
+    // A Google ID token body goes on to Better Auth's own check.
+    const google = await post({ provider: 'google', idToken: { token: await googleIdToken({ sub: 'g-nonce-shape', email: 'g-nonce-shape@example.com' }), nonce: RAW_NONCE } })
+    expect(google.status).toBe(200)
+    expect(google.cookie).not.toBeNull()
+  })
+})
+
 describe('Better Auth endpoints that the app does not use', () => {
   it('are refused, so a session never reads the refresh token or removes an Apple sign-in without revoking it', async () => {
     const userId = await googleUser({ sub: 'g-unused', email: 'unused@example.com', name: 'Uma Unused' })
