@@ -151,10 +151,12 @@ import SwiftUI
             let cookie = try await signIn(Body(idToken: .init(token: token, nonce: nonce, user: name.map { .init(name: $0) })))
             try Keychain.clear(.appleName)
             try Keychain.store(credential.user, as: .appleUser)
-            let code = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+            // The code goes to the server in its own task, so its retries never hold up the sign-in,
+            // and a failed start below does not lose it: the saved session already stands.
+            if let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) {
+                Task { await sendAppleCode(code, cookie: cookie) }
+            }
             try await start(cookie: cookie)
-            // The code goes to the server after the session starts, so its retries never hold up the sign-in.
-            if let code { Task { await sendAppleCode(code, cookie: cookie) } }
         } catch ASAuthorizationError.canceled {
             state = .signedOut(nil)
         } catch {
