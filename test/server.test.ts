@@ -1,6 +1,7 @@
 // The platform rules whose failure stays silent: a wrong cache header keeps
 // old code in browsers after a deploy, and a wrong schedule never runs the
 // recurring expenses.
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -111,6 +112,23 @@ describe('settings', () => {
     for (const read of [readSettings, readOperatorSettings]) {
       expect(() => read({ ...env, BETTER_AUTH_SECRET: 'short' })).toThrow('Set BETTER_AUTH_SECRET to at least 32 characters')
       expect(() => read({ ...env, BETTER_AUTH_SECRETS: 'a,b' })).toThrow('Unset BETTER_AUTH_SECRETS')
+    }
+  })
+
+  // systemd drops the backslash of an unquoted \n, so a key without quotes arrives as one broken line.
+  // Only the first Apple sign-in would sign with it, so the start must refuse it.
+  it('refuses an Apple key that does not parse as a P-256 key at start', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString().trim()
+    const apple = { APPLE_TEAM_ID: 'TEAM', APPLE_KEY_ID: 'KEY', APPLE_SERVICES_ID: 'web.example', APPLE_APP_BUNDLE_ID: 'app.example' }
+    const written = pem.replaceAll('\n', '\\n')
+    expect(readSettings({ ...env, ...apple, APPLE_PRIVATE_KEY: written }).app.apple?.privateKey).toBe(pem)
+    for (const read of [readSettings, readOperatorSettings]) {
+      expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: written.replaceAll('\\n', 'n') })).toThrow('APPLE_PRIVATE_KEY')
+      const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+      expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: rsa.replaceAll('\n', '\\n') })).toThrow('APPLE_PRIVATE_KEY')
+      // A P-256 key in SEC1 form parses, but the client secret's signer takes PKCS #8 only.
+      const sec1 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' }).toString()
+      expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: sec1.replaceAll('\n', '\\n') })).toThrow('APPLE_PRIVATE_KEY')
     }
   })
 
