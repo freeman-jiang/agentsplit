@@ -18,7 +18,7 @@ import { groupIdOf, groupIdOfInput, groupNamedBy, groupRef, ID_IS_GROUP_URL, loc
 import { accessText, groupSnapshot, recordGroupEvent } from './activity'
 import { formatTotals, netsCte, totalsJson } from './balances'
 import { idempotent } from './idempotency'
-import { displayNames } from './people'
+import { accountName, displayNames } from './people'
 import { iso, textList } from './sql'
 
 /** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups are never deleted. */
@@ -192,10 +192,10 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
         LEFT JOIN memberships m ON m.group_id = g.id AND m.participant_id = p.id AND m.active
         LEFT JOIN "user" u ON u.id = m.user_id
         WHERE p.group_id = g.id), '[]') AS people,
-      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', m.role) ORDER BY m.created_at, u.id)
+      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', ${accountName(sql`u.name`)}, 'email', u.email, 'role', m.role) ORDER BY m.created_at, u.id)
         FROM memberships m JOIN "user" u ON u.id = m.user_id
         WHERE m.group_id = g.id AND m.active AND m.participant_id IS NULL), '[]') AS unbound,
-      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', m.role, 'participantId', m.participant_id)
+      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', ${accountName(sql`u.name`)}, 'email', u.email, 'role', m.role, 'participantId', m.participant_id)
           ORDER BY m.created_at, u.id)
         FROM memberships m JOIN "user" u ON u.id = m.user_id WHERE m.group_id = g.id AND m.active), '[]') AS members,
       coalesce((SELECT json_agg(json_build_object('id', id, 'email', email, 'participantId', participant_id, 'participantName', participant_name,

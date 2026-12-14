@@ -1,6 +1,7 @@
 // People: the names shown for participants, and the accounts a caller may add
 // to an ungrouped expense.
 import { sql, type SQL } from 'drizzle-orm'
+import { UNNAMED_MEMBER } from '../shared/groups'
 import { myMemberships } from './core/access'
 import type { Db } from './core/db'
 import { iso } from './sql'
@@ -16,6 +17,9 @@ export const displayName = (data: { group: SQL; participant: SQL; name: SQL }) =
   (SELECT nullif(btrim(bu.name), '') FROM memberships bm JOIN "user" bu ON bu.id = bm.user_id AND bu.email_verified
     WHERE bm.group_id = ${data.group} AND bm.participant_id = ${data.participant}),
   ${data.name})`
+
+/** An account's name as it shows: a blank name shows as participantNameOf shows it. */
+export const accountName = (name: SQL) => sql`coalesce(nullif(btrim(${name}), ''), ${UNNAMED_MEMBER}::text)`
 
 /**
  * The participants of group `groupId` bound to a deleted account, as a JSON
@@ -51,7 +55,7 @@ export const participantsJson = (groupId: SQL) =>
  * or context the caller can see. Nobody else is discoverable.
  */
 export const contactsSql = (userId: string) => sql`
-  SELECT u.id, u.name, u.email FROM "user" u
+  SELECT u.id, ${accountName(sql`u.name`)} AS name, u.email FROM "user" u
   WHERE u.email_verified AND (u.id = ${userId} OR u.id IN (
     SELECT pm.user_id FROM memberships pm
     WHERE pm.active AND pm.participant_id IS NOT NULL

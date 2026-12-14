@@ -14,7 +14,9 @@ import { sessionPrincipal } from '~/server/auth/session'
 import { openToken, protectStoredTokens, sealToken } from '~/server/auth/stored-tokens'
 import { makeDb } from '~/server/core/db'
 import { deleteAccountCommand } from '~/server/main/admin-commands'
-import { displayNames } from '~/server/people'
+import { getGroupDetails } from '~/server/groups'
+import { contacts, displayNames } from '~/server/people'
+import { participantNameOf } from '~/shared/groups'
 import { BASE, SECRET, testSettings } from '../kit/config'
 import { startHarness, testApp, webRpc, type Harness } from './harness'
 
@@ -585,5 +587,22 @@ describe('blank names', () => {
     await h.group({ id: 'g-blank', people: ['p-blank'], members: [[blank.id, 'p-blank', 'admin']] })
     const rows = await h.withDb((db) => db.execute<{ id: string; name: string }>(displayNames(sql`${'g-blank'}`)))
     expect(rows.rows.map((row) => row.name)).toEqual(['Name p-blank'])
+  })
+
+  it('show as participantNameOf shows them in member lists and contacts', async () => {
+    const friend = await h.account('named-friend', { name: 'Fay Friend' })
+    const bound = await h.account('blank-bound', { name: '' })
+    const unbound = await h.account('blank-unbound', { name: '  ' })
+    await h.group({ id: 'g-blank-members', people: ['p-friend', 'p-bound'], members: [[friend.id, 'p-friend', 'admin'], [bound.id, 'p-bound', 'member'], [unbound.id, null, 'member']] })
+    const principal = await principalOf(friend.cookie)
+    if (!principal) throw new Error('The test session did not sign in')
+    const details = await h.withDb((db) => getGroupDetails(db, { principal, groupId: 'g-blank-members' }))
+    expect(details.members.map((m) => m.name).sort()).toEqual(['Fay Friend', participantNameOf(''), participantNameOf('')].sort())
+    expect(details.unboundMembers.map((m) => m.name)).toEqual([participantNameOf('')])
+    const known = await h.withDb((db) => contacts(db, { userId: friend.id }))
+    expect(known.map((c) => [c.id, c.name]).sort()).toEqual([
+      [bound.id, participantNameOf('')],
+      [friend.id, 'Fay Friend'],
+    ])
   })
 })
