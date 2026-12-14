@@ -8,7 +8,7 @@ import { APIError, createAuthEndpoint, sessionMiddleware } from 'better-auth/api
 import { getApplePublicKey } from 'better-auth/social-providers'
 import { and, eq, sql } from 'drizzle-orm'
 import { Option, Schema } from 'effect'
-import { decodeJwt, importPKCS8, jwtVerify, SignJWT } from 'jose'
+import { decodeJwt, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose'
 import { account } from '../../../db/schema/auth'
 import type { AppleSettings } from '../core/config'
 import type { Db } from '../core/db'
@@ -140,8 +140,8 @@ async function exchangeAppCode(data: { settings: AppleSettings; code: string; no
   return answer.value
 }
 
-/** The event in a notification's `events` claim. Apple has sent it as a JSON string and as an object. */
-const NotificationEvent = Schema.Struct({ type: Schema.String, sub: Schema.String })
+/** The event in a notification's `events` claim. Apple has sent it as a JSON string and as an object. Its time is in milliseconds. */
+const NotificationEvent = Schema.Struct({ type: Schema.String, sub: Schema.String, event_time: Schema.optional(Schema.Number) })
 const eventOf = (events: unknown) => {
   if (typeof events !== 'string') return Schema.decodeUnknownOption(NotificationEvent)(events)
   try {
@@ -166,14 +166,16 @@ const EVENT_ACTIONS: Readonly<Record<string, 'unlink' | 'log'>> = {
 }
 
 /**
- * Removes the Apple sign-in `sub`. When the account has no other sign-in
- * left, its sessions end too; a person who also signs in with Google stays
- * signed in. One statement, so a concurrent sign-in sees both or neither.
+ * Removes the Apple sign-in `sub` that existed at the event's time `at`. A
+ * sign-in made after the event is a new consent, so an old or replayed event
+ * never removes it. When the account has no other sign-in left, its sessions
+ * end too; a person who also signs in with Google stays signed in. One
+ * statement, so a concurrent sign-in sees both or neither.
  */
-async function unlinkApple(db: Db, sub: string) {
+async function unlinkApple(db: Db, data: { sub: string; at: Date }) {
   const result = await db.execute<{ user_id: string; sessions: number }>(sql`
     WITH gone AS (
-      DELETE FROM account WHERE provider_id = ${PROVIDER} AND account_id = ${sub} RETURNING id, user_id
+      DELETE FROM account WHERE provider_id = ${PROVIDER} AND account_id = ${data.sub} AND created_at <= ${data.at} RETURNING id, user_id
     ), ended AS (
       DELETE FROM session s USING gone
       WHERE s.user_id = gone.user_id
@@ -241,7 +243,10 @@ export const appleRevoker =
     const revokeAt = async (clientId: string, token: string): Promise<RevokeAnswer> => {
       try {
         const body = new URLSearchParams({ client_id: clientId, client_secret: await appleClientSecret({ settings, clientId, now }), token, token_type_hint: 'refresh_token' })
-        return (await fetch(APPLE_REVOKE_URL, { method: 'POST', body, signal: AbortSignal.timeout(APPLE_TIMEOUT_MS) })).status
+        const response = await fetch(APPLE_REVOKE_URL, { method: 'POST', body, signal: AbortSignal.timeout(APPLE_TIMEOUT_MS) })
+        // Only the status counts. Cancelling the unread body frees the connection.
+        await response.body?.cancel().catch(() => undefined)
+        return response.status
       } catch (error) {
         return error instanceof Error ? error.name : 'an error'
       }
@@ -276,6 +281,42 @@ export const appleTokenClientOf = (data: {
   callbackProvider: string | undefined
 }): { appleTokenClient?: AppleTokenClient | null } =>
   data.refreshToken ? { appleTokenClient: data.callbackProvider === PROVIDER ? 'web' : null } : {}
+
+/** An Apple ID token sign-in or link, as the iPhone app posts it to Better Auth. */
+const AppleIdTokenBody = Schema.Struct({
+  provider: Schema.Literal(PROVIDER),
+  idToken: Schema.Struct({ token: Schema.String, nonce: Schema.optional(Schema.String) }),
+})
+
+const sha256Hex = async (text: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')
+
+/**
+ * Refuses an Apple ID token that comes without the raw nonce of the device
+ * that asked Apple for it. Better Auth checks a nonce only when one is sent,
+ * and accepts the claim itself as well as its SHA-256, so a copied token,
+ * such as one from the web flow's form POST or one kept after a sign-out,
+ * would sign in. The app gives Apple the SHA-256 of a random nonce and sends
+ * the raw one here. The claim is only decoded: Better Auth checks the
+ * signature afterwards. Google's ID token carries the raw nonce, so only a
+ * nonce that the server issues could do the same for Google.
+ */
+export async function checkAppleIdTokenNonce(body: unknown) {
+  const request = Schema.decodeUnknownOption(AppleIdTokenBody)(body)
+  if (Option.isNone(request)) return
+  const { token, nonce } = request.value.idToken
+  const refused = new APIError('UNAUTHORIZED', { message: 'Invalid token', code: 'INVALID_TOKEN' })
+  if (!nonce) throw refused
+  let claim: unknown
+  try {
+    claim = decodeJwt(token)['nonce']
+  } catch {
+    throw refused
+  }
+  if (typeof claim !== 'string' || claim !== (await sha256Hex(nonce))) throw refused
+}
+
+/** How old a notification may be (its iat). */
+const NOTIFICATION_MAX_AGE = '48h'
 
 const CodeBody = Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.NonEmptyString }))
 const NotificationBody = Schema.toStandardSchemaV1(Schema.Struct({ payload: Schema.NonEmptyString }))
@@ -320,12 +361,16 @@ export function applePlugin(data: { apple: AppleSignIn; db: Db; secret: string }
        * the sign-in: the bundle ID for the app, the Services ID for the web.
        */
       appleNotifications: createAuthEndpoint('/apple/notifications', { method: 'POST', body: NotificationBody }, async (ctx) => {
-        let claims: Record<string, unknown>
+        let claims: JWTPayload
         try {
           const verified = await jwtVerify(ctx.body.payload, (header) => getApplePublicKey(header.kid ?? ''), {
             issuer: APPLE_ISSUER,
             audience: [settings.bundleId, settings.servicesId],
             algorithms: ['RS256'],
+            // Apple's notification has no exp, so a captured one would work for ever. Its iat bounds it:
+            // Apple retries a failed delivery for a while, and 48 hours covers that.
+            requiredClaims: ['iat'],
+            maxTokenAge: NOTIFICATION_MAX_AGE,
           })
           claims = verified.payload
         } catch (error) {
@@ -337,7 +382,9 @@ export function applePlugin(data: { apple: AppleSignIn; db: Db; secret: string }
         const { type, sub } = event.value
         const action = EVENT_ACTIONS[type]
         if (action === 'unlink') {
-          const removed = await unlinkApple(data.db, sub)
+          // jwtVerify required iat. Apple's event_time is in milliseconds, iat in seconds.
+          const at = new Date(event.value.event_time ?? (claims.iat ?? 0) * 1000)
+          const removed = await unlinkApple(data.db, { sub, at })
           console.log('Sign in with Apple: notification', { type, unlinked: removed !== null, sessionsEnded: removed?.sessions ?? 0 })
         } else console.log('Sign in with Apple: notification', { type, known: action === 'log' })
         return ctx.json({ received: true })

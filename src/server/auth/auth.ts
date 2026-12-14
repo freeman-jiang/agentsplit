@@ -11,7 +11,7 @@ import { bootstrapOwner } from './owner-bootstrap'
 import type { AuthSettings } from '../core/config'
 import type { Db } from '../core/db'
 import { apiKeyCount } from './api-key'
-import { APPLE_ISSUER, applePlugin, appleProviderOptions, appleTokenClientOf, type AppleSignIn } from './apple'
+import { APPLE_ISSUER, applePlugin, appleProviderOptions, appleTokenClientOf, checkAppleIdTokenNonce, type AppleSignIn } from './apple'
 import { ACCOUNT_FIELDS, AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
 import { accountLinking } from './linking'
 import { connectionClaims } from './oauth-connections'
@@ -21,6 +21,28 @@ import { TOKEN_ENCRYPTION, withoutUnusedTokens } from './stored-tokens'
 async function checkApiKeyLimit(db: Db, userId: string) {
   const result = await db.execute<{ keys: number }>(sql`SELECT ${apiKeyCount(userId)} AS keys`)
   if ((result.rows[0]?.keys ?? 0) >= LIMITS.apiKeys) throw new APIError('FORBIDDEN', { message: apiKeyLimitMessage })
+}
+
+/**
+ * Better Auth endpoints that AgentSplit does not use. Each would break a rule
+ * about provider tokens: the token endpoints hand out the stored refresh token
+ * in plain text, and unlinking removes an Apple sign-in without revoking it at
+ * Apple. Nothing in the web or the iPhone app calls them.
+ */
+const REFUSED_PATHS = new Set(['/refresh-token', '/get-access-token', '/account-info', '/unlink-account'])
+
+/** The paths where Better Auth takes a provider's ID token. */
+const ID_TOKEN_PATHS = new Set(['/sign-in/social', '/link-social'])
+
+/**
+ * A new user needs a verified email. An unverified one would hold the address
+ * and refuse its real owner later: linking needs a verified email on both
+ * sides (linking.ts). The name is cut to the app's limit, because Apple's
+ * first-time name comes from the client unsigned.
+ */
+const newUser = <User extends { readonly emailVerified: boolean; readonly name: string }>(user: User) => {
+  if (!user.emailVerified) throw new APIError('FORBIDDEN', { message: 'Your email is not verified with this sign-in provider. Verify it there, then sign in again.' })
+  return { ...user, name: user.name.trim().slice(0, LIMITS.nameMax) }
 }
 
 /** Every account row that Better Auth writes: no unused token (stored-tokens.ts), and the client of an Apple web token (apple.ts). */
@@ -62,6 +84,8 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       // browsers resolve to another host. Only same-origin targets pass here.
       before: createAuthMiddleware(async (ctx) => {
         const body: unknown = ctx.body
+        if (REFUSED_PATHS.has(ctx.path)) throw new APIError('NOT_FOUND', { message: 'Not found' })
+        if (apple && ID_TOKEN_PATHS.has(ctx.path)) await checkAppleIdTokenNonce(body)
         if (ctx.path === '/api-key/create') {
           const session = await getSessionFromCtx(ctx)
           const bodyUser = typeof body === 'object' && body !== null && 'userId' in body && typeof body.userId === 'string' ? body.userId : null
@@ -77,6 +101,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       }),
     },
     databaseHooks: {
+      user: { create: { before: async (user) => ({ data: newUser(user) }) } },
       account: {
         create: { before: async (row, context) => ({ data: accountRow(row, context) }) },
         update: { before: async (row, context) => ({ data: accountRow(row, context) }) },
