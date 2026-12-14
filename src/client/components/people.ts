@@ -1,7 +1,7 @@
 // How the app names a group's people. A deleted person keeps their name
 // wherever the ledger names them, with a "(deleted)" mark, and the forms
 // offer only the people of the group now.
-import type { Participant } from '~/shared/api'
+import type { Participant, Person as GroupPerson } from '~/shared/api'
 
 type Person = typeof Participant.Type
 
@@ -22,3 +22,12 @@ export const deletedIds = (people: readonly Person[]): ReadonlySet<string> => ne
 
 /** A saved name with the "(deleted)" mark when that person is deleted now. The saved name stays, because the Log shows each revision as it was saved. */
 export const savedLabel = (data: { id: string; name: string; deleted: ReadonlySet<string> }) => (data.deleted.has(data.id) ? `${data.name} (deleted)` : data.name)
+
+/** What deleting `person` changes, for the confirmation. */
+export function deleteConsequences(person: Pick<typeof GroupPerson.Type, 'status' | 'inExpenses'>) {
+  const access = person.status === 'joined' ? 'Their access to the group ends now. ' : person.status === 'invited' ? 'Their invitation is revoked. ' : ''
+  const ledger = person.inExpenses
+    ? 'Their expenses, balance and history stay, marked as deleted, and you can still record payments to settle their balance. A recurring expense that includes them keeps including them until you edit it. '
+    : 'They are in no expenses. '
+  return `${access}${ledger}You cannot add them to new expenses, and you cannot undo this.`
+}

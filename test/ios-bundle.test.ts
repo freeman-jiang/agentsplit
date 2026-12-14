@@ -1,0 +1,85 @@
+// The iPhone app can be older than the server. The app stops when a bridge call
+// fails, so each call must answer for values that only a newer server sends:
+// a new currency (registered from reference.get at sign-in) and a new activity type.
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import { expect, it } from 'vitest'
+
+async function bundle() {
+  const context: { localStorage: object; AgentSplit?: { call: (name: string, argument: string) => string } } = {
+    localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+  }
+  runInNewContext(await readFile('ios/AgentSplit/Ledger.js', 'utf8'), context)
+  const entry = context.AgentSplit
+  if (!entry) throw new Error('Ledger.js did not define AgentSplit')
+  return (name: string, input: unknown): unknown => JSON.parse(entry.call(name, JSON.stringify(input)))
+}
+
+const people = [
+  { id: 'a', name: 'Ana', deletedAt: null },
+  { id: 'b', name: 'Ben', deletedAt: null },
+]
+
+it('shows money in a currency that only the server knows, once sign-in registers it', async () => {
+  const call = await bundle()
+  expect(call('register', { currencies: [{ code: 'XTS', name: 'Test Crown', symbol: 'T$', decimals: 3 }, { code: 'USD', name: 'Other', symbol: 'X', decimals: 0 }] })).toBe(1)
+  expect(call('money', { amount: '1234.500', currency: 'XTS' })).toBe('T$1,234.500')
+  // A currency the bundle knows keeps its own details.
+  expect(call('money', { amount: '1.50', currency: 'USD' })).toBe('$1.50')
+  const row = call('row', {
+    expense: { kind: 'expense', currency: 'XTS', amount: '3.000', payers: [{ participantId: 'a', amount: '3.000' }], shares: [{ participantId: 'a', amount: '1.500' }, { participantId: 'b', amount: '1.500' }] },
+    people,
+    viewer: 'a',
+    addedBy: null,
+    editedBy: null,
+  })
+  expect(row).toMatchObject({ personal: { label: 'you lent', amount: '1.500' } })
+})
+
+it('words an activity type that only the server knows', async () => {
+  const call = await bundle()
+  const lines = call('activities', [{ id: '1', time: '2026-12-13T12:00:00.000Z', type: 'archive_group', actorName: 'Ana', data: null, expenseRevision: null, source: 'web' }])
+  expect(lines).toMatchObject([{ id: '1', parts: [{ text: 'Ana', strong: true }, { text: ' made a change', strong: false }] }])
+})
+
+// The web's create route offers only selectable people, so a deleted person
+// gets no share by default (review finding: the app split with them).
+it('leaves a deleted person out of a new expense, as the web does', async () => {
+  const call = await bundle()
+  const state = call('newExpense', { groupId: 'g', viewer: 'a', defaultCurrency: 'USD', people: [...people, { id: 'c', name: 'Cy', deletedAt: '2026-01-01T00:00:00.000Z' }] })
+  expect(state).toMatchObject({ selected: { a: true, b: true }, weights: { a: '1', b: '1' } })
+  expect(state).not.toHaveProperty('selected.c')
+  expect(state).not.toHaveProperty('weights.c')
+})
+
+it('opens only a payment with one sender and one recipient in the payment form', async () => {
+  const call = await bundle()
+  const one = [{ participantId: 'a' }]
+  const two = [{ participantId: 'a' }, { participantId: 'b' }]
+  expect(call('simplePayment', { kind: 'payment', payers: one, shares: one })).toBe(true)
+  expect(call('simplePayment', { kind: 'payment', payers: one, shares: two })).toBe(false)
+  expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
+  // The form's last line shows the money only for a whole decimal.
+  expect(call('unsigned', '12.30')).toBe(true)
+  expect(call('unsigned', '12.34.56')).toBe(false)
+  expect(call('unsigned', '-5')).toBe(false)
+})
+
+it('keeps the settings revision and the texts that the web uses', async () => {
+  const call = await bundle()
+  expect(call('afterPeopleSaved', { opened: 3, expected: 3, revision: 4 })).toBe(4)
+  expect(call('afterPeopleSaved', { opened: 3, expected: 5, revision: 6 })).toBe(3)
+  expect(call('reopensAfterSave', { fresh: 4, saved: 4 })).toBe(true)
+  expect(call('reopensAfterSave', { fresh: 3, saved: 4 })).toBe(false)
+  expect(call('alreadySaved', { noun: 'payment' })).toBe('This payment was already saved.')
+  expect(call('totalNotes', { unboundGroupCount: 1 })).toEqual({ partial: 'Your account is not linked to a person in 1 group. The total leaves it out.', settled: 'Settled up in the linked groups.' })
+  expect(call('supported', null)).toEqual({ kinds: ['expense', 'payment'], splitModes: ['evenly', 'shares', 'percentage', 'amount'], recurrences: expect.arrayContaining(['none']) })
+})
+
+it('words a not-found error for an entity that only the server knows', async () => {
+  // The app stops when the failure text has no message.
+  const call = await bundle()
+  expect(call('failure', { error: { _tag: 'NotFound', entity: 'futureThing', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
+  // A name that an object inherits is not an entry of the table either.
+  expect(call('failure', { error: { _tag: 'NotFound', entity: 'constructor', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
+})

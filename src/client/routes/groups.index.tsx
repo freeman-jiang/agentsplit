@@ -4,7 +4,7 @@ import { Calendar, Loader2, MoreHorizontal, Plus, RefreshCw, Star, Users } from 
 import { useSyncExternalStore } from 'react'
 import { requireSignedIn } from '~/client/queries/session'
 import { cn } from '~/client/cn'
-import { isZero } from '~/client/components/balance/net'
+import { isZero, totalBalanceNotes } from '~/client/components/balance/net'
 import { TotalAmounts } from '~/client/components/balance/totals'
 import { formatMoment } from '~/client/dates'
 import { directoryQuery } from '~/client/queries/groups'
@@ -263,22 +263,16 @@ function GroupCard({ group, starred, archived, marks }: { group: Group; starred:
 /** The caller's balance across every membership, one amount per currency (P-BAL-102..105). */
 function TotalBalance({ directory }: { directory: typeof Directory.Type }) {
   const outstanding = directory.totals.filter((t) => !isZero(t.net))
+  const notes = totalBalanceNotes({ unboundGroupCount: directory.unboundGroupCount })
   return (
     <Card className="p-4 sm:px-6 sm:py-5">
       <div className="flex items-baseline justify-between gap-4">
         <CardTitle className="text-sm">Your balance in groups</CardTitle>
         <CardDescription className="hidden text-xs sm:block">All your groups. Expenses with no group are on the Dashboard.</CardDescription>
       </div>
-      {directory.unboundGroupCount > 0 && (
-        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-          Your account is not linked to a person in {directory.unboundGroupCount} {directory.unboundGroupCount === 1 ? 'group' : 'groups'}. The total leaves{' '}
-          {directory.unboundGroupCount === 1 ? 'it' : 'them'} out.
-        </p>
-      )}
+      {notes.partial && <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{notes.partial}</p>}
       {outstanding.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {directory.unboundGroupCount ? 'Settled up in the linked groups.' : 'Settled up in all your groups.'}
-        </p>
+        <p className="mt-3 text-sm text-muted-foreground">{notes.settled}</p>
       ) : (
         <TotalAmounts totals={outstanding} />
       )}

@@ -12,6 +12,10 @@ export type Failure = {
 
 const CONFLICT = 'Someone changed this after you opened it. Load the latest version, then make your change again.'
 const NO_ANSWER = 'The server did not answer. Try again.'
+/** A write whose answer was lost may have happened; the form keeps its key, so a retry cannot save twice. */
+export const UNCONFIRMED = 'The server did not confirm the change. Try again. It will not be saved twice.'
+/** A new entry whose save failed, but which an earlier attempt saved: the form says so and moves on. */
+export const alreadySavedText = (noun: 'expense' | 'payment') => `This ${noun} was already saved.`
 
 /**
  * What to show for a failed call. A Better Auth error or a local Error keeps

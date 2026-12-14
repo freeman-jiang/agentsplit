@@ -30,6 +30,8 @@ jobs:
         run: nix develop --command bun scripts/check-bundle.ts
       - name: Check types
         run: nix develop --command bun run check-types
+      - name: The iPhone app's bundle and contract are current
+        run: nix develop --command bun scripts/build-ios.ts --check
       - name: The Drizzle schema matches the migrations
         run: |
           nix develop --command bunx drizzle-kit generate --name drift

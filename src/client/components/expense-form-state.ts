@@ -9,6 +9,7 @@ import { apportion, parseWeight, preferredPayer, weightText } from '~/shared/spl
 import { CATEGORY, SPLIT_MODE_NAMES, SPLIT_MODES, type ExpenseKind, type Recurrence, type SplitMode } from '~/shared/vocabulary'
 import { todayUtc } from '~/shared/dates'
 import type { FormDocument } from './expense-documents'
+import { money } from './money'
 
 export type FormState = {
   readonly kind: ExpenseKind
@@ -114,6 +115,65 @@ export function toDraft(state: FormState, order: readonly string[]): ExpenseDraf
   }
 }
 
+/** The RPC payload of a draft and what validateExpense resolved from it: the amounts as exact decimals. */
+export function toInput(data: { draft: ExpenseDraft; resolved: ResolvedExpense; documents: readonly FormDocument[] }) {
+  const { draft, resolved } = data
+  const text = (amount: Minor) => formatMinor({ amount, currency: draft.currency })
+  return {
+    ...draft,
+    amount: text(resolved.amount),
+    payers: resolved.payers.map((p) => ({ participantId: p.participantId, amount: text(p.amount) })),
+    documents: data.documents.map((d) => ({ id: d.id, url: d.url, width: d.width, height: d.height })),
+  }
+}
+
+/** One change the editor makes. Both clients apply it with editForm, so they change the form the same way. */
+export type FormEdit =
+  | { readonly type: 'amount'; readonly amount: string }
+  | { readonly type: 'splitMode'; readonly splitMode: SplitMode }
+  | { readonly type: 'currency'; readonly currency: CurrencyCode }
+  | { readonly type: 'payerMode'; readonly payerMode: FormState['payerMode'] }
+  | { readonly type: 'selectAll'; readonly selected: boolean }
+  | { readonly type: 'select'; readonly participantId: string; readonly selected: boolean }
+  | { readonly type: 'weight'; readonly participantId: string; readonly weight: string }
+  | { readonly type: 'payerAmount'; readonly participantId: string; readonly amount: string }
+  | { readonly type: 'fields'; readonly fields: Partial<Pick<FormState, 'kind' | 'title' | 'vendor' | 'notes' | 'categoryId' | 'expenseDate' | 'payer' | 'recurrence' | 'documents' | 'saveDefault'>> }
+
+/** The form after one edit. Changing the mode, the amount, the currency or who shares forgets which amounts were typed (P-MONEY-85).
+ * Picking the mode or the currency that is already set changes nothing. */
+export function editForm(state: FormState, order: readonly string[], edit: FormEdit): FormState {
+  switch (edit.type) {
+    case 'amount':
+      return { ...state, amount: edit.amount, edits: {}, ...(isIncome(edit.amount) ? { kind: 'expense' as const } : {}) }
+    case 'splitMode':
+      if (edit.splitMode === state.splitMode) return state
+      return { ...state, splitMode: edit.splitMode, edits: {} }
+    case 'currency':
+      if (edit.currency === state.currency) return state
+      return { ...state, currency: edit.currency, edits: {} }
+    case 'payerMode':
+      if (edit.payerMode === state.payerMode) return state
+      return edit.payerMode === 'several'
+        ? { ...state, payerMode: 'several', payerAmounts: state.payer ? { [state.payer]: state.amount } : {} }
+        : // The first person in the group's order who paid, so the result does not depend on the order of the object's keys.
+          { ...state, payerMode: 'one', payer: order.find((id) => state.payerAmounts[id]?.trim()) ?? state.payer }
+    case 'selectAll':
+      return { ...state, selected: Object.fromEntries(order.map((id) => [id, edit.selected])), edits: {} }
+    case 'select':
+      return { ...state, selected: { ...state.selected, [edit.participantId]: edit.selected }, edits: {} }
+    case 'weight':
+      return {
+        ...state,
+        weights: { ...state.weights, [edit.participantId]: edit.weight },
+        ...(state.splitMode === 'amount' ? { edits: { ...state.edits, [edit.participantId]: edit.weight.trim() === '' ? ('cleared' as const) : ('edited' as const) } } : {}),
+      }
+    case 'payerAmount':
+      return { ...state, payerAmounts: { ...state.payerAmounts, [edit.participantId]: edit.amount } }
+    case 'fields':
+      return { ...state, ...edit.fields }
+  }
+}
+
 export type Check = { readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense | null; readonly issues: readonly ExpenseIssue[]; readonly preview: ReadonlyMap<string, string> | null }
 
 /** Validates the draft, and resolves the split for the preview, which shows before the title is typed. */
@@ -140,6 +200,14 @@ export function payerRemainder(state: FormState, order: readonly string[]): Mino
   const amounts = payersOf(state, order).map((p) => minorOrNull({ amount: p.amount, currency: state.currency }))
   if (amounts.some((a) => a === null)) return null
   return minor(total - sumMinor(amounts.flatMap((a) => (a === null ? [] : [a]))))
+}
+
+/** The note under several payers: what is left to assign, or how much too much is assigned; null when it adds up or does not parse. */
+export function payerRemainderText(state: FormState, order: readonly string[]): string | null {
+  const remainder = payerRemainder(state, order)
+  if (remainder === null || remainder === 0n) return null
+  const amount = (units: Minor) => money(formatMinor({ amount: units, currency: state.currency }), state.currency)
+  return remainder < 0n ? `Assigned ${amount(minor(-remainder))} more than the amount` : `Left to assign: ${amount(remainder)}`
 }
 
 // ---------- saved splitting defaults ----------
