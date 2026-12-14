@@ -282,12 +282,6 @@ export const appleTokenClientOf = (data: {
 }): { appleTokenClient?: AppleTokenClient | null } =>
   data.refreshToken ? { appleTokenClient: data.callbackProvider === PROVIDER ? 'web' : null } : {}
 
-/** An Apple ID token sign-in or link, as the iPhone app posts it to Better Auth. */
-const AppleIdTokenBody = Schema.Struct({
-  provider: Schema.Literal(PROVIDER),
-  idToken: Schema.Struct({ token: Schema.String, nonce: Schema.optional(Schema.String) }),
-})
-
 const sha256Hex = async (text: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')
 
 /**
@@ -301,11 +295,15 @@ const sha256Hex = async (text: string) => Buffer.from(await crypto.subtle.digest
  * nonce that the server issues could do the same for Google.
  */
 export async function checkAppleIdTokenNonce(body: unknown) {
-  const request = Schema.decodeUnknownOption(AppleIdTokenBody)(body)
-  if (Option.isNone(request)) return
-  const { token, nonce } = request.value.idToken
+  // Only the provider and the presence of an ID token decide whether the check applies.
+  // Any other shape of that ID token is refused here, never left to the validation after it.
+  if (typeof body !== 'object' || body === null || !('provider' in body) || body.provider !== PROVIDER || !('idToken' in body)) return
   const refused = new APIError('UNAUTHORIZED', { message: 'Invalid token', code: 'INVALID_TOKEN' })
-  if (!nonce) throw refused
+  const idToken: unknown = body.idToken
+  if (typeof idToken !== 'object' || idToken === null) throw refused
+  const token: unknown = 'token' in idToken ? idToken.token : undefined
+  const nonce: unknown = 'nonce' in idToken ? idToken.nonce : undefined
+  if (typeof token !== 'string' || typeof nonce !== 'string' || nonce === '') throw refused
   let claim: unknown
   try {
     claim = decodeJwt(token)['nonce']
