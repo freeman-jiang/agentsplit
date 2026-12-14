@@ -42,9 +42,11 @@ function AppleMark() {
  * What every sign-in button shares: a 40 px pill with a white fill, so the
  * buttons have the same size and rank. Google's and Apple's rules allow a pill.
  * The hover layer stays near-white, as both rules keep the fill white.
+ * On a touch screen the pill stays 40 px tall, so Apple's title stays at 43% of
+ * the height, and an invisible 44 px touch target surrounds it (hit-area).
  */
 const BUTTON =
-  'inline-flex h-10 items-center rounded-full whitespace-nowrap border bg-white font-medium transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
+  'relative hit-area inline-flex h-10 items-center justify-center rounded-full whitespace-nowrap border bg-white font-medium transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
 
 /**
  * Each provider's mark, the class of its sign-in button, and its own parameters
@@ -60,18 +62,18 @@ const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readon
     // The grid widens the button to match Apple's, so the G and the text sit in the middle, as Apple's do.
     // The font is Google Sans Medium 14/20. Google Fonts does not serve Google Sans,
     // so the button uses the app's sans at the same weight, size and line height.
-    button: 'justify-center gap-2.5 border-[#747775] px-[11px] text-sm leading-5 text-[#1F1F1F]',
+    button: 'gap-2.5 border-[#747775] px-[11px] text-sm leading-5 text-[#1F1F1F]',
     selectAccount: { prompt: 'select_account' },
   },
   apple: {
     mark: AppleMark,
     // Apple's white style: a white fill with a black logo and title. On a light
     // page it has a black outline (white with outline); on a dark page the
-    // border is white, so no outline shows (white).
+    // border is transparent, so no outline shows (white), also over the hover fill.
     // The title is 43% of the button height (17 px of 40 px). The glyph is about
     // as tall: the path fills about 0.9 of its square, so a 19 px square draws it at about 17 px.
     // The margins are 24 px, more than Apple's 8% of the width after the title.
-    button: 'justify-center gap-1.5 border-black px-6 text-[17px] text-black dark:border-white [&_svg]:size-[19px]',
+    button: 'gap-1.5 border-black px-6 text-[17px] text-black dark:border-transparent [&_svg]:size-[19px]',
     // Apple's sheet always shows the Apple ID it signs in with.
     selectAccount: {},
   },
