@@ -34,7 +34,8 @@ describe('the frozen builds', () => {
       'minimum 1.261299.0000 is not a frozen build in ios/contracts',
       'recommended 1.261201.1000 is below minimum 1.261299.0000',
     ])
-    for (const storeUrl of [null, 'http://apps.apple.com/app/id0000000000', 'https:', 'apps.apple.com']) {
+    // Foundation's URL(string:) finds no host in the last two, so the app would show no store button.
+    for (const storeUrl of [null, 'http://apps.apple.com/app/id0000000000', 'https:', 'apps.apple.com', 'https:///app', ' https://apps.apple.com/app/id0000000000']) {
       expect(buildsProblems({ builds: { minimum: null, recommended: '1.261210.1000', storeUrl }, frozen: frozenBuilds })).toEqual([
         `storeUrl must be the https address of the App Store page while a build is gated, not ${String(storeUrl)}`,
       ])

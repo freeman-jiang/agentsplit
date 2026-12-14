@@ -26,7 +26,8 @@ export type Builds = { readonly minimum: string | null; readonly recommended: st
  * The iPhone builds that the server supports. A build below `minimum` must update:
  * the app shows only the update screen, and the server refuses its signed-in calls.
  * A build below `recommended` offers the update once. Each must be a build with a
- * frozen contract, and raising `minimum` ends the checks of older builds.
+ * frozen contract. Every frozen contract stays checked, also below `minimum`, until a
+ * reviewed change deletes its file from ios/contracts.
  * `storeUrl` is the app's App Store page.
  */
 export const IOS_BUILDS: Builds = { minimum: null, recommended: null, storeUrl: null }

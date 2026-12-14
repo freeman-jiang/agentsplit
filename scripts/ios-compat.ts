@@ -330,7 +330,9 @@ export function breaks(old: Contract, now: Contract): string[] {
 export const CONTRACTS_FOLDER = 'ios/contracts'
 
 /** An https address with a host: the only App Store page that the app opens (PublishedBuilds in Client.swift). */
-const isStorePage = (text: string | null) => text !== null && URL.canParse(text) && new URL(text).protocol === 'https:' && new URL(text).hostname !== ''
+/** An https address with a host, in the form that Foundation's URL(string:) also reads (Client.swift): no spaces, a host right after the slashes. */
+const isStorePage = (text: string | null) =>
+  text !== null && /^https:\/\/[^/\s]+(\/\S*)?$/i.test(text) && URL.canParse(text) && new URL(text).hostname !== ''
 
 /**
  * What is wrong with the supported builds (IOS_BUILDS), one line each: a bound that is not a
