@@ -57,10 +57,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
       if (!baseURL) throw new Error('no baseURL')
       const h = await seedHousehold(context, baseURL)
       await addExpense(h, `${h.groupId}-usd`, draft(h, { title: 'Dinner', amount: '90.00', date: '2026-11-02' }))
-      await addExpense(h, `${h.groupId}-eur`, { ...draft(h, { title: 'Museum', amount: '1234.56', date: '2026-11-03' }), currency: 'EUR' })
+      // The other person paid in EUR, so the caller owes in EUR and is owed in USD: both tones show.
+      await addExpense(h, `${h.groupId}-eur`, { ...draft(h, { title: 'Museum', amount: '1234.56', date: '2026-11-03', payer: 1 }), currency: 'EUR' })
       await page.setViewportSize(size)
       await page.emulateMedia({ colorScheme })
-      const labels = ['You are owed · EUR', 'You are owed · USD']
+      const labels = ['You owe · EUR', 'You are owed · USD']
 
       await page.goto('/')
       const dashboard = page.getByTestId('dashboard-balance')

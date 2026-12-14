@@ -12,7 +12,7 @@ import { magnitude, netLabel, netTone } from './net'
  */
 export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency: CurrencyCode; readonly net: string }> }) {
   return (
-    <ul className="mt-3 flex flex-wrap gap-x-12 gap-y-5 sm:mt-2">
+    <ul className="mt-3 flex flex-wrap items-start gap-x-12 gap-y-5 sm:mt-2">
       {props.totals.map(({ currency, net }) => {
         const tone = netTone(net)
         return (
@@ -21,7 +21,7 @@ export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency:
               {tone === 'zero' ? 'Net balance' : netLabel(net, 'you')} · {currency}
             </p>
             {/* A very large amount in a long currency symbol wraps inside a narrow card instead of overflowing it. */}
-            <p className={cn('text-3xl font-semibold num [overflow-wrap:anywhere] [white-space:normal] sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
+            <p className={cn('text-3xl font-semibold num wrap-anywhere whitespace-normal sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
               {money(magnitude(net), currency)}
             </p>
           </li>
