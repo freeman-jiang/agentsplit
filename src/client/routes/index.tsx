@@ -170,7 +170,8 @@ function Dashboard(props: { me: typeof Me.Type }) {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
       <div className="space-y-4 sm:space-y-6">
-        <div className="flex items-start justify-between gap-4">
+        {/* On the narrowest phones the button wraps below the title instead of passing the page's edge. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div>
             <h1 className="font-display text-3xl">Dashboard</h1>
             <p className="mt-2 hidden text-sm text-muted-foreground sm:block">Your balance and your expenses.</p>

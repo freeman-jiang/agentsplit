@@ -5,8 +5,9 @@ import { cn } from '~/client/cn'
 // The landing page's example of an agent using AgentSplit: a chat that never
 // ends. Each turn types a request into the input, sends it, thinks, calls the
 // MCP tools (their real names), and streams the answer. Older messages scroll
-// off the top. The people and amounts are made up. With reduced motion the
-// first two turns show finished and nothing moves.
+// off the top. The people and amounts are made up. The first two turns show
+// finished from the first paint, so the card never opens empty; with reduced
+// motion nothing moves after them.
 
 type Turn = {
   readonly ask: string
@@ -57,7 +58,7 @@ type Chat = { readonly input: string; readonly items: ReadonlyArray<Item> }
 /** Items past this many have long scrolled out of view. */
 const KEEP = 16
 
-/** The finished turns, for reduced motion. */
+/** The given turns, finished. */
 function finished(turns: ReadonlyArray<Turn>): Chat {
   let id = 0
   const items: Item[] = []
@@ -69,16 +70,17 @@ function finished(turns: ReadonlyArray<Turn>): Chat {
   return { input: '', items }
 }
 
+/** The turns that show finished from the first paint. They fill the chat area. */
+const OPENING_TURNS = 2
+const OPENING = finished(TURNS.slice(0, OPENING_TURNS))
+
 /** The rejection of a pause after the demo unmounts. */
 const STOPPED = Symbol('stopped')
 
 function usePlayer(): Chat {
-  const [chat, setChat] = useState<Chat>({ input: '', items: [] })
+  const [chat, setChat] = useState<Chat>(OPENING)
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setChat(finished(TURNS.slice(0, 2)))
-      return
-    }
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     let stopped = false
     const timers = new Set<number>()
     const wait = (ms: number) =>
@@ -96,8 +98,9 @@ function usePlayer(): Chat {
       update((chat) => ({ ...chat, items: chat.items.flatMap((item) => (item.id === id ? (f(item) ?? []) : [item])) }))
 
     async function play() {
-      let id = 0
-      for (let n = 0; ; n++) {
+      // The opening turns hold the first IDs.
+      let id = OPENING.items.length
+      for (let n = OPENING_TURNS; ; n++) {
         const turn = TURNS[n % TURNS.length]
         if (!turn) return
         for (let i = 1; i <= turn.ask.length; i++) {
