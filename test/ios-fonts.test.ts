@@ -1,11 +1,12 @@
 // The iPhone app sets its text in Geist Sans, the web's text face. A face that the app
 // does not register, or a font set outside the one chokepoint in Styles.swift, falls back
 // to the system font without an error, so this test reads the source and the plists.
-import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { describe, expect, test } from 'vitest'
 
-const APP = 'ios/AgentSplit'
+const IOS = join(import.meta.dirname, '../ios')
+const APP = join(IOS, 'AgentSplit')
 
 /** The font files that a plist lists in UIAppFonts. */
 function appFonts(file: string): string[] {
@@ -39,12 +40,12 @@ const SYSTEM_FONT = [
 describe('iPhone typeface', () => {
   test('both plists register the same fonts, and they are the font files in the app', () => {
     const files = readdirSync(APP).filter((file) => file.endsWith('.ttf')).sort()
-    expect(appFonts('ios/Info.plist').sort()).toEqual(files)
-    expect(appFonts('ios/Info-Debug.plist').sort()).toEqual(files)
+    expect(appFonts(join(IOS, 'Info.plist')).sort()).toEqual(files)
+    expect(appFonts(join(IOS, 'Info-Debug.plist')).sort()).toEqual(files)
   })
 
   test('each weight of Geist Sans names a face that the app registers', () => {
-    const registered = new Set(appFonts('ios/Info.plist'))
+    const registered = new Set(appFonts(join(IOS, 'Info.plist')))
     const faces = geistFaces()
     expect(faces).toEqual(['Geist-Regular', 'Geist-Medium', 'Geist-SemiBold', 'Geist-Bold'])
     for (const face of faces) expect(registered.has(`${face}.ttf`), face).toBe(true)
