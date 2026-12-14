@@ -12,13 +12,9 @@ The app shares three things with the web client. It copies none of them.
 
 The rules that stay in Swift are layout, navigation and the Keychain.
 
-### The contract changes must be additive
+### The contract changes must stay compatible
 
-An installed app can be older than the server. So a contract change must keep older clients working:
-
-- Add optional fields, new procedures and new values. Do not remove or rename a field, a procedure or a value that a released app uses.
-- Do not make an optional payload field required.
-- To change a shape, add the new procedure or field next to the old one. Remove the old one only after no supported app version calls it.
+An installed app can be older than the server. [Client compatibility](../docs/CLIENT-COMPATIBILITY.md) gives the rules for a contract change, the CI check that holds each released build's frozen contract (`ios/contracts/`), and the release steps.
 
 After a change to `src/shared/api` or to the shared form rules, run `bun scripts/build-ios.ts` and commit both generated files. CI runs `bun scripts/build-ios.ts --check`, which fails when they are stale.
 
@@ -116,8 +112,9 @@ The flake's `xtool` is xtool 2, which differs from xtool 1 in two ways that matt
 
 ### Sign and upload
 
-1. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
-2. The TestFlight group "Internal" has access to every build, so its testers get each valid build.
+1. Freeze the build's contract: `bun scripts/ios-compat.ts freeze <build number>`, and commit `ios/contracts/<build number>.json` ([Client compatibility](../docs/CLIENT-COMPATIBILITY.md)). The release script stops without it.
+2. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
+3. The TestFlight group "Internal" has access to every build, so its testers get each valid build.
 
 Apple's API cannot create an App Store Connect app record, so the record is created once on the website (Apps, +, New App). Until it exists, the script stops before it signs.
 

@@ -100,6 +100,7 @@ The client reaches the server only through `rpc()` (`src/client/rpc.ts`), which 
 
 ### Correctness
 
+- An installed iPhone app can be months older than the server. A change to `src/shared/api`, the RPC envelope, the auth routes or the session cookie follows [Client compatibility](CLIENT-COMPATIBILITY.md): add, never remove or retype, and use expand and contract for anything else. `test/ios-compat.test.ts` checks each released build's frozen contract.
 - Every write runs through `runWrite` in `src/server/calls.ts` (`write` on RPC, a `write` tool on MCP) and takes an `idempotencyKey`. Every edit or delete takes `expectedRevision` and throws `Conflict` on a mismatch.
 - Every change to a group or an expense writes its activity row in the same transaction, through `recordExpenseEvent` or `recordGroupEvent` in `src/server/activity.ts`. That module also owns the snapshots (`schemaVersion: 2`, checked with `satisfies` against the readers in `src/shared/snapshots.ts`), the access-change text and the system actor.
 - Balances read `balance_totals`, which row triggers on `expense_payers` and `expense_shares` keep in the same transaction as each write. Never write that table. A payer or share row carries its expense's `currency` and `live`: write the expense's currency and `live: true`, and `expense_state_fk` refuses any other value and copies later changes of the expense. `test/db/balance-totals.test.ts` checks random writes against a recount.
