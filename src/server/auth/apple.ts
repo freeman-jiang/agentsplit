@@ -92,6 +92,8 @@ async function exchangeAppCode(data: { settings: AppleSettings; code: string; no
   if (!response.ok) {
     // Apple's error body names only the reason, such as invalid_grant for a used or old code.
     console.error('Sign in with Apple: the code exchange failed', { status: response.status, body: await response.text() })
+    // An outage at Apple leaves the code unused, so the app may send it again. A refusal is final.
+    if (response.status >= 500) throw new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
     throw new APIError('BAD_REQUEST', { message: 'Apple refused the authorization code. Sign in with Apple again.' })
   }
   const answer = Schema.decodeUnknownOption(TokenAnswer)(await response.json())

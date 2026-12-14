@@ -436,6 +436,12 @@ describe('tokens for revocation', () => {
         }),
       )
 
+    // An outage at Apple is worth a retry from the app (a 5xx answer). Apple's refusal is not.
+    tokenAnswer = () => new Response(null, { status: 503 })
+    expect((await sendCode()).status).toBe(502)
+    tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
+    expect((await sendCode()).status).toBe(400)
+
     // A code of another Apple ID is refused, and nothing is stored.
     tokenAnswer = () => Response.json({ refresh_token: 'stolen', id_token: `${part({ alg: 'none' })}.${part({ iss: APPLE_ISSUER, aud: BUNDLE_ID, sub: 'someone-else' })}.` })
     expect((await sendCode()).status).toBe(403)
