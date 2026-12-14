@@ -30,7 +30,9 @@ import SwiftUI
     private var lastPublished: PublishedBuilds?
     /// The recommended build whose offer the person dismissed; the offer comes back for a newer one.
     private var dismissedOffer = UserDefaults.standard.string(forKey: Session.dismissedOfferKey)
-    private static let dismissedOfferKey = "agentsplit.dismissedUpdateOffer"
+    static let dismissedOfferKey = "agentsplit.dismissedUpdateOffer"
+    /// This build's number (Config.build), or nil in a Debug build, which no published build gates.
+    private let build: String?
     private let http: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -39,6 +41,10 @@ import SwiftUI
         return URLSession(configuration: configuration)
     }()
     private let log = Logger(subsystem: "net.agentsplit.ios", category: "session")
+
+    init(build: String? = Config.build) {
+        self.build = build
+    }
 
     /// Reads the saved session and checks it with the server.
     func restore() async {
@@ -80,7 +86,8 @@ import SwiftUI
     func published(_ builds: PublishedBuilds) {
         guard builds != lastPublished else { return }
         lastPublished = builds
-        let answer = try? Ledger.run(Bridge.Calls.UpdatePrompt.self, .init(build: Config.build, minimum: builds.minimum, recommended: builds.recommended))
+        guard let build else { return }
+        let answer = try? Ledger.run(Bridge.Calls.UpdatePrompt.self, .init(build: build, minimum: builds.minimum, recommended: builds.recommended))
         update = Update(prompt: answer?.prompt ?? Update.Prompt.none, message: answer?.message, storeURL: builds.storeURL, recommended: builds.recommended)
     }
 

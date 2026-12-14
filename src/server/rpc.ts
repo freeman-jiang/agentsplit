@@ -45,8 +45,8 @@ export class RpcRequest extends Context.Service<
 >()('agentsplit/RpcRequest') {}
 
 /**
- * One call: the request's connection, its name for the log, the signed-in caller or null, whether
- * the caller's app build must update first (src/server/clients.ts), and optional post-release defer hook.
+ * One call: the request's connection, its name for the log, the signed-in caller or null, the app
+ * build that the request names or null (src/server/clients.ts), and optional post-release defer hook.
  */
 export class CurrentCall extends Context.Service<
   CurrentCall,
@@ -54,7 +54,7 @@ export class CurrentCall extends Context.Service<
     readonly db: Db
     readonly call: CallName
     readonly principal: Principal | null
-    readonly mustUpdate: boolean
+    readonly client: ClientBuild | null
     readonly defer?: (work: (withDb: WithDb) => Promise<unknown>, call: CallName) => void
   }
 >()('agentsplit/CurrentCall') {}
@@ -110,8 +110,7 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
         const { db, defer } = request.value
         const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
         // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
-        const client: ClientBuild | null = clientOf(headers as Record<string, string | undefined>)
-        if (client) clients.census.count(client)
+        const client = clientOf(headers as Record<string, string | undefined>)
         const principal = yield* Effect.tryPromise({
           try: () => requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
           catch: (error) => {
@@ -119,8 +118,10 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
             return new Unavailable({ message: UNAVAILABLE })
           },
         })
+        // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
+        if (client && principal) clients.census.count(client)
         return yield* effect.pipe(
-          Effect.provideService(CurrentCall, { db, call, principal, mustUpdate: mustUpdate({ client, builds: clients.builds }), ...(defer ? { defer } : {}) }),
+          Effect.provideService(CurrentCall, { db, call, principal, client, ...(defer ? { defer } : {}) }),
           Effect.tapCause((cause) => logFailure({ call, cause })),
         )
       })
@@ -137,7 +138,8 @@ export const currentPrincipal = Effect.map(CurrentCall, (current) => current.pri
  */
 const signedIn = Effect.gen(function* () {
   const current = yield* CurrentCall
-  if (current.mustUpdate) return yield* Effect.fail(new Invalid({ message: UPDATE_REQUIRED, reason: 'update' }))
+  const { builds } = yield* Clients
+  if (mustUpdate({ client: current.client, builds })) return yield* Effect.fail(new Invalid({ message: UPDATE_REQUIRED, reason: 'update' }))
   if (!current.principal) return yield* Effect.fail(new Unauthorized())
   return { ...current, principal: current.principal }
 })

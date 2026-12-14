@@ -115,7 +115,7 @@ struct Failure: LocalizedError, Equatable {
         // The server's name for this platform (CLIENT_PLATFORMS in src/shared/vocabulary.ts).
         request.setValue("ios", forHTTPHeaderField: ClientHeaders.platform)
         request.setValue(Config.version, forHTTPHeaderField: ClientHeaders.version)
-        request.setValue(Config.build, forHTTPHeaderField: ClientHeaders.build)
+        if let build = Config.build { request.setValue(build, forHTTPHeaderField: ClientHeaders.build) }
     }
 
     /// Runs one procedure. Throws a Failure; `write` picks the text when no answer came back.
@@ -201,8 +201,10 @@ struct PublishedBuilds: Equatable, Sendable {
     init(_ response: HTTPURLResponse) {
         minimum = response.value(forHTTPHeaderField: BuildHeaders.minimum)
         recommended = response.value(forHTTPHeaderField: BuildHeaders.recommended)
-        // Only an https page opens, so a bad value shows no button rather than a broken one.
-        storeURL = response.value(forHTTPHeaderField: BuildHeaders.storeUrl).flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
+        // Only an https page with a host opens, so a bad value shows no button rather than a broken one.
+        storeURL = response.value(forHTTPHeaderField: BuildHeaders.storeUrl).flatMap(URL.init(string:)).flatMap { url in
+            url.scheme?.lowercased() == "https" && url.host()?.isEmpty == false ? url : nil
+        }
     }
 }
 

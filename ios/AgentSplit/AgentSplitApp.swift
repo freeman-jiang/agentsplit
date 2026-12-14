@@ -84,7 +84,7 @@ private struct Root: View {
     /// A build below the server's minimum shows only the update screen; one below the recommended build offers the update once.
     @ViewBuilder private var gated: some View {
         if session.update.prompt == .required {
-            UpdateRequired(update: session.update)
+            UpdateRequired(update: session.update) { await session.recheckUpdate() }
         } else {
             content.alert("Update AgentSplit", isPresented: Binding(get: { session.offersUpdate }, set: { if !$0 { session.dismissUpdateOffer() } })) {
                 if let url = session.update.storeURL { Button("Update") { openURL(url) } }
@@ -119,7 +119,10 @@ private struct Root: View {
 /// The screen of a build that the server no longer supports. It replaces every other screen.
 private struct UpdateRequired: View {
     let update: Session.Update
+    /// Asks the server again, so a lowered minimum opens the app.
+    let recheck: () async -> Void
     @Environment(\.openURL) private var openURL
+    @State private var checking = false
 
     var body: some View {
         VStack(spacing: 18) {
@@ -128,6 +131,13 @@ private struct UpdateRequired: View {
             if let url = update.storeURL {
                 Button("Open the App Store") { openURL(url) }.buttonStyle(Pill())
             }
+            Button("Check again") {
+                checking = true
+                Task {
+                    await recheck()
+                    checking = false
+                }
+            }.disabled(checking).accessibilityIdentifier("checkUpdateAgain")
         }.padding(30)
     }
 }
