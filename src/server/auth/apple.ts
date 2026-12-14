@@ -103,6 +103,15 @@ const exchangeUnavailable = (reason: string, detail?: object) => {
   return new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
 }
 
+/** The claims of the code exchange's ID token. One that does not decode is an unreadable answer, as a broken body is. */
+const decodedIdToken = (idToken: string) => {
+  try {
+    return decodeJwt(idToken)
+  } catch (error) {
+    throw exchangeUnavailable('got an ID token that does not decode', { error: error instanceof Error ? error.name : 'an error' })
+  }
+}
+
 /** Exchanges an authorization code of the iPhone app at Apple, as the app's own client. */
 async function exchangeAppCode(data: { settings: AppleSettings; code: string; now: Date }) {
   const clientId = data.settings.bundleId
@@ -197,8 +206,10 @@ export type RevokeApple = (pending: ApplePending) => Promise<AppleRevocation>
 /** Apple's answer to one revoke request: its HTTP status, or the name of the error when none came. */
 type RevokeAnswer = number | string
 
-/** No answer, or an outage: Apple may still hold the token. */
-const unsettled = (answer: RevokeAnswer) => typeof answer === 'string' || answer >= 500
+/** Statuses that ask for a later try: a request timeout (408) and too many requests (429). */
+const TRY_LATER = [408, 429]
+/** No answer, an outage, or a request to try later: Apple may still hold the token. */
+const unsettled = (answer: RevokeAnswer) => typeof answer === 'string' || answer >= 500 || TRY_LATER.includes(answer)
 
 /**
  * True when Apple revoked a token. A token with a known client went to that
@@ -253,12 +264,18 @@ export const appleRevoker =
   }
 
 /**
- * The client column of an account row that Better Auth writes. Better Auth
- * writes an Apple refresh token only in the web callback (/callback/apple), so
- * that token belongs to the Services ID. The app's code exchange records its own.
+ * The client column of an account row that Better Auth writes with a refresh
+ * token. A token from the web callback (/callback/apple) belongs to the
+ * Services ID. Better Auth also writes one in other routes, such as
+ * /link-social with an ID token, where the client is unknown: the column is
+ * then cleared, so deletion revokes at both clients. A write without a refresh
+ * token leaves the column as it is. The app's code exchange records its own.
  */
-export const appleTokenClientOf = (data: { refreshToken: string | null | undefined; callbackProvider: string | undefined }): { appleTokenClient?: AppleTokenClient } =>
-  data.callbackProvider === PROVIDER && data.refreshToken ? { appleTokenClient: 'web' } : {}
+export const appleTokenClientOf = (data: {
+  refreshToken: string | null | undefined
+  callbackProvider: string | undefined
+}): { appleTokenClient?: AppleTokenClient | null } =>
+  data.refreshToken ? { appleTokenClient: data.callbackProvider === PROVIDER ? 'web' : null } : {}
 
 const CodeBody = Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.NonEmptyString }))
 const NotificationBody = Schema.toStandardSchemaV1(Schema.Struct({ payload: Schema.NonEmptyString }))
@@ -287,7 +304,7 @@ export function applePlugin(data: { apple: AppleSignIn; db: Db; secret: string }
           if (linked.length === 0) throw new APIError('BAD_REQUEST', { message: 'This account has no Apple sign-in' })
           const tokens = await exchangeAppCode({ settings, code: ctx.body.code, now: new Date() })
           // The answer came straight from Apple over TLS to this client, so its claims need no signature check.
-          const claims = decodeJwt(tokens.id_token)
+          const claims = decodedIdToken(tokens.id_token)
           const row = linked.find((one) => one.accountId === claims.sub)
           if (claims.iss !== APPLE_ISSUER || !audiences(claims.aud).includes(settings.bundleId) || !row)
             throw new APIError('FORBIDDEN', { message: 'This code belongs to another Apple sign-in' })
