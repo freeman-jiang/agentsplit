@@ -12,30 +12,42 @@ const SIZES = [
   { width: 1280, height: 800 },
 ] as const
 
-/** Each total of `totals`: its amount first, at its left edge, on one line, and its label under it. */
+/**
+ * Each total of `totals`: its amount over its label, both starting at the list's left
+ * edge in the first column, the amount on one line, and the label first in the
+ * document, so a screen reader names the direction before the unsigned amount.
+ */
 async function expectAmountFirst(data: { page: Page; totals: Locator; labels: readonly string[] }) {
   await expect(data.totals).toHaveCount(data.labels.length)
   for (const [index, label] of data.labels.entries()) {
     const total = await data.totals.nth(index).evaluate((element) => {
-      const [first, second] = [...element.children]
-      const box = (node: Element | undefined) => node?.getBoundingClientRect()
-      const lines = (node: Element | undefined) => {
-        if (!node) return 0
+      const text = (node: Element) => {
         const range = document.createRange()
         range.selectNodeContents(node)
-        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+        const rects = [...range.getClientRects()]
+        return { left: Math.min(...rects.map((r) => r.left)), top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)), lines: new Set(rects.map((r) => Math.round(r.top))).size, content: node.textContent ?? '' }
       }
-      return { item: box(element), first: box(first), second: box(second), firstText: first?.textContent ?? '', secondText: second?.textContent ?? '', firstLines: lines(first) }
+      const parts = [...element.children].map(text)
+      const list = element.parentElement?.getBoundingClientRect()
+      const own = element.getBoundingClientRect()
+      return { parts, listLeft: list?.left ?? Number.NaN, ownLeft: own.left }
     })
-    if (!total.item || !total.first || !total.second) throw new Error('a total has no amount or label')
-    expect.soft(total.firstText).toMatch(/^[$€]/)
-    expect.soft(total.secondText).toBe(label)
-    expect.soft(Math.abs(total.first.left - total.item.left)).toBeLessThanOrEqual(1)
-    expect.soft(Math.abs(total.second.left - total.item.left)).toBeLessThanOrEqual(1)
-    expect.soft(total.second.top).toBeGreaterThanOrEqual(total.first.bottom - 1)
-    expect.soft(total.firstLines).toBe(1)
+    const amount = total.parts.find((part) => /^[$€]|^CA\$/.test(part.content))
+    const labelPart = total.parts.find((part) => part.content === label)
+    if (!amount || !labelPart) throw new Error(`a total lacks its amount or its label "${label}"`)
+    expect.soft(total.parts[0]?.content, 'the label comes first in the document').toBe(label)
+    // The first total starts at the list's left edge; each total's text starts at its own left edge.
+    if (index === 0) expect.soft(Math.abs(total.ownLeft - total.listLeft)).toBeLessThanOrEqual(1)
+    expect.soft(Math.abs(amount.left - total.ownLeft)).toBeLessThanOrEqual(1)
+    expect.soft(Math.abs(labelPart.left - total.ownLeft)).toBeLessThanOrEqual(1)
+    expect.soft(labelPart.top).toBeGreaterThanOrEqual(amount.bottom - 1)
+    expect.soft(amount.lines).toBe(1)
   }
-  const { scroll, client } = await data.page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  await expectNoSideScroll(data.page)
+}
+
+async function expectNoSideScroll(page: Page) {
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect.soft(scroll).toBeLessThanOrEqual(client)
 }
 
@@ -55,6 +67,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(dashboard.locator('[data-currency]').first()).toBeVisible()
       // The two totals arrive in currency order; read the order from the page.
       const order = await dashboard.locator('[data-currency]').evaluateAll((items) => items.map((item) => item.getAttribute('data-currency')))
+      expect(order).toHaveLength(labels.length)
       const expected = order.map((currency) => labels.find((label) => label.endsWith(currency ?? '')) ?? '')
       await expectAmountFirst({ page, totals: dashboard.locator('[data-currency]'), labels: expected })
 
@@ -65,3 +78,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+// Two expenses at the largest amount that one expense allows, in a three-character symbol, at the
+// narrowest phone: the amount may wrap, but it stays inside the card's padding and the page does not scroll sideways.
+test('a very large total stays inside the card at 320 px', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('no baseURL')
+  const h = await seedHousehold(context, baseURL)
+  for (const n of [1, 2]) await addExpense(h, `${h.groupId}-cad-${n}`, { ...draft(h, { title: 'House', amount: '10000000.00', date: '2026-11-02' }), currency: 'CAD' })
+  await page.setViewportSize(SIZES[0])
+  await page.goto('/')
+  const card = page.getByTestId('dashboard-balance')
+  const amount = card.getByText(/^CA\$13,333,333\.3\d$/)
+  await expect(amount).toBeVisible()
+  // The rendered text, not the paragraph's box: overflowing text runs past its box.
+  const { textRight, cardRight } = await amount.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const card = element.closest('[data-testid="dashboard-balance"]')
+    const style = card ? getComputedStyle(card) : null
+    const contentRight = (card?.getBoundingClientRect().right ?? 0) - parseFloat(style?.borderRightWidth ?? '0') - parseFloat(style?.paddingRight ?? '0')
+    return { textRight: Math.max(...[...range.getClientRects()].map((r) => r.right)), cardRight: contentRight }
+  })
+  expect.soft(textRight).toBeLessThanOrEqual(cardRight)
+  await expectNoSideScroll(page)
+})

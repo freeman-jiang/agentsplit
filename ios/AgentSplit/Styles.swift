@@ -158,7 +158,8 @@ struct NetLine: View {
         Group {
             if large {
                 // A total leads with its amount at the leading edge, and its label sits under it, as on the web.
-                VStack(alignment: .leading, spacing: 2) { amount; label }
+                // VoiceOver still reads the label first: the amount has no sign.
+                VStack(alignment: .leading, spacing: 2) { amount; label.accessibilitySortPriority(1) }
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if size.isAccessibilitySize {
                 VStack(alignment: .leading) { label; amount }
