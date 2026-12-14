@@ -159,7 +159,7 @@ function closing(source: string, from: number): number {
  */
 function swiftMoneyNames(source: string): Set<string> {
   const sources: Array<[string, string]> = [
-    ...[...source.matchAll(/\b(?:let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*([^\n{]*)/g)].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']),
+    ...[...source.matchAll(/\b(?:let|var)\s+(\w+)\s*(?::[^={\n;]+)?=(?!=)\s*([^\n{]*)/g)].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']),
     ...[...source.matchAll(/\bvar\s+(\w+)\s*:\s*String\??\s*\{/g)].map((m): [string, string] => {
       const open = (m.index ?? 0) + m[0].length - 1
       return [m[1] ?? '', source.slice(open, closing(source, open))]
@@ -185,9 +185,9 @@ function swiftMoneyNames(source: string): Set<string> {
  * the modifier chain after it. A small Swift lexer: it follows strings and their
  * `\(...)` interpolations and skips comments, so a parenthesis there does not count.
  */
-function swiftFigureViews(source: string): Array<{ line: number; chain: Modifier[] }> {
+function swiftFigureViews(source: string): Array<{ view: View; line: number; chain: Modifier[] }> {
   const names = swiftMoneyNames(source)
-  const found: Array<{ line: number; chain: Modifier[] }> = []
+  const found: Array<{ view: View; line: number; chain: Modifier[] }> = []
   const frames: Array<{ callee: string; start: number; money: number | null }> = []
   const strings: number[] = [] // the frame depth at which each open string's interpolation started
   let inString = false
@@ -228,10 +228,10 @@ function swiftFigureViews(source: string): Array<{ line: number; chain: Modifier
         strings.pop()
         inString = true
       } else if (frame?.callee === 'Text' && frame.money !== null) {
-        found.push({ line: frame.money, chain: modifierChain(source, i + 1) })
+        found.push({ view: 'Text', line: frame.money, chain: modifierChain(source, i + 1) })
       } else if (frame?.callee === 'TextField') {
         const chain = modifierChain(source, i + 1)
-        if (chain.some((m) => m.name === 'keyboardType' && /^\(\.(?:numbersAndPunctuation|decimalPad)\)$/.test(m.argument))) found.push({ line: line(source, frame.start), chain })
+        if (chain.some((m) => m.name === 'keyboardType' && /^\(\.(?:numbersAndPunctuation|decimalPad)\)$/.test(m.argument))) found.push({ view: 'TextField', line: line(source, frame.start), chain })
       }
     }
   }
@@ -256,11 +256,24 @@ function modifierChain(source: string, from: number): Modifier[] {
 
 type Modifier = { name: string; argument: string }
 
-/** The chain sets a figure, and no font after it replaces the figure's font. Modifiers inside a closure do not count. */
-function setsFigure(chain: readonly Modifier[]): boolean {
-  const figure = chain.findLastIndex((m) => m.name === 'figure')
-  return figure >= 0 && !chain.slice(figure).some((m) => m.name === 'font')
+/**
+ * The chain sets a figure, and no other font replaces the figure's font. On a Text
+ * the last font wins, so no font may follow the figure. On a text field the fonts
+ * pass through the environment from the outside in, so no font may come before the
+ * figure, and none after a figure whose role sets its own font. Modifiers inside a
+ * closure do not count.
+ */
+function setsFigure(view: View, chain: readonly Modifier[]): boolean {
+  const index = chain.findLastIndex((m) => m.name === 'figure')
+  const figure = chain[index]
+  if (!figure) return false
+  const fontAfter = chain.slice(index).some((m) => m.name === 'font')
+  if (view === 'Text') return !fontAfter
+  const fontBefore = chain.slice(0, index).some((m) => m.name === 'font')
+  return !fontBefore && !(fontAfter && figure.argument !== '()')
 }
+
+type View = 'Text' | 'TextField'
 
 describe('web figures', () => {
   const client = [...files('src/client', '.tsx'), ...files('src/client', '.ts')]
@@ -293,7 +306,7 @@ describe('iPhone figures', () => {
   it('give every Text that shows money, and every decimal field, the figure modifier', () => {
     const bare = swift.flatMap((file) =>
       swiftFigureViews(read(file))
-        .filter((text) => !setsFigure(text.chain))
+        .filter((text) => !setsFigure(text.view, text.chain))
         .map((text) => `${relative(root, join(root, file))}:${text.line}`),
     )
     expect(bare).toEqual([])
