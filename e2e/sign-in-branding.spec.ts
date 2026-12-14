@@ -104,8 +104,9 @@ for (const pointer of ['mouse', 'touch'] as const) {
           expect.soft(Math.abs(g.box.width - a.box.width), 'equal widths').toBeLessThanOrEqual(1)
           expect.soft(a.box.width, 'Apple minimum width').toBeGreaterThanOrEqual(140)
           expect.soft(a.box.height, 'Apple minimum height').toBeGreaterThanOrEqual(30)
-          // On a touch screen each button keeps its 40 px pill inside a touch target of at least 44 px.
-          if (pointer === 'touch') for (const button of [g, a]) expect.soft(button.targetHeight, 'touch target height').toBeGreaterThanOrEqual(44)
+          // On a touch screen each button keeps its 40 px pill inside a 44 px touch target. The exact
+          // height also shows the button positions the target: without that, it covers the viewport.
+          if (pointer === 'touch') for (const button of [g, a]) expect.soft(button.targetHeight, 'touch target height').toBe(44)
           const viewport = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight, scrolled: window.scrollY }))
           expect.soft(viewport.scrolled, 'no scroll').toBe(0)
           for (const box of [g.box, a.box]) {

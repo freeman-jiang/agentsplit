@@ -222,10 +222,12 @@ private struct SignIn: View {
                                 Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
                             }
                         }.frame(width: 22, height: 22)
-                        // One line in the 44 pt button: a large text size shrinks the title.
+                        // One line in the 44 pt button: a large text size shrinks the title, and the
+                        // button stops growing at the largest standard size, as Apple's button does.
                         Text("Continue with Google").lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(maxWidth: .infinity)
-                }.buttonStyle(GoogleButton()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
+                }.buttonStyle(GoogleButton()).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .disabled(progress.pending != nil).accessibilityIdentifier("signIn")
             }
             Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
