@@ -1,7 +1,8 @@
 // An IPv6-only host could not reach Sign in with Apple, whose servers have IPv4 addresses only:
 // each Apple sign-in hung about two minutes and failed, and no test saw it. check-egress runs on
-// the host after each deploy and settings change. A fake ssh runs the settings lookup on a local
-// file and answers the probe of Apple, so no case reaches a host.
+// the host after each deploy and settings change, directly to Apple or through the relay. A fake
+// ssh runs the probe with the settings of a local file, as systemd reads them for the service, and
+// a fake curl answers for Apple and the relay, so no case reaches a host.
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,67 +10,112 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const SCRIPT = join(import.meta.dirname, '..', 'nix', 'check-egress.sh')
-const SETTINGS = '/etc/agentsplit/agentsplit.env'
+const RELAY_SECRET = 'relay-secret-0123456789-0123456789'
+const APPLE = 'APPLE_TEAM_ID=TEAMID0000\n'
+const RELAYED = `${APPLE}APPLE_PROXY_URL=https://relay.example\nAPPLE_PROXY_SECRET="${RELAY_SECRET}"\n`
+
+/** The variables of a settings file, as systemd's EnvironmentFile= reads the simple lines that the tests use. */
+const variables = (settings: string) =>
+  settings
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#') && line.includes('='))
+    .map((line) => [line.slice(0, line.indexOf('=')).trim(), line.slice(line.indexOf('=') + 1).trim().replace(/^"(.*)"$/, '$1')] as const)
+
+const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
 /**
  * Runs the check against a fake host. `settings`: the host's settings file, or null when it cannot be
- * read. `apple`: how the probe of Apple ends. `down`: ssh cannot connect at all.
+ * read. `curl`: how the probe ends. `drops`: ssh fails after the probe; `down`: ssh cannot connect.
  */
-const check = (data: { settings: string | null; apple?: 'answers' | 'times out' | 'connection drops'; down?: boolean }) => {
+const check = (data: { settings: string | null; curl?: 'answers' | 'times out' | 'refuses' | 'fails'; drops?: boolean; down?: boolean }) => {
   const bin = mkdtempSync(join(tmpdir(), 'check-egress-'))
   const calls = join(bin, 'calls')
-  const settings = join(bin, 'agentsplit.env')
+  const env = join(bin, 'settings.sh')
   writeFileSync(calls, '')
-  if (data.settings !== null) writeFileSync(settings, data.settings)
-  const probe = { answers: 0, 'times out': 28, 'connection drops': 255 }[data.apple ?? 'answers']
+  if (data.settings !== null) writeFileSync(env, variables(data.settings).map(([name, value]) => `export ${name}=${quoted(value)}\n`).join(''))
   writeFileSync(
     join(bin, 'ssh'),
     `#!/bin/sh
 for last; do :; done
-echo "$last" >> '${calls}'
 ${data.down ? 'exit 255' : ''}
 case "$last" in
-  *appleid.apple.com*) exit ${probe} ;;
-  *grep*) exec sh -c "$(printf '%s' "$last" | sed 's#${SETTINGS}#${settings}#')" ;;
+  'systemd-run '*' -p EnvironmentFile=/etc/agentsplit/agentsplit.env sh -s') ;;
+  *) exit 1 ;;
 esac
-exit 1
+[ -f '${env}' ] || exit 1
+. '${env}'
+sh -s
+${data.drops ? 'exit 255' : 'exit $?'}
+`,
+  )
+  const answer = { answers: { code: 200, exit: 0 }, refuses: { code: 403, exit: 0 }, fails: { code: 500, exit: 0 }, 'times out': { code: 0, exit: 28 } }[data.curl ?? 'answers']
+  writeFileSync(
+    join(bin, 'curl'),
+    `#!/bin/sh
+printf 'args %s\\n' "$*" >> '${calls}'
+case " $* " in *' -H @- '*) printf 'stdin %s\\n' "$(cat)" >> '${calls}' ;; esac
+case " $* " in *' -w '*) [ ${answer.exit} = 0 ] && printf '${answer.code}' ;; esac
+exit ${answer.exit}
 `,
   )
   chmodSync(join(bin, 'ssh'), 0o755)
+  chmodSync(join(bin, 'curl'), 0o755)
   const result = spawnSync('sh', [SCRIPT, 'root@app-host'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env['PATH'] ?? ''}` } })
-  const probed = readFileSync(calls, 'utf8').includes('appleid.apple.com')
+  const lines = readFileSync(calls, 'utf8').split('\n').filter(Boolean)
   rmSync(bin, { recursive: true })
-  return { status: result.status, stderr: result.stderr, probed }
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    args: lines.filter((line) => line.startsWith('args ')).map((line) => line.slice(5)),
+    stdin: lines.filter((line) => line.startsWith('stdin ')).map((line) => line.slice(6)),
+  }
 }
 
-describe('check-egress', () => {
+describe('check-egress without a relay', () => {
   it('fails when a host with Apple settings cannot reach Apple', () => {
-    const result = check({ settings: 'APPLE_TEAM_ID=TEAMID0000\n', apple: 'times out' })
-    expect(result).toMatchObject({ status: 1, probed: true })
-    expect(result.stderr).toContain('root@app-host cannot reach appleid.apple.com, so Sign in with Apple fails')
+    const result = check({ settings: APPLE, curl: 'times out' })
+    expect(result).toMatchObject({ status: 1, args: [expect.stringContaining('https://appleid.apple.com/auth/keys')] })
+    expect(result.stderr).toContain('root@app-host cannot reach Sign in with Apple')
   })
 
   it('passes when the host reaches Apple, also with a quoted value', () => {
-    expect(check({ settings: 'APPLE_TEAM_ID=TEAMID0000\n' })).toMatchObject({ status: 0, probed: true })
-    expect(check({ settings: 'APPLE_TEAM_ID="TEAMID0000"\n' })).toMatchObject({ status: 0, probed: true })
+    expect(check({ settings: APPLE })).toMatchObject({ status: 0, args: [expect.stringContaining('https://appleid.apple.com/auth/keys')] })
+    expect(check({ settings: 'APPLE_TEAM_ID="TEAMID0000"\n' })).toMatchObject({ status: 0, args: [expect.stringContaining('appleid.apple.com')] })
   })
 
   // The server reads an empty value as no Apple, as agentsplit.env.example ships it.
-  it.each(['', 'BASE_URL=https://example.com\n', 'APPLE_TEAM_ID=\n', 'APPLE_TEAM_ID=""\n', '# APPLE_TEAM_ID=TEAMID0000\n'])(
-    'skips Apple for settings %j',
-    (settings) => {
-      expect(check({ settings, apple: 'times out' })).toMatchObject({ status: 0, probed: false })
-    },
-  )
+  it.each(['', 'BASE_URL=https://example.com\n', 'APPLE_TEAM_ID=\n', 'APPLE_TEAM_ID=""\n', '# APPLE_TEAM_ID=TEAMID0000\n'])('skips Apple for settings %j', (settings) => {
+    expect(check({ settings, curl: 'times out' })).toMatchObject({ status: 0, args: [] })
+  })
+})
 
+describe('check-egress through the relay', () => {
+  it('asks the relay for Apple keys, with the secret on stdin and never in the arguments, and never asks Apple directly', () => {
+    const result = check({ settings: RELAYED })
+    expect(result).toMatchObject({ status: 0, args: [expect.stringContaining('https://relay.example/auth/keys')] })
+    expect(result.stdin).toEqual([`x-apple-relay-secret: ${RELAY_SECRET}`])
+    expect(result.args.join(' ')).not.toContain(RELAY_SECRET)
+    expect(result.args.join(' ')).not.toContain('appleid.apple.com')
+    expect(result.stderr).not.toContain(RELAY_SECRET)
+  })
+
+  it('says whether the relay is unreachable, refuses the secret, or answers something else', () => {
+    expect(check({ settings: RELAYED, curl: 'times out' })).toMatchObject({ status: 1, stderr: expect.stringContaining('cannot reach Sign in with Apple') })
+    expect(check({ settings: RELAYED, curl: 'refuses' })).toMatchObject({ status: 1, stderr: expect.stringContaining('the Apple relay refused APPLE_PROXY_SECRET') })
+    expect(check({ settings: RELAYED, curl: 'fails' })).toMatchObject({ status: 1, stderr: expect.stringContaining('the relay answered HTTP 500') })
+  })
+})
+
+describe('check-egress on a host it cannot check', () => {
   it('fails, and never passes, when it cannot read the settings or reach the host', () => {
-    expect(check({ settings: null })).toMatchObject({ status: 1, probed: false })
-    expect(check({ settings: 'APPLE_TEAM_ID=TEAMID0000\n', down: true })).toMatchObject({ status: 255, probed: false })
+    expect(check({ settings: null })).toMatchObject({ status: 1, stderr: expect.stringContaining('the check could not run on root@app-host'), args: [] })
+    expect(check({ settings: APPLE, down: true })).toMatchObject({ status: 1, stderr: expect.stringContaining('the connection to root@app-host failed'), args: [] })
   })
 
   it('says that the connection failed, not that Apple is unreachable, when ssh drops during the probe', () => {
-    const result = check({ settings: 'APPLE_TEAM_ID=TEAMID0000\n', apple: 'connection drops' })
-    expect(result).toMatchObject({ status: 1, probed: true })
-    expect(result.stderr).toContain('the connection to root@app-host failed during the Apple check')
+    const result = check({ settings: APPLE, drops: true })
+    expect(result).toMatchObject({ status: 1 })
+    expect(result.stderr).toContain('the connection to root@app-host failed during the check')
   })
 })

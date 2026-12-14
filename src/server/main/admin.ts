@@ -12,6 +12,7 @@
 // once, after a backup (auth/stored-tokens.ts).
 import pg from 'pg'
 import { appleRevoker } from '../auth/apple'
+import { installAppleFetch } from '../auth/apple-fetch'
 import { readOperatorSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
 import { deleteAccountCommand, protectTokensCommand, type CommandResult } from './admin-commands'
@@ -25,6 +26,8 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     args: 1,
     run: ({ db, args }) => {
       const { apple, secret } = readOperatorSettings(process.env)
+      // The revoke calls go through the Apple relay when one is set, as the server's do.
+      if (apple) installAppleFetch({ relay: apple.relay })
       return deleteAccountCommand({ db, who: args[0] ?? '', revokeApple: appleRevoker(apple && secret ? { settings: apple, secret } : undefined) })
     },
   },

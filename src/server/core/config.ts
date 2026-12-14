@@ -18,7 +18,7 @@ export type AuthSettings = {
   readonly apple: AppleSettings | undefined
 }
 
-/** The five APPLE_* settings, all set or all unset. */
+/** The five APPLE_* settings, all set or all unset, and an optional relay. */
 export type AppleSettings = {
   /** APPLE_TEAM_ID: the issuer of each client secret. */
   readonly teamId: string
@@ -30,6 +30,16 @@ export type AppleSettings = {
   readonly servicesId: string
   /** APPLE_APP_BUNDLE_ID: the iPhone app's client, and the audience of Apple's other notifications. */
   readonly bundleId: string
+  /** APPLE_PROXY_URL and APPLE_PROXY_SECRET: the server reaches Apple's endpoints through this relay (auth/apple-fetch.ts); unset, it reaches them directly. */
+  readonly relay?: AppleRelay
+}
+
+/** A relay that sends Apple's three server endpoints on to appleid.apple.com, for a host that cannot reach Apple. */
+export type AppleRelay = {
+  /** The relay's https origin. */
+  readonly url: string
+  /** The shared secret that the relay requires in each request; at least 32 characters. */
+  readonly secret: string
 }
 
 const APPLE_SETTINGS = {
@@ -38,7 +48,7 @@ const APPLE_SETTINGS = {
   privateKey: 'APPLE_PRIVATE_KEY',
   servicesId: 'APPLE_SERVICES_ID',
   bundleId: 'APPLE_APP_BUNDLE_ID',
-} as const satisfies Record<keyof AppleSettings, string>
+} as const satisfies Record<Exclude<keyof AppleSettings, 'relay'>, string>
 
 /** What the request handler uses (app.ts). */
 export type AppSettings = AuthSettings & {
@@ -90,16 +100,36 @@ function isAppleKey(pem: string): boolean {
   }
 }
 
+/**
+ * The relay, or undefined when neither of its settings is set. Its URL must be
+ * an https origin: the server adds Apple's paths to it.
+ */
+function readAppleRelay(optional: (name: string) => string | undefined): AppleRelay | undefined {
+  const url = optional('APPLE_PROXY_URL')
+  const secret = optional('APPLE_PROXY_SECRET')
+  if (url === undefined && secret === undefined) return undefined
+  if (url === undefined || secret === undefined) throw new Error('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
+  const origin = URL.canParse(url) ? new URL(url).origin : undefined
+  if (origin === undefined || !origin.startsWith('https://') || origin !== url.replace(/\/$/, ''))
+    throw new Error('Set APPLE_PROXY_URL to the https origin of the relay, such as https://apple-relay.example')
+  if (secret.length < 32) throw new Error('Set APPLE_PROXY_SECRET to at least 32 characters')
+  return { url: origin, secret }
+}
+
 function readApple(optional: (name: string) => string | undefined): AppleSettings | undefined {
   const names = Object.values(APPLE_SETTINGS)
   const set = names.filter((name) => optional(name) !== undefined)
-  if (set.length === 0) return undefined
+  const relay = readAppleRelay(optional)
+  if (set.length === 0) {
+    if (relay) throw new Error('Unset APPLE_PROXY_URL and APPLE_PROXY_SECRET, or set the Apple settings: the relay serves Sign in with Apple only')
+    return undefined
+  }
   const missing = names.filter((name) => optional(name) === undefined)
   if (missing.length > 0) throw new Error(`Set ${missing.join(', ')}, or unset ${set.join(', ')}: the Apple settings are all set or all unset`)
-  const value = (key: keyof AppleSettings) => optional(APPLE_SETTINGS[key]) ?? ''
+  const value = (key: keyof typeof APPLE_SETTINGS) => optional(APPLE_SETTINGS[key]) ?? ''
   const privateKey = value('privateKey').replaceAll('\\n', '\n')
   if (!isAppleKey(privateKey)) throw new Error('Set APPLE_PRIVATE_KEY to the PEM text of the Sign in with Apple key, in double quotes in a settings file')
-  return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId') }
+  return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId'), ...(relay ? { relay } : {}) }
 }
 
 const optionalIn = (env: Env) => (name: string) => env[name]?.trim() || undefined

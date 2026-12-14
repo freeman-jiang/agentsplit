@@ -132,6 +132,23 @@ describe('settings', () => {
     }
   })
 
+  // A half-set relay would send Apple's calls direct from a host that cannot reach Apple, and the first sign-in would hang.
+  it('takes the Apple relay as an https origin with a long secret, both set or both unset, and only with the Apple settings', () => {
+    const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+    const apple = { APPLE_TEAM_ID: 'TEAM', APPLE_KEY_ID: 'KEY', APPLE_SERVICES_ID: 'web.example', APPLE_APP_BUNDLE_ID: 'app.example', APPLE_PRIVATE_KEY: pem.replaceAll('\n', '\\n') }
+    const relay = { APPLE_PROXY_URL: 'https://relay.example/', APPLE_PROXY_SECRET: 's'.repeat(32) }
+    expect(readSettings({ ...env, ...apple }).app.apple?.relay).toBeUndefined()
+    for (const read of [(e: Record<string, string>) => readSettings(e).app.apple, (e: Record<string, string>) => readOperatorSettings(e).apple]) {
+      expect(read({ ...env, ...apple, ...relay })?.relay).toEqual({ url: 'https://relay.example', secret: 's'.repeat(32) })
+      expect(() => read({ ...env, ...apple, APPLE_PROXY_URL: relay.APPLE_PROXY_URL })).toThrow('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
+      expect(() => read({ ...env, ...apple, APPLE_PROXY_SECRET: relay.APPLE_PROXY_SECRET })).toThrow('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
+      expect(() => read({ ...env, ...relay })).toThrow('Unset APPLE_PROXY_URL and APPLE_PROXY_SECRET, or set the Apple settings')
+      for (const url of ['http://relay.example', 'https://relay.example/auth', 'https://relay.example?x=1', 'https://user@relay.example', 'relay.example'])
+        expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_URL: url }), url).toThrow('Set APPLE_PROXY_URL to the https origin of the relay')
+      expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_SECRET: 'short' })).toThrow('Set APPLE_PROXY_SECRET to at least 32 characters')
+    }
+  })
+
   // Where browsers cannot reach the storage, a redirect would break every receipt image.
   it('streams receipts unless RECEIPT_DOWNLOADS=redirect, and then allows the endpoint origin', () => {
     expect(readSettings(env).app.receiptDownloads).toEqual({ mode: 'stream' })
