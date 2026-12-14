@@ -28,8 +28,8 @@ This document states how AgentSplit sets numbers on the web and on the iPhone. B
 
 | Role | iPhone text style, in Geist Sans | Use | Web equivalent |
 | --- | --- | --- | --- |
-| `hero` | Title, SemiBold | The balance on Home and in a group, the Stats total | `text-3xl`–`text-4xl font-semibold` totals; `text-2xl font-medium` Stats figures |
-| `title` | Title 2, SemiBold | An entry's amount under its title | `text-xl font-semibold` form total |
+| `hero` | Title at 30 pt, SemiBold | The balance on Home and in a group, the Stats total | `text-3xl`–`text-4xl font-semibold` totals; `text-2xl font-medium` Stats figures |
+| `title` | Title 3, SemiBold | An entry's amount under its title | `text-xl font-semibold` form total |
 | `field` | Title 3, SemiBold | An amount being typed | `text-xl font-semibold` amount input |
 | `lead` | Headline (SemiBold) | The viewer's share in a row, a suggested payment, a net line | `text-base`–`text-lg font-semibold` |
 | `inline` | The text style around it | Lists, columns, secondary lines | `num` with the surrounding size |

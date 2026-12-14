@@ -75,8 +75,9 @@ extension UIFont.TextStyle {
 
 extension Font {
     /// The one way the app sets text: a text style in Geist Sans, in the style's weight or another face.
-    static func sans(_ style: Font.TextStyle, _ face: Geist? = nil) -> Font {
-        .custom((face ?? style.face).rawValue, size: style.uiKit.defaultSize, relativeTo: style)
+    /// A size other than the style's own still scales with Dynamic Type as the style does.
+    static func sans(_ style: Font.TextStyle, _ face: Geist? = nil, size: CGFloat? = nil) -> Font {
+        .custom((face ?? style.face).rawValue, size: size ?? style.uiKit.defaultSize, relativeTo: style)
     }
 
     /// Geist Serif, for titles and the wordmark, as on the web.
@@ -122,8 +123,9 @@ enum Figure {
 
     var font: Font? {
         switch self {
-        case .hero: .sans(.title, .semibold)
-        case .title: .sans(.title2, .semibold)
+        // The web's sizes on a phone: text-3xl (30 px) for a total, text-xl (20 px) for an entry's amount.
+        case .hero: .sans(.title, .semibold, size: 30)
+        case .title: .sans(.title3, .semibold)
         case .field: .sans(.title3, .semibold)
         case .lead: .sans(.headline)
         case .inline: nil
