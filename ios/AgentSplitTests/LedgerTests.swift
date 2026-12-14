@@ -13,6 +13,8 @@ final class RecordedServer: URLProtocol {
     nonisolated(unsafe) static var requests: [URLRequest] = []
     /// The answer for a tag, when a test wants another one than the recorded success.
     nonisolated(unsafe) static var answers: [String: String] = [:]
+    /// Extra headers of every answer, such as the builds that the server publishes.
+    nonisolated(unsafe) static var headers: [String: String] = [:]
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -44,7 +46,7 @@ final class RecordedServer: URLProtocol {
                 answer["requestId"] = id
                 return answer
             })
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: Self.headers.merging(["Content-Type": "application/json"]) { $1 })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
@@ -64,6 +66,7 @@ final class RecordedServer: URLProtocol {
     override func setUp() async throws {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
+        RecordedServer.headers = [:]
         client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
     }
 
@@ -106,6 +109,67 @@ final class RecordedServer: URLProtocol {
         // The server needs the key of a nullable field, even when its value is null.
         XCTAssertTrue(payload.keys.contains("cursor"))
         XCTAssertTrue(payload["cursor"] is NSNull)
+    }
+
+    /// Every request names this build, so the server can count it and refuse it once it is too old.
+    /// A Debug build, as these tests run, names no build, so no minimum gates it.
+    func testRequestsNameThisBuild() async throws {
+        _ = try await client.call(Api.Rpc.SessionMe.self)
+        let request = try XCTUnwrap(RecordedServer.requests.first)
+        XCTAssertEqual(request.value(forHTTPHeaderField: ClientHeaders.platform), "ios")
+        XCTAssertEqual(request.value(forHTTPHeaderField: ClientHeaders.version), Config.version)
+        XCTAssertNil(Config.build)
+        XCTAssertNil(request.value(forHTTPHeaderField: ClientHeaders.build))
+    }
+
+    /// The builds that an answer publishes reach the session, and only an https store page is kept.
+    func testAnswersPublishTheSupportedBuilds() async throws {
+        var published: [PublishedBuilds] = []
+        client.published = { published.append($0) }
+        for store in ["http://example.com/app", "https:///app", "HTTPS://apps.apple.com/app/id0000000000"] {
+            RecordedServer.headers = [BuildHeaders.minimum: "1.261201.1000", BuildHeaders.storeUrl: store]
+            _ = try await client.call(Api.Rpc.SessionMe.self)
+        }
+        XCTAssertEqual(published, [
+            PublishedBuilds(minimum: "1.261201.1000", recommended: nil, storeURL: nil),
+            PublishedBuilds(minimum: "1.261201.1000", recommended: nil, storeURL: nil),
+            PublishedBuilds(minimum: "1.261201.1000", recommended: nil, storeURL: URL(string: "HTTPS://apps.apple.com/app/id0000000000")),
+        ])
+    }
+
+    /// A build below the published minimum shows only the update screen; a server without a minimum gates nothing.
+    func testAMinimumAboveThisBuildRequiresTheUpdate() throws {
+        let session = Session(build: "1.261201.1000")
+        let store = try XCTUnwrap(URL(string: "https://apps.apple.com/app/id0000000000"))
+        session.published(PublishedBuilds(minimum: "999999999", recommended: nil, storeURL: store))
+        XCTAssertEqual(session.update.prompt, .required)
+        XCTAssertEqual(session.update.storeURL, store)
+        session.published(PublishedBuilds(minimum: nil, recommended: nil, storeURL: nil))
+        XCTAssertEqual(session.update, .none)
+        session.published(PublishedBuilds(minimum: "not a build", recommended: nil, storeURL: nil))
+        XCTAssertEqual(session.update, .none)
+        // A Debug build names no build, so nothing gates it.
+        let debug = Session(build: nil)
+        debug.published(PublishedBuilds(minimum: "999999999", recommended: nil, storeURL: store))
+        XCTAssertEqual(debug.update, .none)
+    }
+
+    /// The offer of a recommended build goes away once dismissed, and comes back for a newer one.
+    func testADismissedOfferComesBackForANewerBuild() {
+        UserDefaults.standard.removeObject(forKey: Session.dismissedOfferKey)
+        defer { UserDefaults.standard.removeObject(forKey: Session.dismissedOfferKey) }
+        let session = Session(build: "1.261201.1000")
+        session.published(PublishedBuilds(minimum: nil, recommended: "1.261210.1000", storeURL: nil))
+        XCTAssertTrue(session.offersUpdate)
+        session.dismissUpdateOffer()
+        XCTAssertFalse(session.offersUpdate)
+        // The dismissal outlives the session, as it outlives a relaunch.
+        let relaunched = Session(build: "1.261201.1000")
+        relaunched.published(PublishedBuilds(minimum: nil, recommended: "1.261210.1000", storeURL: nil))
+        XCTAssertEqual(relaunched.update.prompt, .recommended)
+        XCTAssertFalse(relaunched.offersUpdate)
+        session.published(PublishedBuilds(minimum: nil, recommended: "1.261220.1000", storeURL: nil))
+        XCTAssertTrue(session.offersUpdate)
     }
 
     /// A receipt loads from the server's downloadUrl; its `url` is a storage pointer that no client can fetch.

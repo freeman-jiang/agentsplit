@@ -24,6 +24,15 @@ import SwiftUI
     /// The sign-in providers that the server offers, read on the sign-in screen. It is empty
     /// until the server answers, so the Apple button never shows for a server without Apple.
     private(set) var signInProviders: [Api.SignInProvider] = []
+    /// What the builds that the server published ask of this build. Nothing until an answer names them.
+    private(set) var update = Update.none
+    /// The builds of the last answer, so an answer that changes nothing skips the bridge call.
+    private var lastPublished: PublishedBuilds?
+    /// The recommended build whose offer the person dismissed; the offer comes back for a newer one.
+    private var dismissedOffer = UserDefaults.standard.string(forKey: Session.dismissedOfferKey)
+    static let dismissedOfferKey = "agentsplit.dismissedUpdateOffer"
+    /// This build's number (Config.build), or nil in a Debug build, which no published build gates.
+    private let build: String?
     private let http: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -32,6 +41,10 @@ import SwiftUI
         return URLSession(configuration: configuration)
     }()
     private let log = Logger(subsystem: "net.agentsplit.ios", category: "session")
+
+    init(build: String? = Config.build) {
+        self.build = build
+    }
 
     /// Reads the saved session and checks it with the server.
     func restore() async {
@@ -51,8 +64,49 @@ import SwiftUI
         }
     }
 
-    private func start(cookie: String) async throws {
+    /// A client of the server whose answers update the version gate.
+    private func makeClient(cookie: String) -> Client {
         let client = Client(base: Config.baseURL, cookie: cookie)
+        client.published = { [weak self] builds in self?.published(builds) }
+        return client
+    }
+
+    /// The update that the server asks of this build, from the builds that an answer published.
+    struct Update: Equatable {
+        typealias Prompt = Bridge.Calls.UpdatePrompt.Output.Prompt
+        var prompt: Prompt
+        var message: String?
+        var storeURL: URL?
+        var recommended: String?
+        static let none = Update(prompt: Prompt.none, message: nil, storeURL: nil, recommended: nil)
+    }
+
+    /// Applies the builds that an RPC answer published. The web's rule decides (updatePrompt), and a
+    /// failed bridge call gates nothing, so the gate can never lock the app out by mistake.
+    func published(_ builds: PublishedBuilds) {
+        guard builds != lastPublished else { return }
+        lastPublished = builds
+        guard let build else { return }
+        let answer = try? Ledger.run(Bridge.Calls.UpdatePrompt.self, .init(build: build, minimum: builds.minimum, recommended: builds.recommended))
+        update = Update(prompt: answer?.prompt ?? Update.Prompt.none, message: answer?.message, storeURL: builds.storeURL, recommended: builds.recommended)
+    }
+
+    /// Asks the server again while the update screen shows, so a lowered minimum opens the app
+    /// without a relaunch. A public read publishes the builds like every other answer.
+    func recheckUpdate() async {
+        _ = try? await makeClient(cookie: "").call(Api.Rpc.ReferenceGet.self)
+    }
+
+    /// True while the server recommends a newer build and the person has not dismissed its offer.
+    var offersUpdate: Bool { update.prompt == .recommended && update.recommended != dismissedOffer }
+
+    func dismissUpdateOffer() {
+        dismissedOffer = update.recommended
+        UserDefaults.standard.set(update.recommended, forKey: Self.dismissedOfferKey)
+    }
+
+    private func start(cookie: String) async throws {
+        let client = makeClient(cookie: cookie)
         let me = try await client.call(Api.Rpc.SessionMe.self)
         guard let me else {
             try clearSaved()
@@ -98,7 +152,7 @@ import SwiftUI
     func loadSignInProviders() async {
         var offered: [Api.SignInProvider]?
         do {
-            offered = try await Client(base: Config.baseURL, cookie: "").call(Api.Rpc.ReferenceGet.self).signInProviders
+            offered = try await makeClient(cookie: "").call(Api.Rpc.ReferenceGet.self).signInProviders
         } catch {
             log.error("Could not read the sign-in providers: \(error.localizedDescription, privacy: .public)")
         }

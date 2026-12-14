@@ -17,6 +17,7 @@ import { DATE_GROUPS as LIST_GROUPS, dateGroup as listGroup } from '../src/clien
 import { formatDay, formatMoment, formatMonth, localDate } from '../src/client/dates'
 import { appleRevokeNotice, signInProvidersOf } from '../src/shared/account'
 import { titleWithVendor } from '../src/shared/history'
+import { updatePrompt } from '../src/shared/clients'
 import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
 import { todayUtc } from '../src/shared/dates'
 import { ACTIVITY_TYPES, EXPENSE_KINDS, RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES } from '../src/shared/vocabulary'
@@ -59,6 +60,7 @@ const calls: BridgeCalls = {
     return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
   },
   signInProviders: (data) => signInProvidersOf(data),
+  updatePrompt: (data) => updatePrompt(data),
   appleNotice: (data) => appleRevokeNotice(data.appleSignIn),
   alreadySaved: (data) => alreadySavedText(data.noun),
   totalNotes: (data) => totalBalanceNotes(data),

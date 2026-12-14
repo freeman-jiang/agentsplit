@@ -135,6 +135,14 @@ export const BRIDGE = {
   selectable: call(Schema.Struct({ people: People, keep: Schema.Array(Schema.String) }), Schema.Array(Schema.String)),
   /** The sign-in buttons to show. A server from before the field, or no answer, means Google only (signInProvidersOf). */
   signInProviders: call(Schema.Struct({ signInProviders: Schema.optionalKey(Schema.Array(SignInProviderSchema)) }), Schema.Array(SignInProviderSchema)),
+  /**
+   * What this build shows from the builds that an RPC answer published (updatePrompt):
+   * the update screen, a dismissible offer, or nothing. A missing or unreadable value means nothing.
+   */
+  updatePrompt: call(
+    Schema.Struct({ build: Schema.String, minimum: Schema.NullOr(Schema.String), recommended: Schema.NullOr(Schema.String) }),
+    Schema.Struct({ prompt: Schema.Literals(['required', 'recommended', 'none']), message: Schema.NullOr(Schema.String) }),
+  ),
   /** The steps to stop Sign in with Apple after a deletion that Apple did not confirm, or null (appleRevokeNotice). */
   appleNotice: call(Schema.Struct({ appleSignIn: Schema.optionalKey(Schema.Literals(APPLE_REVOCATIONS)) }), Schema.NullOr(Schema.String)),
   /** The notice after a create that an earlier attempt saved. */

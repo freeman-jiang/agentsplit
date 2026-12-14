@@ -33,8 +33,9 @@ export const NOT_FOUND_ENTITIES = Object.keys(NOT_FOUND_MESSAGES) as [NotFoundEn
  * - `rate`: the caller's fair-use write budget is spent; nothing changed, wait.
  * - `precondition`: the request is well formed but the data does not allow it (incomplete history, a full receipt quota).
  * - `busy`: concurrent writes conflicted with it on every attempt; nothing changed, retry.
+ * - `update`: the caller's app build is below the minimum that the server supports (src/shared/clients.ts); update the app.
  */
-export const INVALID_REASONS = ['state', 'rate', 'precondition', 'busy'] as const
+export const INVALID_REASONS = ['state', 'rate', 'precondition', 'busy', 'update'] as const
 export type InvalidReason = (typeof INVALID_REASONS)[number]
 
 /** The text of a revision Conflict that names no other cause. */
@@ -79,6 +80,8 @@ export const ERROR_ANSWERS = {
   'Invalid.precondition': { answer: true, mcp: 'PRECONDITION_FAILED', recovery: 'correct_arguments', http: 413 },
   // A write conflict, as HTTP answers one; the transaction rolled back, so a retry is safe.
   'Invalid.busy': { answer: true, mcp: 'CONFLICT', recovery: 'retry_later', http: 409 },
+  // Only an app names its build, so an agent never gets it; 426 is HTTP's "upgrade required".
+  'Invalid.update': { answer: true, mcp: 'PRECONDITION_FAILED', recovery: 'correct_arguments', http: 426 },
   Unavailable: { answer: false, mcp: 'INTERNAL_SERVER_ERROR', recovery: 'read_before_retry', http: 503 },
 } as const satisfies Record<string, Answer>
 

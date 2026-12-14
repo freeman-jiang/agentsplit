@@ -12,6 +12,7 @@ import { CurrencyCodeSchema } from '../src/shared/money'
 import * as bridge from './ios-bridge'
 import { canonical, discriminator, document, isNumber, isRecord, stringEnum, type Node } from './ios-schema'
 import { LIMITS } from '../src/shared/limits'
+import { BUILD_HEADERS, CLIENT_HEADERS } from '../src/shared/clients'
 
 const SWIFT_KEYWORDS = new Set(['default', 'in', 'is', 'operator', 'protocol', 'extension', 'self', 'Self', 'case', 'class', 'struct', 'enum', 'func', 'import', 'init', 'let', 'var', 'return', 'static', 'subscript', 'super', 'switch', 'where', 'while', 'for', 'if', 'else', 'repeat', 'do', 'try', 'throw', 'throws', 'as', 'any', 'some', 'nil', 'true', 'false', 'internal', 'private', 'public', 'fileprivate', 'open', 'deinit', 'guard', 'defer', 'break', 'continue', 'fallthrough', 'associatedtype', 'typealias', 'inout', 'rethrows', 'Type'])
 const field = (name: string) => (SWIFT_KEYWORDS.has(name) ? `\`${name}\`` : name)
@@ -300,6 +301,16 @@ const swift = [
   ...Object.entries(LIMITS)
     .filter((entry): entry is [string, number] => typeof entry[1] === 'number')
     .map(([key, value]) => `    static let ${field(key)} = ${Number.isInteger(value) ? value : value.toString()}`),
+  '}',
+  '',
+  '/** The request headers that name this app\'s platform, version and build (src/shared/clients.ts). */',
+  'enum ClientHeaders {',
+  ...Object.entries(CLIENT_HEADERS).map(([key, value]) => `    static let ${field(key)} = ${JSON.stringify(value)}`),
+  '}',
+  '',
+  '/** The headers of an RPC answer that publish the supported builds (src/shared/clients.ts). */',
+  'enum BuildHeaders {',
+  ...Object.entries(BUILD_HEADERS).map(([key, value]) => `    static let ${field(key)} = ${JSON.stringify(value)}`),
   '}',
   '',
   'enum Bridge {',

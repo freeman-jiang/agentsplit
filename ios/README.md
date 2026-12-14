@@ -34,6 +34,8 @@ The app never needs the live service for development. Use the synthetic data in 
 
 Only Debug builds read these variables. Only Debug builds allow plain HTTP to local network hosts (`Info-Debug.plist`). Release builds use `AgentSplitBaseURL` in `Info.plist`, which is `https://agentsplit.net`.
 
+A Debug build sends no build number to the server (`Config.build`), because every Xcode build has the build number `1`. So the version gate ([Client compatibility](../docs/CLIENT-COMPATIBILITY.md#version-gate)) never shows the update screen in a Debug build or in the UI tests, whatever minimum the server publishes. To try the update screen, run a Release build with a build number below the minimum.
+
 ## Test
 
 The unit tests need no server. They decode answers that a local server gave for synthetic data (`AgentSplitTests/Fixtures`) and run every bridge call.
