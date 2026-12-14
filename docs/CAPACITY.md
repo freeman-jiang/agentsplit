@@ -301,7 +301,7 @@ A 429 from any limit stops the run, and so does any other failed request. The pr
 2. Run the same file on the target. On the production host, Bun is in the server package, and the file needs only Bun:
 
    ```sh
-   ssh root@agentsplit 'w=$(systemctl cat agentsplit | sed -n "s/^ExecStart=//p" | head -1); bun=$(grep -o "/nix/store/[^\" ]*/bin/bun" "$w" | head -1); "$bun" run -' < scripts/capacity/calibrate.ts
+   ssh root@<app host> 'w=$(systemctl cat agentsplit | sed -n "s/^ExecStart=//p" | head -1); bun=$(grep -o "/nix/store/[^\" ]*/bin/bun" "$w" | head -1); "$bun" run -' < scripts/capacity/calibrate.ts
    ```
 
    This is CPU work only, for about 5 seconds. It reads nothing on the host but `/proc/cpuinfo`.

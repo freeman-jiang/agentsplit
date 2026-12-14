@@ -16,7 +16,7 @@ The dots repository creates the VM, its network, its tailnet access, the tunnel 
 
 ### What runs on the host
 
-The host has no open inbound port. Cloudflare Tunnel brings the public traffic in, and Tailscale SSH is the only admin path.
+The host has no open inbound port. Cloudflare Tunnel brings the public traffic in, and Tailscale SSH is the only admin path. In the commands in this file, `<app host>` is the host's tailnet name.
 
 | Unit | What it does |
 | --- | --- |
@@ -73,10 +73,10 @@ The source of each file is a sops file in the dots repository, which the dev box
 | `root-password-hash` | the key `root_password_hash` in `secrets/agentsplit-host.yaml` |
 
 ```sh
-sops -d secrets/agentsplit.env | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/agentsplit.env'
-sops -d secrets/agentsplit-cloudflared.env | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
-sops -d --extract '["root_password_hash"]' secrets/agentsplit-host.yaml | ssh root@agentsplit 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
-ssh root@agentsplit systemctl restart agentsplit agentsplit-tunnel
+sops -d secrets/agentsplit.env | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/agentsplit.env'
+sops -d secrets/agentsplit-cloudflared.env | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
+sops -d --extract '["root_password_hash"]' secrets/agentsplit-host.yaml | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
+ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
 ```
 
 We chose a copied file over sops-nix. sops-nix needs a decryption key on the host, a recipient for each host in dots, and a new flake input. A copied file needs none of these, works on every provider, and has the same exposure on the host: a root-only file on its disk. To change a secret, change it in dots, copy the file again, and restart the service.
@@ -128,7 +128,7 @@ Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit
 `deploy-host` refuses a tree with uncommitted changes and a commit that is not on GitHub: the host records the deployed commit, and the weekly update rebuilds it. It builds the host on the dev box with `nixpkgs-host` at the head of `nixos-26.11`, copies it over Tailscale SSH, and activates it without making it the boot default. The host fetches what it can from the NixOS binary cache. When `agentsplit.service` runs and `/api/health` answers, it makes the new system the boot default. If the health check fails, a reboot or this command returns to the previous system:
 
 ```sh
-ssh root@agentsplit /nix/var/nix/profiles/system/bin/switch-to-configuration switch
+ssh root@<app host> /nix/var/nix/profiles/system/bin/switch-to-configuration switch
 ```
 
 To go back after a completed deploy, use `nix-env --profile /nix/var/nix/profiles/system --rollback`, then the same command. A rollback does not undo migrations.
@@ -152,7 +152,7 @@ Migration 0012 adds `receipts.bytes`. The receipts stored before it keep 0, so t
 With `AGENTSPLIT_MAINTENANCE=1`, the server answers 503 with `Retry-After: 300` to every request except the health checks (`/api/health`, `/api/health/readiness` and `/api/health/liveness`): a maintenance page for browsers, a JSON error for other clients. The hourly job pauses. The server still starts, migrates and passes its health check, so nothing writes to the database.
 
 1. Set `AGENTSPLIT_MAINTENANCE=1` in the host's `agentsplit.env` ("Secrets on the host").
-2. Run `ssh root@agentsplit systemctl restart agentsplit`. The tunnel and the health checks stay up.
+2. Run `ssh root@<app host> systemctl restart agentsplit`. The tunnel and the health checks stay up.
 3. Do the work.
 4. Clear `AGENTSPLIT_MAINTENANCE`, and restart the server again.
 
@@ -179,7 +179,7 @@ A release with a new glibc changes the collation version of PostgreSQL's `en_US.
 The host dumps the database every hour into `/var/backup/agentsplit/` and keeps 3 days. The user `agentsplit-backup` can read the dumps and nothing else: it has no database role. It pulls the newest dump this way:
 
 ```sh
-ssh agentsplit-backup@agentsplit agentsplit-latest-dump > agentsplit.dump
+ssh agentsplit-backup@<app host> agentsplit-latest-dump > agentsplit.dump
 ```
 
 `agentsplit-latest-dump` fails when the newest dump is older than 150 minutes, so a stopped timer fails the pull.
@@ -193,19 +193,19 @@ The host serves the internet, so treat every dump as hostile. A dump can hold a 
 ### Restore a dump on the host
 
 1. Turn on the maintenance switch on the host.
-2. Stop the server: `ssh root@agentsplit systemctl stop agentsplit`.
-3. Make an empty database: `ssh root@agentsplit 'sudo -u postgres dropdb agentsplit && sudo -u postgres createdb --owner=agentsplit agentsplit'`. This deletes the host's data, so do it only with Freeman's approval and a verified backup.
+2. Stop the server: `ssh root@<app host> systemctl stop agentsplit`.
+3. Make an empty database: `ssh root@<app host> 'sudo -u postgres dropdb agentsplit && sudo -u postgres createdb --owner=agentsplit agentsplit'`. This deletes the host's data, so do it only with Freeman's approval and a verified backup.
 4. Restore the dump into it as the server's role, connected as that role, as `agentsplit-delete-account` does ("Dumps are untrusted"):
 
    ```sh
-   ssh root@agentsplit 'systemd-run --quiet --wait --pipe --collect --property=DynamicUser=yes --property=User=agentsplit "$(command -v pg_restore)" --no-owner --no-acl --exit-on-error --dbname="postgresql://agentsplit@/agentsplit?host=/run/postgresql"' < ~/backups/agentsplit/<UTC date>/agentsplit.dump
+   ssh root@<app host> 'systemd-run --quiet --wait --pipe --collect --property=DynamicUser=yes --property=User=agentsplit "$(command -v pg_restore)" --no-owner --no-acl --exit-on-error --dbname="postgresql://agentsplit@/agentsplit?host=/run/postgresql"' < ~/backups/agentsplit/<UTC date>/agentsplit.dump
    ```
 
 5. Compare the counts of `groups`, `expenses`, `activities` and `expense_payers` on the host with the backup's log line.
-6. Clear the maintenance switch, and start the server: `ssh root@agentsplit systemctl start agentsplit`.
+6. Clear the maintenance switch, and start the server: `ssh root@<app host> systemctl start agentsplit`.
 7. Check `/api/health`, the home page, a sign-in, an old receipt, and an MCP write in the group **AgentSplit test**.
 
-A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@agentsplit 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
+A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@<app host> 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
 
 ## Account deletion
 
@@ -218,7 +218,7 @@ To delete an account on request:
 3. Delete the account:
 
    ```sh
-   ssh root@agentsplit agentsplit-delete-account <email>
+   ssh root@<app host> agentsplit-delete-account <email>
    ```
 
    The command runs as the server's database role. It prints `Deleted account <user ID>. It left <n> group(s).` and exits 0. It also takes a user ID in place of the email.
@@ -243,10 +243,10 @@ On GCE, the VM boots the host directly from an image of this flake, so nothing i
 4. At boot, `agentsplit-tailscale-join.service` sees that Tailscale needs a login, and reads `http://metadata.google.internal/computeMetadata/v1/instance/attributes/tailscale-auth-key` with the header `Metadata-Flavor: Google`. It polls with a growing pause up to 60 seconds until the attribute exists. Then it runs `tailscale up --auth-key=file:/dev/stdin --ssh --hostname=agentsplit --advertise-tags=tag:app --accept-dns=false` with the key on stdin. The key never goes to the disk or the journal. The unit stops once the node is logged in.
 5. Under Tailnet Lock, sign the new node key on the dev box: `sudo tailscale lock sign nodekey:<key>`.
 6. The dots side removes the `tailscale-auth-key` attribute. If the key expired before the join, set a new one; the unit still polls.
-7. Check the access and record the host key once: `ssh -o StrictHostKeyChecking=accept-new root@agentsplit true`. Tailscale has already authenticated the machine, so the first key is safe to accept.
-8. Copy `agentsplit.env`, `cloudflared.env` and `root-password-hash` ("Secrets on the host"). Set `AGENTSPLIT_MAINTENANCE=1` until the data is in. Then run `ssh root@agentsplit systemctl reset-failed agentsplit` and `ssh root@agentsplit systemctl restart agentsplit agentsplit-tunnel`. Without the files, the server failed five times at boot and hit its start limit (ten starts in ten minutes). The limit stays on purpose: it stops a crash loop on a quarter of a core and leaves a failed unit for the backup's check to report.
+7. Check the access and record the host key once: `ssh -o StrictHostKeyChecking=accept-new root@<app host> true`. Tailscale has already authenticated the machine, so the first key is safe to accept.
+8. Copy `agentsplit.env`, `cloudflared.env` and `root-password-hash` ("Secrets on the host"). Set `AGENTSPLIT_MAINTENANCE=1` until the data is in. Then run `ssh root@<app host> systemctl reset-failed agentsplit` and `ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel`. Without the files, the server failed five times at boot and hit its start limit (ten starts in ten minutes). The limit stays on purpose: it stops a crash loop on a quarter of a core and leaves a failed unit for the backup's check to report.
 9. Run `direnv exec . deploy-host` ("Deploy"). It moves the host to the newest `nixos-26.11` and makes the commit the boot default.
-10. Check that no unit failed: `ssh root@agentsplit systemctl --failed`.
+10. Check that no unit failed: `ssh root@<app host> systemctl --failed`.
 
 If the join fails, read the boot on the serial port (`gcloud compute instances get-serial-port-output`). Before step 8 root has no password, so the interactive serial console does not log in; delete the VM and create it again from the image, because it holds no data yet. After step 8, the way in when Tailscale fails is the serial console, as root with the password in `secrets/agentsplit-host.yaml`.
 
@@ -274,7 +274,7 @@ R2 holds the receipts, and the tunnel does not depend on an address, so a move c
 
 `BASE_URL` is `https://agentsplit.net` since 2026-11-09. Before that it was `https://agentsplit.freemanjiang.com`, which now answers a 308 to the same path on agentsplit.net, and `www.agentsplit.net` answers a 301 to the apex. The change made every person sign in again, because session cookies belong to one host, and every OAuth agent connect again, because the token audience is `<BASE_URL>/api/mcp`. API keys kept working once the agent used the new URL. The tunnel, DNS and redirect rules are in `infra/cloudflare` in dots.
 
-1. Install the new VM as in "First install", with `AGENTSPLIT_MAINTENANCE=1`. Tailscale names it `agentsplit-1` while the old host exists, so give that name to each command, for example `HOST_CONFIG=agentsplit-ec2 deploy-host root@agentsplit-1`.
+1. Install the new VM as in "First install", with `AGENTSPLIT_MAINTENANCE=1`. Tailscale gives it a second name while the old host exists (`<new host>` here), so give that name to each command, for example `HOST_CONFIG=agentsplit-ec2 deploy-host root@<new host>`.
 2. Get Freeman's approval, and turn on the maintenance switch on the old host.
 3. Run `systemctl start agentsplit-db-dump` on the old host, and pull the dump.
 4. Restore it on the new host, as in steps 2 to 5 of "Restore a dump on the host".
