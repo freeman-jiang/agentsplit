@@ -9,6 +9,7 @@ import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statS
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Schema } from 'effect'
+import { calledProcedures, CONTRACTS_FOLDER, contractText, currentContract } from './ios-compat'
 
 const BUNDLE_ID = 'net.agentsplit.ios'
 const BASE_URL = 'https://agentsplit.net'
@@ -84,6 +85,16 @@ if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(plistString({ xml: inf
 }
 const version = plistString({ xml: info, key: 'CFBundleShortVersionString' })
 const build = plistString({ xml: info, key: 'CFBundleVersion' })
+
+// The server keeps every supported build working, which test/ios-compat.test.ts checks
+// against each build's frozen contract (docs/CLIENT-COMPATIBILITY.md). So a build ships
+// only with its contract frozen and committed, as it is in this checkout.
+const frozen = join(CONTRACTS_FOLDER, `${build}.json`)
+const freeze = `bun scripts/ios-compat.ts freeze ${build}`
+if (!existsSync(frozen) || Bun.spawnSync(['git', 'ls-files', '--error-unmatch', frozen], { stderr: 'ignore' }).exitCode !== 0)
+  throw new Error(`Build ${build} has no committed frozen contract. Run ${freeze}, then commit ${frozen}.`)
+if (readFileSync(frozen, 'utf8') !== contractText(currentContract(calledProcedures())))
+  throw new Error(`${frozen} is not the contract of this checkout. Release from the commit of the build, or run ${freeze} again and commit it.`)
 
 const apps = await api({ method: 'GET', path: `/v1/apps?filter[bundleId]=${BUNDLE_ID}`, answer: List({ bundleId: Schema.String }) })
 const app = apps.data.find((a) => a.attributes.bundleId === BUNDLE_ID)

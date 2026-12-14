@@ -10,34 +10,8 @@ import { Schema } from 'effect'
 import * as api from '../src/shared/api'
 import { CurrencyCodeSchema } from '../src/shared/money'
 import * as bridge from './ios-bridge'
+import { canonical, discriminator, document, isNumber, isRecord, stringEnum, type Node } from './ios-schema'
 import { LIMITS } from '../src/shared/limits'
-
-type Json = { readonly [key: string]: JsonValue }
-type JsonValue = string | number | boolean | null | Json | readonly JsonValue[]
-type Node = Json & {
-  readonly type?: string
-  readonly enum?: readonly (string | boolean)[]
-  readonly anyOf?: readonly Node[]
-  readonly properties?: { readonly [key: string]: Node }
-  readonly required?: readonly string[]
-  readonly items?: Node
-  readonly $ref?: string
-  readonly additionalProperties?: boolean | Node
-}
-
-// Effect types the document as any JSON Schema; this generator reads only the subset that Node names,
-// and typeOf throws on a typed node outside it (an untyped one becomes JSONValue), so the cast hides no case.
-const document = (schema: Schema.Top) => Schema.toJsonSchemaDocument(schema) as unknown as { schema: Node; definitions: { readonly [name: string]: Node } }
-
-/** The same JSON, whatever the key order. */
-function canonical(value: JsonValue): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value !== null && typeof value === 'object') {
-    const object = value as Json
-    return `{${Object.keys(object).sort().map((k) => `${JSON.stringify(k)}:${canonical(object[k] ?? null)}`).join(',')}}`
-  }
-  return JSON.stringify(value)
-}
 
 const SWIFT_KEYWORDS = new Set(['default', 'in', 'is', 'operator', 'protocol', 'extension', 'self', 'Self', 'case', 'class', 'struct', 'enum', 'func', 'import', 'init', 'let', 'var', 'return', 'static', 'subscript', 'super', 'switch', 'where', 'while', 'for', 'if', 'else', 'repeat', 'do', 'try', 'throw', 'throws', 'as', 'any', 'some', 'nil', 'true', 'false', 'internal', 'private', 'public', 'fileprivate', 'open', 'deinit', 'guard', 'defer', 'break', 'continue', 'fallthrough', 'associatedtype', 'typealias', 'inout', 'rethrows', 'Type'])
 const field = (name: string) => (SWIFT_KEYWORDS.has(name) ? `\`${name}\`` : name)
@@ -50,27 +24,8 @@ const caseName = (value: string) => {
   return SWIFT_KEYWORDS.has(safe) ? `\`${safe}\`` : safe
 }
 
-/** A nullable number: JSON Schema writes Schema.Number as a number or the strings of the non-finite values. */
-const isNumber = (node: Node) =>
-  node.type === 'number' || node.type === 'integer' || (node.anyOf?.length === 2 && node.anyOf[0]?.type === 'number' && node.anyOf[1]?.type === 'string')
-
-const stringEnum = (node: Node) => node.type === 'string' && node.enum !== undefined && node.enum.length > 1
-
-/** The single-literal property that tells the branches of a union apart. */
-function discriminator(branches: readonly Node[]): string | null {
-  const [first] = branches
-  if (!first?.properties) return null
-  for (const key of Object.keys(first.properties)) {
-    const values = branches.map((b) => b.properties?.[key]?.enum)
-    if (values.every((v) => v?.length === 1 && typeof v[0] === 'string') && new Set(values.map((v) => v?.[0])).size === branches.length) return key
-  }
-  return null
-}
-
 // ---------- names ----------
 
-/** A record: an object of any keys, each with the same value schema. */
-const isRecord = (node: Node) => node.type === 'object' && Object.keys(node.properties ?? {}).length === 0 && typeof node.additionalProperties === 'object'
 const isShape = (node: Node) => (node.type === 'object' && !isRecord(node)) || stringEnum(node) || (node.anyOf !== undefined && discriminator(node.anyOf) !== null)
 
 /** Exported shapes keep their names, in the namespace of their module; a value list drops the `Schema` suffix. */
