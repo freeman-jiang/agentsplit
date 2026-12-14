@@ -14,7 +14,6 @@ A released build decodes answers with the Swift types of its own `Contract.swift
 - Add a kind to a union in an answer, or a new declared error. Both decode as `unknown`. A screen shows an unknown error as "no answer".
 - Add an optional field to a payload. Its default must keep the behavior that a build without the field expects.
 - Accept more in a payload: a new value in a list, a longer length limit, a field that becomes optional.
-- Stop sending an answer field that is optional or nullable in every supported build. The app reads a missing optional key as nil.
 
 ### Allowed only as expand and contract
 
@@ -26,7 +25,7 @@ Use these steps to rename, retype or remove something that a supported build use
 
 These changes need the three steps:
 
-- Remove or rename a procedure, a field, a value or a union kind.
+- Remove or rename a procedure, a field, a value or a union kind, also an optional or nullable answer field and a declared error. A build reads a missing optional field as nil, so a rename fails in silence: a page cursor that is always nil ends the list after its first page.
 - Change the type of a field, also from integer to decimal number.
 - Make an answer field nullable, or make a required answer field optional.
 - Make a payload field required, or add a required payload field.
@@ -46,16 +45,17 @@ These changes need the three steps:
 `test/ios-compat.test.ts` runs in `bun run test`, so every pull request runs it.
 
 - `ios/contracts/<build number>.json` is the frozen contract of one released build: the procedures that the app's own Swift code calls (`Api.Rpc.<Name>`), with the shape of each payload, answer and error. `scripts/ios-compat.ts` reads the shapes from the same JSON Schema as the Swift generator (`scripts/ios-schema.ts`). Web-only procedures are not frozen, so the web can change them freely.
-- The test compares today's contract with each frozen build, in two directions. Today's payload schemas must accept everything that the build sent. The build's decoders must read everything that today's server answers, with the tolerance of the generated Swift: unknown keys, unknown values of a value list and unknown union kinds pass; a removed required field, a new null, a changed literal or a changed type fails.
+- The test compares today's contract with each frozen build, in two directions. Today's payload schemas must accept everything that the build sent. The build's decoders must read everything that today's server answers, with the tolerance of the generated Swift: unknown keys, new values of a value list and new union kinds pass; a removed field, value or kind, a new null, a changed literal or a changed type fails.
 - A failure names the procedure, the path and the change, such as `expenses.list answer.expenses[].title: removed, and this build needs it`.
-- The check sees types, fields, value lists, and length, size and range limits. It cannot see a pattern or a custom check, because Effect's JSON Schema leaves them out, and it cannot see a format or a meaning. The rules above still apply to those.
+- The check sees types, fields, value lists, and length, size and range limits. It cannot see a pattern, a custom check or the range of a `Schema.Number` (`Schema.Number.check(...)`), because Effect's JSON Schema leaves them out. The range of a `Schema.Int` is in it. The check also cannot see a format or a meaning. The rules above still apply to all of these.
+- The reader fails on a JSON Schema keyword that it does not know, so a new form from an upgrade of `effect` stops the check instead of passing it.
 - `ios/contracts/1.json` is the contract of the TestFlight builds before this check, frozen from `main`.
 
 When the check fails, do not change the frozen file. Follow expand and contract instead.
 
 ## Release practice
 
-1. Before each upload, freeze the build's contract: `bun scripts/ios-compat.ts freeze <build number>`. Commit `ios/contracts/<build number>.json`. `scripts/ios-release.ts` refuses a build without a committed frozen contract that matches the checkout.
+1. Before each upload, freeze the build's contract: `bun scripts/ios-compat.ts freeze <build number>`. Commit `ios/contracts/<build number>.json`. `scripts/ios-release.ts` refuses a build without a frozen contract in the commit (`HEAD`) that matches the checkout. A staged or changed copy does not count.
 2. Upload to TestFlight, and test the build there. A TestFlight build expires after 90 days ([TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)).
 3. Submit each App Store update with phased release. Apple gives the update to 1, 2, 5, 10, 20, 50 and 100 percent of the people with automatic updates over 7 days, and the release can pause for 30 days in total ([Release a version update in phases](https://developer.apple.com/help/app-store-connect/update-your-app/release-a-version-update-in-phases/)). Anyone can still download the update by hand.
 4. Keep the build number increasing across all versions, such as `1.261213.2200`.

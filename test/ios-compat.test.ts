@@ -6,7 +6,8 @@
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { AgentSplitApi } from '../src/shared/api'
-import { breaks, calledProcedures, currentContract, frozenContracts, procedureOf, type Contract } from '../scripts/ios-compat'
+import { breaks, calledProcedures, currentContract, frozenContracts, procedureOf, releaseProblem, shapeOf, type Contract } from '../scripts/ios-compat'
+import type { Node } from '../scripts/ios-schema'
 
 describe('the frozen builds', () => {
   const frozen = frozenContracts()
@@ -20,6 +21,14 @@ describe('the frozen builds', () => {
       expect(breaks(contract, currentContract(Object.keys(contract.procedures)))).toEqual([])
     })
   }
+
+  // The release script passes the committed file (git show HEAD:...), so a staged or changed copy counts as none.
+  it('release only a build whose committed contract is this checkout\'s', () => {
+    expect(releaseProblem({ build: '1.261213.2200', committed: '{}', current: '{}' })).toBeNull()
+    expect(releaseProblem({ build: '1.261213.2200', committed: null, current: '{}' })).toMatch(/^Build 1\.261213\.2200 has no committed frozen contract/)
+    expect(releaseProblem({ build: '1.261213.2200', committed: '{"old":1}', current: '{}' })).toMatch(/is not the contract of this checkout/)
+    expect(releaseProblem({ build: '../../etc/x', committed: '{}', current: '{}' })).toMatch(/is not a build number/)
+  })
 
   it('can freeze every procedure of the contract, and finds the ones the app calls', () => {
     expect(Object.keys(currentContract(AgentSplitApi.requests.keys()).procedures)).toHaveLength(AgentSplitApi.requests.size)
@@ -47,14 +56,17 @@ describe('the rules', () => {
     expect(answer(Schema.Struct({ ...Answer.fields, kind: Schema.Literals(['expense', 'payment', 'refund']) }))).toEqual([])
     expect(answer(Schema.Struct({ ...Answer.fields, note: Schema.String, count: Schema.Int }))).toEqual([])
     expect(breaks(one({ error: Gone }), one({ error: Schema.Union([Gone, Busy]) }))).toEqual([])
-    // Swift reads a missing optional or nullable key as nil.
-    const { note: _note, vendor: _vendor, ...kept } = Answer.fields
-    expect(answer(Schema.Struct(kept))).toEqual([])
   })
 
   it('refuse an answer that a released build cannot decode', () => {
     const { title: _title, ...withoutTitle } = Answer.fields
     expect(answer(Schema.Struct(withoutTitle))).toEqual(['p answer.title: removed, and this build needs it'])
+    // Swift reads a missing optional or nullable key as nil, so a rename would end pagination or unlink a person in silence.
+    const { note: _note, vendor: _vendor, ...kept } = Answer.fields
+    expect(answer(Schema.Struct(kept))).toEqual([
+      'p answer.vendor: removed, and this build would read it as always missing',
+      'p answer.note: removed, and this build would read it as always missing',
+    ])
     expect(answer(Schema.Struct({ ...Answer.fields, title: Schema.optionalKey(Schema.String) }))).toEqual(['p answer.title: becomes optional, and this build needs it'])
     expect(answer(Schema.Struct({ ...Answer.fields, title: Schema.NullOr(Schema.String) }))).toEqual(['p answer.title: may now be null'])
     expect(answer(Schema.Struct({ ...Answer.fields, revision: Schema.String }))).toEqual(['p answer.revision: changes from number to string'])
@@ -66,6 +78,14 @@ describe('the rules', () => {
     expect(breaks(one({ error: Schema.Union([Gone]) }), one({ error: Schema.Union([Schema.TaggedError<Gone>()('Gone', { message: Schema.Number })]) }))).toEqual([
       'p error<Gone>.message: changes from string to number',
     ])
+  })
+
+  // A rename of a value or of a kind of error leaves the build's handling of the old one dead.
+  it('refuse an answer that no longer sends a value or a kind that a build reads', () => {
+    expect(answer(Schema.Struct({ ...Answer.fields, kind: Schema.Literals(['expense', 'refund']) }))).toEqual([
+      'p answer.kind: no longer sends "payment", which this build reads',
+    ])
+    expect(breaks(one({ error: Schema.Union([Gone, Busy]) }), one({ error: Gone }))).toEqual(['p error: no longer sends the kind "Busy", which this build reads'])
   })
 
   it('let a payload accept more', () => {
@@ -88,5 +108,26 @@ describe('the rules', () => {
     expect(payload(Schema.Struct(withoutNote))).toEqual(['p payload.note: removed, so the server would drop what this build sends'])
     expect(payload(Schema.Struct({ ...Payload.fields, id: Schema.Number }))).toEqual(['p payload.id: changes from string to number'])
     expect(breaks(one({ payload: Payload }), { procedures: {} })).toEqual(['p: removed, and this build calls it'])
+  })
+})
+
+describe('the schema reader', () => {
+  // Effect writes an object without fields as "anything but null", which must not read as "anything".
+  it('sees the removal of the only field of a payload', () => {
+    expect(breaks(one({ payload: Schema.Struct({ groupId: Schema.String }) }), one({ payload: Schema.Struct({}) }))).toEqual([
+      'p payload.groupId: removed, so the server would drop what this build sends',
+    ])
+  })
+
+  it('fails on a schema that it cannot read, rather than skipping it', () => {
+    expect(shapeOf({} as Node, {})).toEqual({ kind: 'any' })
+    expect(shapeOf({ description: 'any value' } as Node, {})).toEqual({ kind: 'any' })
+    expect(() => shapeOf({ not: { type: 'string' } } as Node, {})).toThrow('Cannot read the schema')
+    // Only Schema.Number's own form is a number; a number or any string is a union without a discriminator.
+    expect(() => shapeOf({ anyOf: [{ type: 'number' }, { type: 'string' }] } as Node, {})).toThrow('without a discriminator')
+  })
+
+  it('keeps the keywords next to a reference', () => {
+    expect(shapeOf({ $ref: '#/$defs/Name', maxLength: 8 } as Node, { Name: { type: 'string' } as Node })).toEqual({ kind: 'string', limits: { maxLength: 8 } })
   })
 })

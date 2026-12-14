@@ -9,7 +9,7 @@ import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statS
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Schema } from 'effect'
-import { calledProcedures, CONTRACTS_FOLDER, contractText, currentContract } from './ios-compat'
+import { calledProcedures, CONTRACTS_FOLDER, contractText, currentContract, releaseProblem } from './ios-compat'
 
 const BUNDLE_ID = 'net.agentsplit.ios'
 const BASE_URL = 'https://agentsplit.net'
@@ -88,13 +88,11 @@ const build = plistString({ xml: info, key: 'CFBundleVersion' })
 
 // The server keeps every supported build working, which test/ios-compat.test.ts checks
 // against each build's frozen contract (docs/CLIENT-COMPATIBILITY.md). So a build ships
-// only with its contract frozen and committed, as it is in this checkout.
-const frozen = join(CONTRACTS_FOLDER, `${build}.json`)
-const freeze = `bun scripts/ios-compat.ts freeze ${build}`
-if (!existsSync(frozen) || Bun.spawnSync(['git', 'ls-files', '--error-unmatch', frozen], { stderr: 'ignore' }).exitCode !== 0)
-  throw new Error(`Build ${build} has no committed frozen contract. Run ${freeze}, then commit ${frozen}.`)
-if (readFileSync(frozen, 'utf8') !== contractText(currentContract(calledProcedures())))
-  throw new Error(`${frozen} is not the contract of this checkout. Release from the commit of the build, or run ${freeze} again and commit it.`)
+// only with its contract frozen and committed, as it is in this checkout. The check reads the
+// committed file (HEAD), so a staged or changed copy cannot stand in for it.
+const committed = Bun.spawnSync(['git', 'show', `HEAD:${join(CONTRACTS_FOLDER, `${build}.json`)}`], { stderr: 'ignore' })
+const problem = releaseProblem({ build, committed: committed.exitCode === 0 ? committed.stdout.toString() : null, current: contractText(currentContract(calledProcedures())) })
+if (problem) throw new Error(problem)
 
 const apps = await api({ method: 'GET', path: `/v1/apps?filter[bundleId]=${BUNDLE_ID}`, answer: List({ bundleId: Schema.String }) })
 const app = apps.data.find((a) => a.attributes.bundleId === BUNDLE_ID)

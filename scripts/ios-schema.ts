@@ -31,9 +31,18 @@ export function canonical(value: JsonValue): string {
   return JSON.stringify(value)
 }
 
-/** A nullable number: JSON Schema writes Schema.Number as a number or the strings of the non-finite values. */
+/** The strings with which JSON Schema writes the non-finite values of Schema.Number. */
+const NON_FINITE = ['Infinity', '-Infinity', 'NaN']
+
+/** A number: JSON Schema writes Schema.Number as a number or the strings of the non-finite values. Resolve the branches' $ref first. */
 export const isNumber = (node: Node) =>
-  node.type === 'number' || node.type === 'integer' || (node.anyOf?.length === 2 && node.anyOf[0]?.type === 'number' && node.anyOf[1]?.type === 'string')
+  node.type === 'number' ||
+  node.type === 'integer' ||
+  (node.anyOf?.length === 2 &&
+    node.anyOf[0]?.type === 'number' &&
+    node.anyOf[1]?.type === 'string' &&
+    node.anyOf[1].enum?.length === NON_FINITE.length &&
+    NON_FINITE.every((v) => node.anyOf?.[1]?.enum?.includes(v)))
 
 export const stringEnum = (node: Node) => node.type === 'string' && node.enum !== undefined && node.enum.length > 1
 

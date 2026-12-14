@@ -38,8 +38,11 @@ type Definitions = { readonly [name: string]: Node }
 
 /** A node with its $ref resolved and the members of its allOf merged in: Effect writes a second check of a value there. */
 function resolve(node: Node, definitions: Definitions): Node {
-  const target = node.$ref ? definitions[node.$ref.replace(/^#\/\$defs\//, '')] : node
-  if (!target) throw new Error(`Unknown reference ${node.$ref}`)
+  const { $ref: ref, ...siblings } = node
+  const definition = ref === undefined ? node : definitions[ref.replace(/^#\/\$defs\//, '')]
+  if (!definition) throw new Error(`Unknown reference ${ref}`)
+  // A keyword next to $ref adds to the definition, so it is kept.
+  const target = ref === undefined ? node : ({ ...definition, ...siblings } as Node)
   const members = target['allOf']
   if (!Array.isArray(members)) return target
   const { allOf: _allOf, ...rest } = target
@@ -56,6 +59,17 @@ function limitsOf(node: Node): Limits | undefined {
 
 const withLimits = <S extends object>(shape: S, limits: Limits | undefined): S => (limits ? { ...shape, limits } : shape)
 
+/** Keywords that describe a value without limiting it. */
+const ANNOTATION_KEYS = new Set(['title', 'description', 'examples', 'default', '$comment'])
+
+const isRecordOf = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Effect writes an object without fields (Schema.Struct({})) as "anything but null". */
+const isEmptyObject = (node: Node) => {
+  const { not, ...rest } = node
+  return isRecordOf(not) && Object.keys(not).length === 1 && not['type'] === 'null' && Object.keys(rest).every((k) => ANNOTATION_KEYS.has(k))
+}
+
 /** The shape of a JSON Schema node. It throws on a node that the Swift generator would not map either. */
 export function shapeOf(input: Node, definitions: Definitions): Shape {
   const node = resolve(input, definitions)
@@ -67,7 +81,7 @@ export function shapeOf(input: Node, definitions: Definitions): Shape {
       const inner = nonNull.length === 1 ? nonNull[0]! : ({ anyOf: nonNull } as Node)
       return { ...shapeOf(inner, definitions), nullable: true }
     }
-    if (isNumber(node)) return withLimits({ kind: 'number' }, limitsOf(branches[0]!))
+    if (isNumber({ ...node, anyOf: branches })) return withLimits({ kind: 'number' }, limitsOf(branches[0]!))
     if (branches.length === 1) return shapeOf(branches[0]!, definitions)
     const key = discriminator(branches)
     if (!key) throw new Error(`A union without a discriminator: ${JSON.stringify(node).slice(0, 200)}`)
@@ -81,7 +95,13 @@ export function shapeOf(input: Node, definitions: Definitions): Shape {
   const limits = limitsOf(node)
   switch (node.type) {
     case undefined:
-      if (node.enum === undefined) return { kind: 'any' }
+      // Only a node without any limiting keyword is any JSON value; anything else that this
+      // reader does not know must fail here, or the check would skip it in silence.
+      if (Object.keys(node).every((k) => ANNOTATION_KEYS.has(k))) return { kind: 'any' }
+      if (isEmptyObject(node)) return { kind: 'object', fields: {} }
+      // Effect writes Schema.Never, such as the errors of a procedure that declares none, as "not anything":
+      // a union without kinds, so a first error is a new kind.
+      if (isRecordOf(node['not']) && Object.keys(node['not']).length === 0 && Object.keys(node).length === 1) return { kind: 'union', key: '_tag', branches: {} }
       break
     case 'null':
       return { kind: 'null' }
@@ -243,13 +263,18 @@ function answerBreaks(old: Shape, now: Shape, path: string): string[] {
     case 'boolean':
     case 'string': {
       // A value list is open in Swift (a RawRepresentable struct); a literal and a boolean list are not.
+      // A removed value breaks an open list too: a rename is a removal and an addition, and the build no longer sees the value it knows.
       const closed = old.kind === 'boolean' || old.values?.length === 1
       const values = (now as typeof old).values as readonly (string | boolean)[] | undefined
-      if (!closed || !old.values) return []
+      if (!old.values) return []
       const known = old.values as readonly (string | boolean)[]
-      if (!values) return [`${path}: may now be any ${old.kind}, not only ${quoted(known)}`]
-      const added = values.filter((v) => !known.includes(v))
-      return added.length ? [`${path}: may now be ${quoted(added)}, which this build does not read`] : []
+      if (!values) return closed ? [`${path}: may now be any ${old.kind}, not only ${quoted(known)}`] : []
+      const added = closed ? values.filter((v) => !known.includes(v)) : []
+      const gone = known.filter((v) => !values.includes(v))
+      return [
+        ...(gone.length ? [`${path}: no longer sends ${quoted(gone)}, which this build reads`] : []),
+        ...(added.length ? [`${path}: may now be ${quoted(added)}, which this build does not read`] : []),
+      ]
     }
     case 'integer':
     case 'number':
@@ -264,7 +289,8 @@ function answerBreaks(old: Shape, now: Shape, path: string): string[] {
         const next = fields[k]
         // Swift decodes a missing key as nil when the property is optional or nullable.
         const mayMiss = !f.required || f.shape.nullable === true
-        if (!next) return mayMiss ? [] : [`${path}.${k}: removed, and this build needs it`]
+        // A build reads a removed optional key as always missing: a rename would stop pagination or unlink a person in silence.
+        if (!next) return [mayMiss ? `${path}.${k}: removed, and this build would read it as always missing` : `${path}.${k}: removed, and this build needs it`]
         if (!mayMiss && !next.required) return [`${path}.${k}: becomes optional, and this build needs it`]
         if (mayMiss && next.shape.nullable && !f.shape.nullable) return answerBreaks({ ...f.shape, nullable: true }, next.shape, `${path}.${k}`)
         return answerBreaks(f.shape, next.shape, `${path}.${k}`)
@@ -273,8 +299,12 @@ function answerBreaks(old: Shape, now: Shape, path: string): string[] {
     case 'union': {
       const union = now as typeof old
       if (union.key !== old.key) return [`${path}: tells its kinds apart by ${union.key}, not ${old.key}`]
-      // A kind that this build does not know decodes as unknown.
-      return Object.entries(union.branches).flatMap(([tag, branch]) => (old.branches[tag] ? answerBreaks(old.branches[tag], branch, `${path}<${tag}>`) : []))
+      // A kind that this build does not know decodes as unknown. A kind that the server no longer
+      // sends, such as a renamed error, leaves the build's handling of it dead.
+      return Object.entries(old.branches).flatMap(([tag, branch]) => {
+        const next = union.branches[tag]
+        return next ? answerBreaks(branch, next, `${path}<${tag}>`) : [`${path}: no longer sends the kind ${JSON.stringify(tag)}, which this build reads`]
+      })
     }
   }
 }
@@ -296,6 +326,19 @@ export function breaks(old: Contract, now: Contract): string[] {
 
 export const CONTRACTS_FOLDER = 'ios/contracts'
 export const BUILD_NUMBER = /^\d+(\.\d+){0,2}$/
+
+/**
+ * Why `build` cannot ship, or null when it can (scripts/ios-release.ts). `committed` is its
+ * frozen contract as the commit holds it (HEAD), or null; `current` is this checkout's contract.
+ */
+export function releaseProblem(data: { build: string; committed: string | null; current: string }): string | null {
+  if (!BUILD_NUMBER.test(data.build)) return `${data.build} is not a build number, such as 1.261213.2200.`
+  const frozen = join(CONTRACTS_FOLDER, `${data.build}.json`)
+  const freeze = `bun scripts/ios-compat.ts freeze ${data.build}`
+  if (data.committed === null) return `Build ${data.build} has no committed frozen contract. Run ${freeze}, then commit ${frozen}.`
+  if (data.committed !== data.current) return `The committed ${frozen} is not the contract of this checkout. Release from the commit of the build, or run ${freeze} again and commit it.`
+  return null
+}
 
 /** Each frozen build, by build number. */
 export function frozenContracts(folder = CONTRACTS_FOLDER): { readonly build: string; readonly contract: Contract }[] {
