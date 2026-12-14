@@ -479,6 +479,8 @@ describe('tokens for revocation', () => {
     expect((await sendCode()).status).toBe(502)
     tokenAnswer = () => new Response('<html>Bad gateway</html>', { status: 200 })
     expect((await sendCode()).status).toBe(502)
+    tokenAnswer = () => Response.json({ refresh_token: 'refresh', id_token: 'not-a-jwt' })
+    expect((await sendCode()).status).toBe(502)
     tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
     expect((await sendCode()).status).toBe(400)
 
@@ -584,6 +586,52 @@ describe('tokens for revocation', () => {
     }
     const outage = await deleteAccountCommand({ db, who: legacy, revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
     expect(outage).toEqual({ exitCode: 0, out: [`Deleted account ${legacy}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
+    // So does an answer that asks for a later try.
+    for (const status of [408, 429]) {
+      const later = await appleUser(`apple-operator-${status}`)
+      revokeAnswer = (body) => new Response(null, { status: body.get('client_id') === BUNDLE_ID ? status : 200 })
+      const answer = await deleteAccountCommand({ db, who: later, revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
+      expect({ status, answer }).toEqual({ status, answer: { exitCode: 0, out: [`Deleted account ${later}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] } })
+    }
+  })
+})
+
+describe('the client of a stored Apple token', () => {
+  it('follows the latest write: web over app on a returning web sign-in, and unknown after /link-social with an ID token', async () => {
+    const sub = 'apple-client-switch'
+    const email = 'client-switch@example.com'
+    const signedIn = await signInWith({ provider: 'apple', token: await appleIdToken({ sub, email }) })
+    tokenAnswer = () => Response.json({ refresh_token: 'refresh-from-app', id_token: `${part({ alg: 'none' })}.${part({ iss: APPLE_ISSUER, aud: BUNDLE_ID, sub })}.` })
+    const exchanged = await h.fetch(
+      new Request(`${BASE}/api/auth/apple/authorization-code`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE, cookie: signedIn.cookie ?? '' },
+        body: JSON.stringify({ code: 'code-from-the-app' }),
+      }),
+    )
+    expect(exchanged.status).toBe(200)
+    const stored = async () => {
+      const [row] = await appleRows(signedIn.userId ?? '')
+      return { client: row?.appleTokenClient ?? null, token: await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' }) }
+    }
+    expect(await stored()).toEqual({ client: 'app', token: { state: 'sealed', token: 'refresh-from-app' } })
+
+    // The same person signs in on the web: the new token is the Services ID's.
+    tokenAnswer = await webTokens({ sub, email, refreshToken: 'refresh-from-web' })
+    expect(await webApple({})).toMatchObject({ status: 302 })
+    expect(await stored()).toEqual({ client: 'web', token: { state: 'sealed', token: 'refresh-from-web' } })
+
+    // Better Auth's /link-social takes a refresh token next to an ID token, and nothing says which client issued it.
+    await h.withDb((db) => db.delete(auth.rateLimit))
+    const linked = await h.fetch(
+      new Request(`${BASE}/api/auth/link-social`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE, cookie: signedIn.cookie ?? '' },
+        body: JSON.stringify({ provider: 'apple', idToken: { token: await appleIdToken({ sub, email }), nonce: RAW_NONCE, refreshToken: 'refresh-from-link' } }),
+      }),
+    )
+    expect(linked.status).toBe(200)
+    expect(await stored()).toEqual({ client: null, token: { state: 'sealed', token: 'refresh-from-link' } })
   })
 })
 
