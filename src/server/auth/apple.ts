@@ -88,7 +88,11 @@ async function exchangeAppCode(data: { settings: AppleSettings; code: string; no
     code: data.code,
     grant_type: 'authorization_code',
   })
-  const response = await fetch(APPLE_TOKEN_URL, { method: 'POST', body, headers: { accept: 'application/json' } })
+  const response = await fetch(APPLE_TOKEN_URL, { method: 'POST', body, headers: { accept: 'application/json' } }).catch((error: Error) => {
+    // No answer from Apple leaves the code unused, as an outage does.
+    console.error('Sign in with Apple: the code exchange did not reach Apple', { error: error.name })
+    throw new APIError('BAD_GATEWAY', { message: 'Apple did not answer the code exchange. Try again.' })
+  })
   if (!response.ok) {
     // Apple's error body names only the reason, such as invalid_grant for a used or old code.
     console.error('Sign in with Apple: the code exchange failed', { status: response.status, body: await response.text() })
@@ -164,12 +168,10 @@ export const appleRevoker =
   (apple: { readonly settings: AppleSettings; readonly secret: string } | undefined): RevokeApple =>
   async (pending) => {
     if (!pending.signIn) return 'none'
+    if (pending.withoutToken > 0)
+      console.error(`Sign in with Apple: a deleted account had ${pending.withoutToken} Apple sign-in(s) without a refresh token, which cannot be revoked`)
     if (!apple) {
       console.error('Sign in with Apple: a deleted account had an Apple sign-in, and the Apple settings are unset, so nothing was revoked')
-      return 'manual'
-    }
-    if (pending.refreshTokens.length === 0) {
-      console.error('Sign in with Apple: a deleted account had an Apple sign-in without a refresh token, so nothing was revoked')
       return 'manual'
     }
     const { settings, secret } = apple
@@ -193,7 +195,8 @@ export const appleRevoker =
       if (answers.includes('200')) revoked++
       else console.error(`Sign in with Apple: Apple revoked no token: it answered ${answers.join(' and ')}`)
     }
-    return revoked === pending.refreshTokens.length ? 'revoked' : 'manual'
+    // Every token is tried, but one Apple sign-in left unrevoked means the person must stop it.
+    return revoked === pending.refreshTokens.length && pending.withoutToken === 0 ? 'revoked' : 'manual'
   }
 
 const CodeBody = Schema.toStandardSchemaV1(Schema.Struct({ code: Schema.NonEmptyString }))

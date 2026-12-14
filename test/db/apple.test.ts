@@ -439,6 +439,11 @@ describe('tokens for revocation', () => {
     // An outage at Apple is worth a retry from the app (a 5xx answer). Apple's refusal is not.
     tokenAnswer = () => new Response(null, { status: 503 })
     expect((await sendCode()).status).toBe(502)
+    // So is a connection that fails before Apple answers.
+    tokenAnswer = () => {
+      throw new TypeError('fetch failed')
+    }
+    expect((await sendCode()).status).toBe(502)
     tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
     expect((await sendCode()).status).toBe(400)
 
@@ -481,6 +486,35 @@ describe('tokens for revocation', () => {
     const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: signedIn.cookie ?? '' })
     expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
     expect(appleCalls.filter((call) => call.url === APPLE_REVOKE_URL)).toEqual([])
+  })
+
+  it('answers manual on both deletion paths when one of two Apple sign-ins has no token, after it revokes the token there is', async () => {
+    const db = makeDb(h.pool)
+    revokeAnswer = () => new Response(null, { status: 200 })
+    /** A Google user with two Apple sign-ins: one linked from Settings under another email, with a token, and one whose code exchange never reached the server. */
+    const twoAppleSignIns = async (name: string) => {
+      const google = await h.account(name)
+      const [{ email } = { email: '' }] = await h.withDb((d) => d.select({ email: auth.user.email }).from(auth.user).where(eq(auth.user.id, google.id)))
+      await h.withDb((d) => d.insert(auth.account).values({ id: `acct-${name}`, accountId: `g-${name}`, providerId: 'google', userId: google.id, createdAt: new Date(), updatedAt: new Date() }))
+      tokenAnswer = await webTokens({ sub: `apple-${name}-linked`, email: `${name}-other@example.com`, refreshToken: `refresh-of-${name}` })
+      expect(await webApple({ cookie: google.cookie })).toMatchObject({ status: 302 })
+      const second = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: `apple-${name}-no-token`, email }) })
+      expect(second.userId).toBe(google.id)
+      expect((await appleRows(google.id)).map((row) => row.refreshToken !== null).sort()).toEqual([false, true])
+      appleCalls.length = 0
+      return google
+    }
+    const revokedTokens = () => appleCalls.filter((call) => call.url === APPLE_REVOKE_URL).map((call) => call.body.get('token'))
+
+    const own = await twoAppleSignIns('two-apple-own')
+    const { exit } = await webRpc(h, { tag: 'account.delete', payload: null, cookie: own.cookie })
+    expect(exit).toMatchObject({ _tag: 'Success', value: { deleted: true, appleSignIn: 'manual' } })
+    expect(revokedTokens()).toEqual(['refresh-of-two-apple-own', 'refresh-of-two-apple-own'])
+
+    const operated = await twoAppleSignIns('two-apple-operator')
+    const result = await deleteAccountCommand({ db, who: operated.id, revokeApple: appleRevoker({ settings: apple.settings, secret: SECRET }) })
+    expect(result).toEqual({ exitCode: 0, out: [`Deleted account ${operated.id}. It left 0 group(s).`], err: [expect.stringContaining(APPLE_MANUAL_REVOKE)] })
+    expect(revokedTokens()).toEqual(['refresh-of-two-apple-operator', 'refresh-of-two-apple-operator'])
   })
 
   it('revokes for the operator command too, after the commit, and says what to tell the person when it cannot', async () => {

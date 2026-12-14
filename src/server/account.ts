@@ -106,12 +106,15 @@ export async function revokeConnection(db: Db, data: { principal: Principal; cli
 
 /**
  * What a deletion leaves for Apple, read before the account rows go: no Apple
- * sign-in, or one with its stored refresh tokens. A sign-in without a token
- * (the app's code exchange never reached the server) cannot be revoked. Every
- * caller passes it, after the commit, to the one revocation (appleRevoker in
- * auth/apple.ts), which logs each failure and never undoes the deletion.
+ * sign-in, or the stored refresh tokens of its Apple sign-ins and the count of
+ * those without one. A sign-in without a token (the app's code exchange never
+ * reached the server) cannot be revoked. Every caller passes it, after the
+ * commit, to the one revocation (appleRevoker in auth/apple.ts), which logs
+ * each failure and never undoes the deletion.
  */
-export type ApplePending = { readonly signIn: false } | { readonly signIn: true; readonly refreshTokens: readonly string[] }
+export type ApplePending =
+  | { readonly signIn: false }
+  | { readonly signIn: true; readonly refreshTokens: readonly string[]; readonly withoutToken: number }
 
 async function applePending(tx: Db, userId: string): Promise<ApplePending> {
   const rows = await tx
@@ -119,7 +122,8 @@ async function applePending(tx: Db, userId: string): Promise<ApplePending> {
     .from(authSchema.account)
     .where(and(eq(authSchema.account.userId, userId), eq(authSchema.account.providerId, 'apple')))
   if (rows.length === 0) return { signIn: false }
-  return { signIn: true, refreshTokens: rows.flatMap((row) => (row.token ? [row.token] : [])) }
+  const refreshTokens = rows.flatMap((row) => (row.token ? [row.token] : []))
+  return { signIn: true, refreshTokens, withoutToken: rows.length - refreshTokens.length }
 }
 
 /** The caller deletes their own account. Only a signed-in person can, never an agent or an API key. */
