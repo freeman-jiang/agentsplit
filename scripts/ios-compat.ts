@@ -101,7 +101,8 @@ export function shapeOf(input: Node, definitions: Definitions): Shape {
       if (isEmptyObject(node)) return { kind: 'object', fields: {} }
       // Effect writes Schema.Never, such as the errors of a procedure that declares none, as "not anything":
       // a union without kinds, so a first error is a new kind.
-      if (isRecordOf(node['not']) && Object.keys(node['not']).length === 0 && Object.keys(node).length === 1) return { kind: 'union', key: '_tag', branches: {} }
+      if (isRecordOf(node['not']) && Object.keys(node['not']).length === 0 && Object.keys(node).every((k) => k === 'not' || ANNOTATION_KEYS.has(k)))
+        return { kind: 'union', key: '_tag', branches: {} }
       break
     case 'null':
       return { kind: 'null' }
@@ -113,6 +114,8 @@ export function shapeOf(input: Node, definitions: Definitions): Shape {
     case 'string':
       return withLimits(node.enum ? { kind: 'string', values: node.enum.filter((v): v is string => typeof v === 'string') } : { kind: 'string' }, limits)
     case 'array':
+      // A tuple (prefixItems) has no model here; reading it as an array of any value would skip its items.
+      if (node['prefixItems'] !== undefined) break
       return withLimits({ kind: 'array', items: shapeOf(node.items ?? ({} as Node), definitions) }, limits)
     case 'object': {
       if (isRecord(node)) return { kind: 'record', values: shapeOf(node.additionalProperties as Node, definitions) }
