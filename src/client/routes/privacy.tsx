@@ -24,7 +24,7 @@ function Privacy() {
           <strong>What we store.</strong> Your name and email address from Google or Apple sign-in, your Google profile image, and the
           groups, expenses and receipts that you add. Apple can give a private relay address in place of your email, and it can give no
           name. For Apple sign-in we also keep Apple’s ID for your sign-in and an encrypted Apple token, so that deleting your account can
-          ask Apple to stop the sign-in.
+          ask Apple to stop the sign-in. Where an earlier Google sign-in left a Google token, we keep it encrypted and never use it.
         </li>
         <li>
           <strong>How we use it.</strong> Only to run AgentSplit. Members of your groups see your name, email address and what you add to

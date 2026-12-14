@@ -234,10 +234,10 @@ The server encrypts each provider refresh token that it stores and keeps no acce
 
 1. Get the owner's approval for this run.
 2. Take a backup (Backups, above).
-3. Run the command:
+3. Run the command on the app host. `<app host>` is its SSH address:
 
    ```sh
-   ssh root@agentsplit agentsplit-protect-oauth-tokens
+   ssh root@<app host> agentsplit-protect-oauth-tokens
    ```
 
    It prints `Encrypted <n> refresh token(s). Cleared the access and ID tokens of <m> row(s).` and exits 0. It runs in one transaction, so a failure changes nothing. A second run prints zeros.

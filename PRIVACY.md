@@ -21,7 +21,7 @@ The contact address is `hello@agentsplit.net`.
 
 | Data | Contents |
 | --- | --- |
-| Accounts | Name, email, verified-email status and profile image from Google; name and email from Apple, where the email can be a private relay address and the name can be missing; the Google and Apple account links, each with the provider's ID for the person; for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`, which deletion uses to revoke the sign-in; no other provider token; sessions. |
+| Accounts | Name, email, verified-email status and profile image from Google; name and email from Apple, where the email can be a private relay address and the name can be missing; the Google and Apple account links, each with the provider's ID for the person; for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`, which deletion uses to revoke the sign-in; a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used; no access or ID tokens; sessions. |
 | Groups | Name, slug, currency, participants, memberships with roles and participant bindings, and invitations (email, hashed token, expiry). |
 | Expenses | Title, vendor, notes, amounts, payers, splits, category, dates, recurrence, and the receipt references. |
 | Receipts | The JPEG and PNG images that people and agents attach, with each image's size and the account that uploaded it. |
