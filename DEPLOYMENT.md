@@ -77,6 +77,7 @@ sops -d <app env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc
 sops -d <tunnel env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
 sops -d --extract '["root_password_hash"]' <host secrets file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
 ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
+ssh root@<app host> 'for i in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && exit 0; sleep 1; done; exit 1'
 sh nix/check-egress.sh root@<app host>
 ```
 

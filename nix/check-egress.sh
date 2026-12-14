@@ -9,7 +9,8 @@ set -eu
 target="${1:?usage: nix/check-egress.sh <user@host>}"
 
 # The probe exits 10 when it cannot reach Apple or the relay, 11 when the relay refuses the
-# secret, and 12 for another answer of the relay.
+# secret, and 12 for another answer of the relay, also an HTTP 200 without Apple's keys. The server
+# checks APPLE_PROXY_URL when it starts; curl sends the secret only over https, without redirects.
 result=0
 ssh -o ConnectTimeout=15 "$target" \
   'systemd-run --quiet --pipe --wait --collect --setenv=PATH=/run/current-system/sw/bin -p EnvironmentFile=/etc/agentsplit/agentsplit.env sh -s' <<'PROBE' || result=$?
@@ -18,10 +19,16 @@ if [ -z "${APPLE_PROXY_URL:-}" ]; then
   curl -fsS -o /dev/null --max-time 10 https://appleid.apple.com/auth/keys || exit 10
   exit 0
 fi
+keys=$(mktemp)
+trap 'rm -f "$keys"' EXIT
 code=$(printf 'x-apple-relay-secret: %s\n' "${APPLE_PROXY_SECRET:-}" |
-  curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H @- -- "${APPLE_PROXY_URL%/}/auth/keys") || exit 10
+  curl -sS -o "$keys" -w '%{http_code}' --max-time 10 --proto =https --globoff -H @- -- "${APPLE_PROXY_URL%/}/auth/keys") || exit 10
 case "$code" in
-  200) exit 0 ;;
+  200)
+    jq -e '.keys | type == "array" and length > 0' "$keys" >/dev/null && exit 0
+    echo "the relay answered HTTP 200 without Apple's keys" >&2
+    exit 12
+    ;;
   403) exit 11 ;;
   *) echo "the relay answered HTTP $code" >&2; exit 12 ;;
 esac

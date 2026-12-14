@@ -147,7 +147,7 @@ describe('settings', () => {
         expect(read({ ...env, ...apple, ...relay, APPLE_PROXY_URL: url })?.relay?.url, url).toBe('https://relay.example')
       // Each of these parses, but check-egress sends the text as written, or it names another host.
       const refused = ['http://relay.example', 'https://relay.example/auth', 'https://relay.example//', 'https://relay.example?x=1', 'https://relay.example?', 'https://user@relay.example', 'relay.example']
-      refused.push('https://relay.example/..', 'https://relay.example\\', 'https://@relay.example', 'https://relay.example:', 'https://re\tlay.example', 'https://relay.example.')
+      refused.push('https://relay.example/..', 'https://relay.example\\', 'https://@relay.example', 'https://relay.example:', 'https://re\tlay.example', 'https://relay.example.', 'https://relay.example:99999')
       // Apple's own origin would get the secret.
       for (const url of [...refused, 'https://appleid.apple.com', 'https://APPLEID.APPLE.COM:443/', 'https://appleid.apple.com.', 'https://appleid.apple.com:8443'])
         expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_URL: url }), url).toThrow('Set APPLE_PROXY_URL to the https origin of the relay')

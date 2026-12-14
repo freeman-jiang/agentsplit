@@ -51,6 +51,16 @@ it('passes every other request through unchanged, without the secret', async () 
   expect(calls.every((call) => call.init === init)).toBe(true)
 })
 
+// apple.ts bounds its own token call more tightly, so the caller's signal must still abort the request.
+it("keeps the caller's signal alongside the time limit, directly and through the relay", async () => {
+  const { calls, base } = network()
+  const caller = new AbortController()
+  for (const relay of [undefined, RELAY]) await appleFetch({ base, relay, timeoutMs: 60_000 })('https://appleid.apple.com/auth/keys', { signal: caller.signal })
+  expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([false, false])
+  caller.abort()
+  expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([true, true])
+})
+
 // A test spy or an instrumentation library may wrap the global fetch over an installed wrapper.
 it('leaves only the latest install in effect when another wrapper hides an earlier one', async () => {
   const real = globalThis.fetch

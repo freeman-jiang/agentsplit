@@ -196,6 +196,8 @@
               pkgs.chromium
               # The S3 store of the end-to-end tests (scripts/e2e.sh).
               pkgs.garage_2
+              # test/check-egress.test.ts runs the probe's JSON check, as the host does.
+              pkgs.jq
               db-start
               db-stop
               db-reset

@@ -28,7 +28,7 @@ const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
  * Runs the check against a fake host. `settings`: the host's settings file, or null when it cannot be
  * read. `curl`: how the probe ends. `drops`: ssh fails after the probe; `down`: ssh cannot connect.
  */
-const check = (data: { settings: string | null; curl?: 'answers' | 'times out' | 'refuses' | 'fails'; drops?: boolean; down?: boolean }) => {
+const check = (data: { settings: string | null; curl?: 'answers' | 'times out' | 'refuses' | 'fails' | 'serves a page' | 'has no keys'; drops?: boolean; down?: boolean }) => {
   const bin = mkdtempSync(join(tmpdir(), 'check-egress-'))
   const calls = join(bin, 'calls')
   const env = join(bin, 'settings.sh')
@@ -53,12 +53,22 @@ sh -s
 ${data.drops ? 'exit 255' : 'exit $?'}
 `,
   )
-  const answer = { answers: { code: 200, exit: 0 }, refuses: { code: 403, exit: 0 }, fails: { code: 500, exit: 0 }, 'times out': { code: 0, exit: 28 } }[data.curl ?? 'answers']
+  const answer = {
+    answers: { code: 200, exit: 0, body: '{"keys":[{"kid":"key-1"}]}' },
+    'serves a page': { code: 200, exit: 0, body: '<!doctype html><title>AgentSplit</title>' },
+    'has no keys': { code: 200, exit: 0, body: '{"keys":[]}' },
+    refuses: { code: 403, exit: 0, body: '' },
+    fails: { code: 500, exit: 0, body: '' },
+    'times out': { code: 0, exit: 28, body: '' },
+  }[data.curl ?? 'answers']
   writeFileSync(
     join(bin, 'curl'),
     `#!/bin/sh
 printf 'args %s\\n' "$*" >> '${calls}'
 case " $* " in *' -H @- '*) printf 'stdin %s\\n' "$(cat)" >> '${calls}' ;; esac
+out=/dev/null prev=
+for arg; do [ "$prev" = -o ] && out=$arg; prev=$arg; done
+[ ${answer.exit} = 0 ] && printf '%s' ${quoted(answer.body)} > "$out"
 case " $* " in *' -w '*) [ ${answer.exit} = 0 ] && printf '${answer.code}' ;; esac
 exit ${answer.exit}
 `,
@@ -84,7 +94,7 @@ describe('check-egress without a relay', () => {
   })
 
   it('passes when the host reaches Apple, also with a quoted value', () => {
-    expect(check({ settings: APPLE })).toMatchObject({ status: 0, args: [expect.stringContaining('https://appleid.apple.com/auth/keys')] })
+    expect(check({ settings: APPLE })).toMatchObject({ status: 0, args: [expect.stringMatching(/ --max-time 10 .*https:\/\/appleid\.apple\.com\/auth\/keys$/)] })
     expect(check({ settings: 'APPLE_TEAM_ID="TEAMID0000"\n' })).toMatchObject({ status: 0, args: [expect.stringContaining('appleid.apple.com')] })
   })
 
@@ -102,6 +112,20 @@ describe('check-egress through the relay', () => {
     expect(result.args.join(' ')).not.toContain(RELAY_SECRET)
     expect(result.args.join(' ')).not.toContain('appleid.apple.com')
     expect(result.stderr).not.toContain(RELAY_SECRET)
+  })
+
+  // A redirect would carry the secret to another host, and http would send it in clear text.
+  it('sends the secret only over https, within the time limit, and follows no redirect', () => {
+    const [args] = check({ settings: RELAYED }).args
+    expect(args).toContain(' --max-time 10 ')
+    expect(args).toContain(' --proto =https ')
+    expect(args).toMatch(/ -- https:\/\/relay\.example\/auth\/keys$/)
+    expect(args).not.toMatch(/(^| )(-L|--location)( |$)/)
+  })
+
+  // An APPLE_PROXY_URL that names another site, such as the app itself, can answer 200 with a page.
+  it.each(['serves a page', 'has no keys'] as const)('fails when the relay answers 200 but %s', (curl) => {
+    expect(check({ settings: RELAYED, curl })).toMatchObject({ status: 1, stderr: expect.stringContaining("the Apple relay did not answer with Apple's keys") })
   })
 
   // The server takes the origin of APPLE_PROXY_URL, so a trailing slash works there and must work here.
