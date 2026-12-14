@@ -247,6 +247,9 @@ private struct SignIn: View {
             Task { await progress.run(.apple) { await session.signIn(apple: result, nonce: nonce) } }
         }
         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        // Apple's button keeps the style it was made with, so a change of color scheme makes a new
+        // button: a black button on a dark screen breaks Apple's guidelines and cannot be seen.
+        .id(colorScheme)
         .frame(height: 44).clipShape(Capsule())
         // Apple's button draws itself, so progress covers it while Apple signs in.
         .overlay {
