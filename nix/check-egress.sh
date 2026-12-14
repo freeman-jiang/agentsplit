@@ -19,7 +19,7 @@ if [ -z "${APPLE_PROXY_URL:-}" ]; then
   curl -fsS -o /dev/null --max-time 10 https://appleid.apple.com/auth/keys || exit 10
   exit 0
 fi
-keys=$(mktemp)
+keys=$(mktemp) || exit 1
 trap 'rm -f "$keys"' EXIT
 code=$(printf 'x-apple-relay-secret: %s\n' "${APPLE_PROXY_SECRET:-}" |
   curl -sS -o "$keys" -w '%{http_code}' --max-time 10 --proto =https --globoff -H @- -- "${APPLE_PROXY_URL%/}/auth/keys") || exit 10

@@ -119,6 +119,7 @@ describe('check-egress through the relay', () => {
     const [args] = check({ settings: RELAYED }).args
     expect(args).toContain(' --max-time 10 ')
     expect(args).toContain(' --proto =https ')
+    expect(args).toContain(' --globoff ')
     expect(args).toMatch(/ -- https:\/\/relay\.example\/auth\/keys$/)
     expect(args).not.toMatch(/(^| )(-L|--location)( |$)/)
   })
