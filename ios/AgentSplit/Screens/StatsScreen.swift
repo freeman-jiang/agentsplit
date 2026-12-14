@@ -67,9 +67,18 @@ struct StatsScreen: View {
                         BarMark(x: .value("Month", bar.id), y: .value("Total", bar.total))
                             .foregroundStyle(Color.ink.opacity(0.75))
                     }
+                    // Swift Charts sets the system font on axis labels, so each label names its font.
                     .chartXAxis {
                         AxisMarks { value in
                             AxisValueLabel { if let key = value.as(String.self) { Text(Words.month(key, style: .short)) } }
+                                .font(.sans(.caption2))
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks { _ in
+                            AxisGridLine()
+                            AxisTick()
+                            AxisValueLabel().font(.sans(.caption2))
                         }
                     }
                     .frame(height: 180)

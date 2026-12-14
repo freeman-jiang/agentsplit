@@ -45,7 +45,12 @@ struct Home: View {
                     } else if let directory {
                         totals(directory)
                         if directory.groups.isEmpty {
-                            ContentUnavailableView("No groups yet", systemImage: "person.2", description: Text("Create a group to start splitting expenses."))
+                            // The view sets the system font on its own texts, so these name their fonts.
+                            ContentUnavailableView {
+                                Label { Text("No groups yet").font(.sans(.title2, .bold)) } icon: { Image(systemName: "person.2") }
+                            } description: {
+                                Text("Create a group to start splitting expenses.").font(.sans(.body))
+                            }
                         } else {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Your groups").eyebrow()

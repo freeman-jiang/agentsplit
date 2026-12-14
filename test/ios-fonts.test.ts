@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { appFonts, postScriptName } from '../scripts/ios-fonts'
-import { skipSwift, swiftCode } from './kit/swift'
+import { closing, skipSwift, swiftCode } from './kit/swift'
 
 const IOS = join(import.meta.dirname, '../ios')
 const APP = join(IOS, 'AgentSplit')
@@ -55,6 +55,21 @@ const OUTSIDE_CHOKEPOINT = [/\bUIFont\b/g, /\\\.font\b/g]
 
 const line = (code: string, offset: number) => code.slice(0, offset).split('\n').length
 
+/**
+ * The views that set the system font on texts of their own, where the font of the environment
+ * does not reach: an axis label that names no font, and an empty state built from a title string.
+ */
+function selfStyledViews(code: string): number[] {
+  const labels = [...code.matchAll(/\bAxisValueLabel\b/g)].flatMap((match) => {
+    let end = match.index + match[0].length
+    if (code[end] === '(') end = closing(code, end)
+    const body = /^\s*\{/.exec(code.slice(end))
+    if (body) end = closing(code, end + body[0].length - 1)
+    return /^\s*\.font\(/.test(code.slice(end)) ? [] : [match.index]
+  })
+  return [...labels, ...[...code.matchAll(/\bContentUnavailableView\(\s*"/g)].map((match) => match.index)]
+}
+
 describe('iPhone typeface', () => {
   test('both plists register the same fonts, and they are the font files in the app', () => {
     const files = readdirSync(APP).filter((file) => file.endsWith('.ttf')).sort()
@@ -79,6 +94,11 @@ describe('iPhone typeface', () => {
         [...code.matchAll(pattern)].map((match) => `${file}:${line(code, match.index)}: ${match[0]}`),
       ),
     )
+    expect(found).toEqual([])
+  })
+
+  test('each view that sets its own font on its texts is given Geist Sans', () => {
+    const found = swiftSources().flatMap(({ file, code }) => selfStyledViews(code).map((offset) => `${file}:${line(code, offset)}`))
     expect(found).toEqual([])
   })
 })
