@@ -54,16 +54,20 @@ import XCTest
         add(shot)
     }
 
-    /// Replaces a field's text. It types only after the field has the keyboard focus. The deletes also run
-    /// when the value looks like the placeholder: a shares field holds "1" with the placeholder "1", and on an
-    /// empty field they do nothing.
+    /// Replaces a field's text. It types only after the field has the keyboard focus. The first tap can put
+    /// the cursor before a short right-aligned value, so a second tap at the right edge moves it to the end.
+    /// The deletes also run when the value looks like the placeholder: a shares field holds "1" with the
+    /// placeholder "1", and on an empty field they do nothing.
     func enter(_ field: XCUIElement, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
         wait(field, file: file, line: line)
         field.tap()
         let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "No keyboard focus: \(field)", file: file, line: line)
         if let value = field.value as? String, !value.isEmpty {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+            let left = field.value as? String ?? ""
+            XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "Not cleared, still \"\(left)\": \(field)", file: file, line: line)
         }
         field.typeText(text)
     }
