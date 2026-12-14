@@ -1,4 +1,4 @@
-// The account screens: profile, keys, connections and the OAuth consent client.
+// The account screens: profile, sign-in methods, keys, connections and the OAuth consent client.
 import { queryOptions } from '@tanstack/react-query'
 import { rpc } from '../rpc'
 import { keys } from './keys'

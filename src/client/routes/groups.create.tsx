@@ -96,7 +96,7 @@ function CreateGroup() {
           </CardHeader>
           <CardContent>
             <p className="mb-4 text-sm" data-testid="creator-identity">
-              You ({me?.name || 'your account'}) are in the group. Add the other people here. Add a Google email to invite a person now, or invite them later from
+              You ({me?.name || 'your account'}) are in the group. Add the other people here. Add an email to invite a person now, or invite them later from
               the group’s Settings tab.
             </p>
             <ul className="flex flex-col gap-3">
@@ -116,7 +116,7 @@ function CreateGroup() {
                       onChange={(e) => setPerson(person.key, { name: e.target.value })}
                     />
                     <label className="sr-only" htmlFor={`participant-email-${person.key}`}>
-                      Google email for person {index + 1} (optional)
+                      Email for person {index + 1} (optional)
                     </label>
                     <Input
                       id={`participant-email-${person.key}`}
@@ -125,7 +125,7 @@ function CreateGroup() {
                       inputMode="email"
                       autoCapitalize="none"
                       autoCorrect="off"
-                      placeholder="Google email (optional)"
+                      placeholder="Email (optional)"
                       maxLength={LIMITS.emailMax}
                       value={person.email}
                       aria-invalid={!!problem}
@@ -154,7 +154,7 @@ function CreateGroup() {
             </ul>
             {people.length > 0 && (
               <p className="mt-3 text-xs text-muted-foreground">
-                An email creates an invitation link for that person. Only that Google account can join as them. The link expires in {LIMITS.invitationDays} days.
+                An email creates an invitation link for that person. Only the account with that email can join as them. The link expires in {LIMITS.invitationDays} days.
               </p>
             )}
           </CardContent>

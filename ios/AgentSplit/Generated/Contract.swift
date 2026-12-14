@@ -328,12 +328,14 @@ enum Api {
 
     struct Account: Codable, Hashable, Sendable {
         var profile: Api.Profile
+        var signInMethods: [Api.SignInProvider]? = nil
         var apiKeys: [Api.ApiKeySummary]
         var connections: [Api.ConnectedApp]
-        private enum CodingKeys: String, CodingKey { case profile = "profile"; case apiKeys = "apiKeys"; case connections = "connections" }
+        private enum CodingKeys: String, CodingKey { case profile = "profile"; case signInMethods = "signInMethods"; case apiKeys = "apiKeys"; case connections = "connections" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(profile, forKey: .profile)
+            try container.encodeIfPresent(signInMethods, forKey: .signInMethods)
             try container.encode(apiKeys, forKey: .apiKeys)
             try container.encode(connections, forKey: .connections)
         }
@@ -1417,6 +1419,7 @@ enum Api {
 
     enum InvitationPreview: Codable, Hashable, Sendable {
         case valid(Api.InvitationPreview.Valid)
+        case otherAccount(Api.InvitationPreview.OtherAccount)
         case unavailable(Api.InvitationPreview.Unavailable)
         /** A kind this version does not know, from a newer server. */
         case unknown(String)
@@ -1425,6 +1428,7 @@ enum Api {
             let kind = try decoder.container(keyedBy: Discriminator.self).decode(String.self, forKey: .status)
             switch kind {
             case "valid": self = .valid(try Api.InvitationPreview.Valid(from: decoder))
+            case "other-account": self = .otherAccount(try Api.InvitationPreview.OtherAccount(from: decoder))
             case "unavailable": self = .unavailable(try Api.InvitationPreview.Unavailable(from: decoder))
             default: self = .unknown(kind)
             }
@@ -1433,6 +1437,7 @@ enum Api {
             var container = encoder.container(keyedBy: Discriminator.self)
             switch self {
             case .valid(let value): try container.encode("valid", forKey: .status); try value.encode(to: encoder)
+            case .otherAccount(let value): try container.encode("other-account", forKey: .status); try value.encode(to: encoder)
             case .unavailable(let value): try container.encode("unavailable", forKey: .status); try value.encode(to: encoder)
             case .unknown(let kind): try container.encode(kind, forKey: .status)
             }
@@ -1448,6 +1453,15 @@ enum Api {
                 try container.encode(kind, forKey: .kind)
                 try container.encode(groupName, forKey: .groupName)
                 try container.encode(participantName, forKey: .participantName)
+            }
+        }
+
+        struct OtherAccount: Codable, Hashable, Sendable {
+            var invitedEmail: String
+            private enum CodingKeys: String, CodingKey { case invitedEmail = "invitedEmail" }
+            func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(invitedEmail, forKey: .invitedEmail)
             }
         }
 
@@ -1691,7 +1705,8 @@ enum Api {
         var recurrence: [Api.Recurrence]
         var attachments: Api.Reference.Attachments
         var limits: Api.Reference.Limits
-        private enum CodingKeys: String, CodingKey { case categories = "categories"; case currencies = "currencies"; case splitModes = "splitModes"; case recurrence = "recurrence"; case attachments = "attachments"; case limits = "limits" }
+        var signInProviders: [Api.SignInProvider]? = nil
+        private enum CodingKeys: String, CodingKey { case categories = "categories"; case currencies = "currencies"; case splitModes = "splitModes"; case recurrence = "recurrence"; case attachments = "attachments"; case limits = "limits"; case signInProviders = "signInProviders" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(categories, forKey: .categories)
@@ -1700,6 +1715,7 @@ enum Api {
             try container.encode(recurrence, forKey: .recurrence)
             try container.encode(attachments, forKey: .attachments)
             try container.encode(limits, forKey: .limits)
+            try container.encodeIfPresent(signInProviders, forKey: .signInProviders)
         }
 
         struct Currency: Codable, Hashable, Sendable {
@@ -1987,6 +2003,19 @@ enum Api {
             try container.encode(amount, forKey: .amount)
             try container.encode(weight, forKey: .weight)
         }
+    }
+
+    struct SignInProvider: RawRepresentable, Codable, Hashable, Sendable {
+        let rawValue: String
+        init(rawValue: String) { self.rawValue = rawValue }
+        init(from decoder: any Decoder) throws {
+            rawValue = try decoder.singleValueContainer().decode(String.self)
+            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+        }
+        static let google = SignInProvider(rawValue: "google")
+        static let apple = SignInProvider(rawValue: "apple")
+        /** The values this version knows. A newer server may send others. */
+        static let known: [SignInProvider] = [.google, .apple]
     }
 
     struct SplitMode: RawRepresentable, Codable, Hashable, Sendable {
@@ -2737,11 +2766,27 @@ enum Api {
             struct Success: Codable, Hashable, Sendable {
                 var deleted: Bool
                 var groupsLeft: Double
-                private enum CodingKeys: String, CodingKey { case deleted = "deleted"; case groupsLeft = "groupsLeft" }
+                var appleSignIn: Api.Rpc.AccountDelete.Success.AppleSignIn? = nil
+                private enum CodingKeys: String, CodingKey { case deleted = "deleted"; case groupsLeft = "groupsLeft"; case appleSignIn = "appleSignIn" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(deleted, forKey: .deleted)
                     try container.encode(groupsLeft, forKey: .groupsLeft)
+                    try container.encodeIfPresent(appleSignIn, forKey: .appleSignIn)
+                }
+
+                struct AppleSignIn: RawRepresentable, Codable, Hashable, Sendable {
+                    let rawValue: String
+                    init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
+                    static let none = AppleSignIn(rawValue: "none")
+                    static let revoked = AppleSignIn(rawValue: "revoked")
+                    static let manual = AppleSignIn(rawValue: "manual")
+                    /** The values this version knows. A newer server may send others. */
+                    static let known: [AppleSignIn] = [.none, .revoked, .manual]
                 }
             }
         }

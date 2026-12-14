@@ -123,8 +123,8 @@ function ConsentScreen(props: { request: Request; clientName: string | null }) {
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          Access follows your group memberships and roles, also in groups you join later. This app never gets your Google password or
-          Google tokens. You can revoke access at any time in Account, under Connected apps.
+          Access follows your group memberships and roles, also in groups you join later. This app never gets the password or the tokens
+          of the account you sign in with. You can revoke access at any time in Account, under Connected apps.
         </p>
         {error && (
           <p role="alert" className="text-sm text-destructive">

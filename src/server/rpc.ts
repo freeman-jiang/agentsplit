@@ -6,13 +6,23 @@ import { RpcMiddleware } from 'effect/rpc'
 import { AgentSplitApi, Unauthorized, Unavailable } from '../shared/api'
 import { ERROR_ANSWERS, errorKind, UNAVAILABLE, type DeclaredError } from '../shared/errors'
 import type { Principal } from './core/access'
+import type { RevokeApple } from './auth/apple'
 import { sessionPrincipal } from './auth/session'
 import type { Bucket } from './bucket'
 import { answerOf, readAnswerOf, runRead, runWrite, type AfterCommit, type CallName, type WithDb } from './calls'
 import type { Db } from './core/db'
+import type { SignInProvider } from '../shared/vocabulary'
 
 /** The settings that the handlers and the session check use. */
 export class AppConfig extends Context.Service<AppConfig, { readonly baseUrl: string; readonly secret: string }>()('agentsplit/AppConfig') {}
+
+/**
+ * The sign-in providers of this deployment, and the revocation of Apple
+ * tokens after an account deletion (null without Apple sign-in).
+ */
+export class SignIn extends Context.Service<SignIn, { readonly providers: readonly SignInProvider[]; readonly revokeApple: RevokeApple }>()(
+  'agentsplit/SignIn',
+) {}
 
 /** The receipts bucket, for handlers that remove receipts from storage after their write commits. */
 export class ReceiptBucket extends Context.Service<ReceiptBucket, Bucket>()('agentsplit/ReceiptBucket') {}

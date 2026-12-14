@@ -613,11 +613,14 @@ describe('invitations', () => {
     const inv = await access(alice, { action: 'invite', groupId: g.id, email: 'cara@example.com', participantId: kim.id })
     const url = inv.invitation!.url!
     const token = url.split('/invite/')[1]!
+    // The wrong account learns nothing about the invitation, not even the invited address (OPEN_INVITATION_FOR_ANOTHER_EMAIL).
     expect(await database.tx((db) => previewInvitation(db, { principal: mallory, token }))).toEqual({ status: 'unavailable' })
     await expect(access(mallory, { action: 'join', shareUrl: url })).rejects.toMatchObject({ _tag: 'Forbidden' })
     expect(await database.tx((db) => previewInvitation(db, { principal: cara, token }))).toEqual({ status: 'valid', kind: 'named', groupName: 'Home', participantName: 'Kim' })
     await database.tx((db) => db.update(invitations).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invitations.id, inv.invitation!.id)))
     expect(await database.tx((db) => previewInvitation(db, { principal: cara, token }))).toEqual({ status: 'unavailable' })
+    // A closed invitation names nobody.
+    expect(await database.tx((db) => previewInvitation(db, { principal: mallory, token }))).toEqual({ status: 'unavailable' })
     await expect(access(cara, { action: 'join', shareUrl: url })).rejects.toMatchObject({ _tag: 'Forbidden' })
   })
 

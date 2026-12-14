@@ -10,6 +10,7 @@ import { todayUtc } from '../../shared/dates'
 import { REQUEST_ID_RESPONSE_HEADER } from '../../shared/ids'
 import { MCP_PATH } from '../../shared/mcp'
 import { AUTH_PATH, exportRouteOf, RECEIPTS_PATH, receiptUploadTokenOf, ROBOTS_PATH, RPC_PATH, SITEMAP_PATH } from '../../shared/paths'
+import { appleRevoker, appleSecretAgeProblem, type AppleSignIn } from '../auth/apple'
 import { createAuth, type Auth } from '../auth/auth'
 import { httpReader } from '../auth/authenticate'
 import { METADATA_PATHS, protectedResourceMetadata } from '../auth/challenge'
@@ -43,7 +44,7 @@ import { HEALTH_PATHS, LIVENESS_PATH, livenessResponse, readinessResponse, robot
 import { downloadReceipt, downloadReceiptArchive, putUpload, uploadReceipt } from '../receipt-routes'
 import { removeStaleUploads } from '../receipt-uploads'
 import { materializeDue } from '../recurring'
-import { Api, AppConfig, AuthMiddlewareLive, ReceiptBucket, RpcRequest } from '../rpc'
+import { Api, AppConfig, AuthMiddlewareLive, ReceiptBucket, RpcRequest, SignIn } from '../rpc'
 import { purgeDeletedReceipts } from '../storage'
 
 /** The largest body of each route that reads it whole. The largest RPC call, an expense with every field full, is well below its limit. */
@@ -63,10 +64,12 @@ export type Platform = {
   readonly bucket: Bucket
   /** A static file of the client build, or the SPA page. */
   readonly assets: (request: Request) => Promise<Response>
+  /** Sign in with Apple as server.ts started it, or null when the Apple settings are unset. */
+  readonly apple: AppleSignIn | null
 }
 
 export function createApp(platform: Platform) {
-  const { config, bucket } = platform
+  const { config, bucket, apple } = platform
   const { baseUrl, secret } = config
   const mcpSettings: McpSettings = { baseUrl, bucket }
   const { receiptDownloads } = config
@@ -84,6 +87,12 @@ export function createApp(platform: Platform) {
       Layer.provide(RpcSerialization.layerJson),
       Layer.provide(Layer.succeed(AppConfig, { baseUrl, secret })),
       Layer.provide(Layer.succeed(ReceiptBucket, bucket)),
+      Layer.provide(
+        Layer.succeed(SignIn, {
+          providers: apple ? ['google', 'apple'] : ['google'],
+          revokeApple: appleRevoker(apple ? { settings: apple.settings, secret } : undefined),
+        }),
+      ),
     ),
   ).handler
 
@@ -141,7 +150,7 @@ export function createApp(platform: Platform) {
   let auth: Auth | undefined
   async function authHandler(request: Request): Promise<Response> {
     try {
-      const ready = (auth ??= createAuth({ ...config, db: platform.pool }))
+      const ready = (auth ??= createAuth({ ...config, db: platform.pool, appleSignIn: apple }))
       const response = await handleAuthRoute({ db: platform.pool, request, baseUrl, secret, handle: (r) => ready.handler(r) })
       return await complete({ request, response, cacheControl: 'no-store' })
     } catch (error) {
@@ -280,12 +289,14 @@ export function createApp(platform: Platform) {
      * go on, and the next run tries it again.
      * It also removes stale upload targets, the objects of deleted receipts
      * that are still in storage, expired DPoP replay rows and expired
-     * idempotency keys. Each step runs
+     * idempotency keys, and warns when the Apple web secret gets old. Each step runs
      * on its own, so one that fails is logged and the others still run. It
      * pauses in maintenance, so nothing writes then.
      */
     async scheduled(time: Date): Promise<void> {
       if (config.maintenance) return
+      const appleProblem = apple && appleSecretAgeProblem({ apple, now: time })
+      if (appleProblem) console.error(`Hourly job: ${appleProblem}`)
       const steps: readonly [string, () => Promise<number>][] = [
         [
           'recurring expenses created',

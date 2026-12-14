@@ -5,12 +5,14 @@ import { sql, type SQL } from 'drizzle-orm'
 import { activities } from '../../db/schema/app'
 import type { CurrencyCode } from '../shared/currencies'
 import { DELETED_PERSON } from '../shared/account'
+import { participantNameOf } from '../shared/groups'
 import { titleWithVendor } from '../shared/history'
 import type { V2ExpenseSnapshot, V2GroupSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind, Recurrence, Role, SplitMode } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
 import type { Principal } from './core/access'
 import type { Db } from './core/db'
+import { accountName } from './people'
 import { iso } from './sql'
 
 // ---------- actors ----------
@@ -32,7 +34,7 @@ const actorColumns = (principal: Principal | null) =>
  * the name; every read of `actor_name` goes through here.
  */
 export const recordedActorName = (alias: SQL) =>
-  sql`CASE WHEN EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id) THEN ${DELETED_PERSON}::text ELSE ${alias}.actor_name END`
+  sql`CASE WHEN EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id) THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
 
 /** The name to show for the author of activity row `a`, as recorded. */
 export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
@@ -71,7 +73,7 @@ export type AttributionEvent = {
  */
 export const attributionEvents = (data: { groupId: SQL; expenseId: SQL; through?: SQL }) => sql`
   coalesce((SELECT json_agg(json_build_object('type', a.type, 'time', ${iso(sql`a.time`)}, 'userId', a.actor_user_id, 'actorName', ${recordedActorName(sql`a`)}, 'source', ${activitySource(sql`a`)},
-      'currentName', ${data.through === undefined ? sql`(SELECT u.name FROM "user" u WHERE u.id = a.actor_user_id AND u.email_verified)` : sql`NULL`}) ORDER BY a.sequence)
+      'currentName', ${data.through === undefined ? sql`(SELECT ${accountName(sql`u.name`)} FROM "user" u WHERE u.id = a.actor_user_id AND u.email_verified)` : sql`NULL`}) ORDER BY a.sequence)
     FROM activities a WHERE a.expense_id = ${data.expenseId} AND a.group_id = ${data.groupId} AND a.type IN ('create_expense', 'update_expense') AND ${notBaseline(sql`a`)}
       ${data.through === undefined ? sql`` : sql`AND a.sequence <= (SELECT b.sequence FROM activities b WHERE b.id = ${data.through})`}), '[]')`
 
@@ -114,15 +116,17 @@ export function attributionOf(data: { events: readonly AttributionEvent[]; viewe
 /**
  * The texts of access changes. Each names people by name, never by email or
  * user ID, so readers show it in full (P-ACCESS-30). The Log reads an
- * update_group text as "<text> by <actor>.".
+ * update_group text as "<text> by <actor>.". A member's name is its account's
+ * name, which a sign-in can leave blank: the text then says what
+ * participantNameOf says, because history keeps the text as written.
  */
 export const accessText = {
-  joined: (name: string) => `${name} joined`,
-  left: (name: string) => `${name} left`,
-  removed: (name: string) => `${name} removed`,
+  joined: (name: string) => `${participantNameOf(name)} joined`,
+  left: (name: string) => `${participantNameOf(name)} left`,
+  removed: (name: string) => `${participantNameOf(name)} removed`,
   deleted: (name: string) => `${name} deleted from the group`,
-  role: (data: { name: string; role: Role }) => `${data.name} made ${data.role === 'admin' ? 'an admin' : 'a member'}`,
-  bound: (data: { member: string; participant: string }) => `Member identity of ${data.member} bound to ${data.participant}`,
+  role: (data: { name: string; role: Role }) => `${participantNameOf(data.name)} made ${data.role === 'admin' ? 'an admin' : 'a member'}`,
+  bound: (data: { member: string; participant: string }) => `Member identity of ${participantNameOf(data.member)} bound to ${data.participant}`,
   invitation: (data: { action: 'created' | 'revoked'; participantName: string | null }) =>
     `Invitation ${data.action}${data.participantName ? ` for ${data.participantName}` : ''}`,
 }

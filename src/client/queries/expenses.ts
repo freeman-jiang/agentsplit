@@ -4,7 +4,7 @@ import { LIMITS } from '../../shared/limits'
 import { rpc } from '../rpc'
 import { keys } from './keys'
 
-/** Categories and currencies never change at run time; load them once per session. */
+/** Categories, currencies and sign-in providers never change at run time; load them once per session. */
 export const referenceQuery = queryOptions({
   queryKey: keys.reference,
   queryFn: () => rpc((api) => api('reference.get', undefined)),

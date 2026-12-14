@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -6,24 +6,39 @@ import { LogOut, Plus, Trash2 } from 'lucide-react'
 import { authCall, authClient } from '~/client/auth-client'
 import { signOut } from '~/client/queries/session'
 import { DeleteDialog } from '~/client/components/delete-dialog'
+import { NameForm } from '~/client/components/name-form'
 import { StorageLimits } from '~/client/components/storage-limits'
 import { formatMoment } from '~/client/dates'
 import { describeError } from '~/client/errors'
+import { ProviderMark } from '~/client/components/login-button'
 import { accountQuery } from '~/client/queries/account'
+import { referenceQuery } from '~/client/queries/expenses'
 import { afterWrite } from '~/client/queries/keys'
 import { storageUsageQuery } from '~/client/queries/storage'
 import { rpc } from '~/client/rpc'
+import { searchParams, stringParam } from '~/client/search'
 import { readTheme, saveTheme, type Theme } from '~/client/theme'
 import { Button } from '~/client/ui/button'
 import { CopyButton } from '~/client/ui/copy-button'
 import { Input } from '~/client/ui/input'
 import { ChoiceSelect } from '~/client/ui/choice-select'
+import { appleRevokeNotice, signInProvidersOf } from '~/shared/account'
 import { LIMITS } from '~/shared/limits'
 import type { ApiKeySummary } from '~/shared/api'
 import { API_KEY_HEADER } from '~/shared/mcp'
+import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
+
+/** `error` is the code Better Auth adds when linking a sign-in method fails and returns here. */
+const parseSearch = searchParams({ error: stringParam })
 
 export const Route = createFileRoute('/settings/')({
-  loader: ({ context }) => Promise.all([context.queryClient.ensureQueryData(accountQuery), context.queryClient.ensureQueryData(storageUsageQuery)]),
+  validateSearch: parseSearch,
+  loader: ({ context }) =>
+    Promise.all([
+      context.queryClient.ensureQueryData(accountQuery),
+      context.queryClient.ensureQueryData(storageUsageQuery),
+      context.queryClient.ensureQueryData(referenceQuery),
+    ]),
   component: Settings,
 })
 
@@ -36,6 +51,7 @@ function Settings() {
         Connected apps
       </Link>
       <Profile name={account.profile.name} email={account.profile.email} />
+      <SignInMethods linked={account.signInMethods ?? []} />
       <Preferences />
       <ApiKeys keys={account.apiKeys} />
       <StorageLimits />
@@ -45,62 +61,74 @@ function Settings() {
 }
 
 function Profile(props: { name: string; email: string }) {
-  const queryClient = useQueryClient()
-  const [displayName, setDisplayName] = useState(props.name)
-  const [saved, setSaved] = useState(false)
-  const save = useMutation({
-    mutationFn: (name: string) => rpc((api) => api('account.updateProfile', { name })),
-    // The name shows in groups, expenses and the header.
-    onSuccess: async () => {
-      await afterWrite({ queryClient, scope: 'account' })
-      setSaved(true)
-    },
-  })
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-medium">{props.name}</h2>
-      <p className="break-words text-muted-foreground">{props.email} · Verified by Google</p>
-      <form
-        className="max-w-lg space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setSaved(false)
-          save.mutate(displayName)
-        }}
-      >
-        <label htmlFor="account-display-name" className="block text-sm font-medium">
-          Display name
-        </label>
-        <Input
-          id="account-display-name"
-          value={displayName}
-          maxLength={LIMITS.nameMax}
-          required
-          aria-describedby="account-name-help"
-          onChange={(event) => {
-            setDisplayName(event.target.value)
-            setSaved(false)
-          }}
-        />
-        <p id="account-name-help" className="text-sm text-muted-foreground">
-          Your name in all groups and expenses. The log keeps the old name on past changes.
-        </p>
-        <Button disabled={save.isPending || !displayName.trim()}>{save.isPending ? 'Saving…' : 'Save name'}</Button>
-        {save.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {describeError(save.error, 'Could not save your name.').message}
-          </p>
-        )}
-        {saved && (
-          <p role="status" className="text-sm">
-            Name saved.
-          </p>
-        )}
-      </form>
+      {props.name.trim() && <h2 className="text-lg font-medium">{props.name}</h2>}
+      <p className="break-words text-muted-foreground">{props.email} · Verified</p>
+      <NameForm name={props.name} inputId="account-display-name" />
       <Button variant="outline" onClick={() => void signOut().catch((cause: unknown) => toast.error(describeError(cause).message))}>
         <LogOut className="h-4 w-4" aria-hidden="true" />
         Sign out
       </Button>
+    </section>
+  )
+}
+
+/** This page, the return of a link: Better Auth adds its error code when the link fails. */
+const SETTINGS_PATH = '/settings'
+
+/**
+ * The providers that sign in to this account, and a link for each other one
+ * (Better Auth's /link-social). A link may have another email, and it never
+ * changes this account's name or email. With one provider there is nothing to
+ * link, so the page shows nothing, as before Apple.
+ */
+function SignInMethods(props: { linked: readonly SignInProvider[] }) {
+  const providers = signInProvidersOf(useSuspenseQuery(referenceQuery).data)
+  const { error } = Route.useSearch()
+  const [pending, setPending] = useState<SignInProvider | null>(null)
+  const [failure, setFailure] = useState('')
+  async function link(provider: SignInProvider) {
+    const failed = `Could not start linking ${SIGN_IN_PROVIDER_LABELS[provider]}. Try again.`
+    setPending(provider)
+    setFailure('')
+    const result = await authCall({
+      run: () => authClient.linkSocial({ provider, callbackURL: SETTINGS_PATH, errorCallbackURL: SETTINGS_PATH }),
+      refused: failed,
+      failed,
+    })
+    if ('error' in result) {
+      setFailure(result.error)
+      setPending(null)
+    }
+  }
+  if (providers.length < 2) return null
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-medium">Sign-in methods</h2>
+      <p className="text-sm text-muted-foreground">You can sign in with each linked method. Linking one never changes your name or email.</p>
+      <ul className="divide-y rounded-xl border">
+        {providers.map((provider) => (
+          <li key={provider} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <span className="inline-flex items-center gap-3 font-medium">
+              <ProviderMark provider={provider} />
+              {SIGN_IN_PROVIDER_LABELS[provider]}
+            </span>
+            {props.linked.includes(provider) ? (
+              <span className="text-sm text-muted-foreground">Linked</span>
+            ) : (
+              <Button variant="outline" disabled={pending !== null} aria-busy={pending === provider} onClick={() => void link(provider)}>
+                Link {SIGN_IN_PROVIDER_LABELS[provider]}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {(failure || error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {failure || `Linking failed (${error}). Try again, or sign in with that method to use its own account.`}
+        </p>
+      )}
     </section>
   )
 }
@@ -234,8 +262,26 @@ function ApiKeys(props: { keys: ReadonlyArray<typeof ApiKeySummary.Type> }) {
   )
 }
 
-/** Deletes the account in place. The server signs it out everywhere, so a full load of the home page drops every cached query. */
+/**
+ * Deletes the account in place. The server signs it out everywhere, so a full
+ * load of the home page drops every cached query. When Apple did not confirm
+ * that it stopped the account's Sign in with Apple, the page first says how
+ * to stop it (TN3194).
+ */
 function DeleteAccount() {
+  const [notice, setNotice] = useState<string | null>(null)
+  if (notice)
+    return (
+      <section className="space-y-3 border-t pt-6">
+        <h2 className="text-xl font-medium">Account deleted</h2>
+        <p role="alert" className="text-sm">
+          {notice}
+        </p>
+        <Button variant="outline" onClick={() => window.location.assign('/')}>
+          Continue
+        </Button>
+      </section>
+    )
   return (
     <section className="space-y-3 border-t pt-6">
       <h2 className="text-xl font-medium">Delete account</h2>
@@ -249,8 +295,10 @@ function DeleteAccount() {
         confirm="Delete account"
         pending="Deleting…"
         onConfirm={async () => {
-          await rpc((api) => api('account.delete', undefined))
-          window.location.assign('/')
+          const deleted = await rpc((api) => api('account.delete', undefined))
+          const appleNotice = appleRevokeNotice(deleted.appleSignIn)
+          if (appleNotice) setNotice(appleNotice)
+          else window.location.assign('/')
         }}
         trigger={
           <Button variant="outline" className="text-destructive">

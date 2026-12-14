@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Bot, Users } from 'lucide-react'
 
 const STEPS = [
-  { to: '/groups/create', icon: Users, title: 'Create a group', text: 'Share costs with a home, a trip or a partner. Invite people by their Google email.' },
+  { to: '/groups/create', icon: Users, title: 'Create a group', text: 'Share costs with a home, a trip or a partner. Invite people by their email.' },
   { to: '/agents', icon: Bot, title: 'Connect an agent', text: 'Let Claude, ChatGPT or another agent add expenses and read balances for you.' },
 ] as const
 

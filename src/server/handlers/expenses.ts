@@ -1,13 +1,15 @@
-import { Layer } from 'effect'
+import { Effect, Layer } from 'effect'
 import { todayUtc } from '../../shared/dates'
 import * as balances from '../balances'
 import * as expenses from '../expenses'
 import * as recurring from '../recurring'
-import { Api, publicRead, read, write } from '../rpc'
+import { Api, publicRead, read, SignIn, write } from '../rpc'
 
 export const ExpensesHandlers = Layer.mergeAll(
   Api.toLayerHandler('categories.list', () => publicRead((db) => expenses.listCategories(db))),
-  Api.toLayerHandler('reference.get', () => publicRead((db) => expenses.getReference(db))),
+  Api.toLayerHandler('reference.get', () =>
+    Effect.flatMap(SignIn, ({ providers }) => Effect.map(publicRead((db) => expenses.getReference(db)), (reference) => ({ ...reference, signInProviders: providers }))),
+  ),
   Api.toLayerHandler('expenses.detail', ({ groupId, expenseId }) =>
     read((db, principal) => expenses.getExpenseDetail(db, { principal, groupId, expenseId })),
   ),

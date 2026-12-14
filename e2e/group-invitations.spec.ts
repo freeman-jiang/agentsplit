@@ -8,22 +8,22 @@ async function addPerson(page: Page, data: { name: string; email?: string }) {
   await page.getByRole('button', { name: 'Add person' }).click()
   const row = page.getByRole('listitem').last()
   await row.getByPlaceholder('Name').fill(data.name)
-  if (data.email !== undefined) await row.getByPlaceholder('Google email (optional)').fill(data.email)
+  if (data.email !== undefined) await row.getByPlaceholder('Email (optional)').fill(data.email)
   return row
 }
 
-test('a group created with a Google email shows its invitation link once, and a bad email gets a clear error', async ({ page, context, baseURL }) => {
+test('a group created with an email shows its invitation link once, and a bad email gets a clear error', async ({ page, context, browser, baseURL }) => {
   const account = await seedNewAccount(context, baseURL ?? '')
   await page.goto('/groups/create')
   await page.getByLabel('Group name').fill('Flat with invitations')
   const kimRow = await addPerson(page, { name: 'Kim Example', email: 'Kim@Example.com' })
   // On a wide screen the name comes first, then the email, on one line.
   const nameBox = await kimRow.getByPlaceholder('Name').boundingBox()
-  const emailBox = await kimRow.getByPlaceholder('Google email (optional)').boundingBox()
+  const emailBox = await kimRow.getByPlaceholder('Email (optional)').boundingBox()
   expect(nameBox!.x).toBeLessThan(emailBox!.x)
   expect(emailBox!.y).toBe(nameBox!.y)
   const lee = await addPerson(page, { name: 'Lee Example' })
-  const leeEmail = lee.getByPlaceholder('Google email (optional)')
+  const leeEmail = lee.getByPlaceholder('Email (optional)')
 
   // The form checks each email before it saves, as an invite would.
   for (const [email, problem] of [
@@ -56,6 +56,15 @@ test('a group created with a Google email shows its invitation link once, and a 
   // One thing to copy: the link.
   await expect(kim.getByRole('button')).toHaveCount(1)
 
+  // Another account learns why the link does not work for it, and not the invited address.
+  const other = await browser.newContext()
+  await seedNewAccount(other, baseURL ?? '')
+  const otherPage = await other.newPage()
+  await otherPage.goto((await kim.locator('code').textContent()) ?? '')
+  await expect(otherPage.getByText('It is for another email address, or it expired, or an admin revoked it.')).toBeVisible()
+  await expect(otherPage.getByText('kim@example.com')).toHaveCount(0)
+  await other.close()
+
   await page.getByRole('link', { name: 'Open group' }).click()
   await expect(page).toHaveURL(/\/expenses$/)
   // Settings shows the person as invited; the link is not shown again.
@@ -68,7 +77,7 @@ test('a group created with a Google email shows its invitation link once, and a 
   // An invite from Settings shows the same panel: the link and one button to copy it.
   const leeSettings = people.getByRole('listitem', { name: 'Lee Example' })
   await leeSettings.getByRole('button', { name: 'Invite' }).click()
-  await leeSettings.getByLabel('Google email for Lee Example').fill('lee@example.com')
+  await leeSettings.getByLabel('Email for Lee Example').fill('lee@example.com')
   await leeSettings.getByRole('button', { name: 'Create invitation' }).click()
   await expect(leeSettings.locator('code')).toHaveText(new RegExp(`^${baseURL}/invite/[A-Za-z0-9_-]{43}$`))
   await expect(leeSettings.getByRole('button', { name: 'Copy link' })).toBeVisible()
@@ -92,11 +101,11 @@ test('the create form and the invitation links fit a 375 px screen without sidew
   const long = `${'a-very-long-google-account-name'.repeat(3)}@example.com`
   const row = await addPerson(page, { name: 'Kim Example', email: long })
   await addPerson(page, { name: 'Lee Example', email: 'lee@example.com' })
-  await row.getByPlaceholder('Google email (optional)').blur()
+  await row.getByPlaceholder('Email (optional)').blur()
   expect(await scrollsSideways(page)).toBe(false)
   // The name and the email each take the row's width on a phone.
   const name = await row.getByPlaceholder('Name').boundingBox()
-  const email = await row.getByPlaceholder('Google email (optional)').boundingBox()
+  const email = await row.getByPlaceholder('Email (optional)').boundingBox()
   expect(email!.y).toBeGreaterThan(name!.y)
 
   await page.getByRole('button', { name: 'Create group' }).click()

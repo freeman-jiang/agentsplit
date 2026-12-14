@@ -73,7 +73,7 @@ export function ClaudeCodeGuide(props: { endpoint: string; open?: boolean }) {
           In Claude Code, run <code>/mcp</code>, select <strong>agentsplit</strong>, and authenticate.
         </li>
         <li>
-          Sign in with Google and click <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> for read-only access.
+          Sign in to AgentSplit and click <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> for read-only access.
         </li>
       </ol>
     </Guide>
@@ -111,7 +111,7 @@ export function ChatGptGuide(props: { endpoint: string }) {
           <strong>Connect</strong> and <strong>Continue to AgentSplit</strong>.
         </li>
         <li>
-          Sign in with Google. Review the permissions and click <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> if you only want
+          Sign in to AgentSplit. Review the permissions and click <strong>Allow access</strong>. Uncheck <strong>Allow changes</strong> if you only want
           the agent to read.
         </li>
         <li>
@@ -164,7 +164,7 @@ export function ClaudeGuide(props: { endpoint: string }) {
           />
         </li>
         <li>
-          Click <strong>Connect</strong> if prompted. Sign in with Google, review the permissions, and click <strong>Allow access</strong>. Uncheck{' '}
+          Click <strong>Connect</strong> if prompted. Sign in to AgentSplit, review the permissions, and click <strong>Allow access</strong>. Uncheck{' '}
           <strong>Allow changes</strong> for read-only access.
         </li>
         <li>

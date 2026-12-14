@@ -11,6 +11,7 @@ export const testSettings = (over: Partial<AppSettings> = {}): AppSettings => ({
   googleIosClientId: undefined,
   googleClientSecret: 'test-google-secret',
   bootstrapEmail: undefined,
+  apple: undefined,
   perfInstrumentation: false,
   maintenance: false,
   receiptDownloads: { mode: 'stream' },

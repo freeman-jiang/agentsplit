@@ -18,7 +18,7 @@ import { groupIdOf, groupIdOfInput, groupNamedBy, groupRef, ID_IS_GROUP_URL, loc
 import { accessText, groupSnapshot, recordGroupEvent } from './activity'
 import { formatTotals, netsCte, totalsJson } from './balances'
 import { idempotent } from './idempotency'
-import { displayNames } from './people'
+import { accountName, displayNames } from './people'
 import { iso, textList } from './sql'
 
 /** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups are never deleted. */
@@ -192,10 +192,10 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
         LEFT JOIN memberships m ON m.group_id = g.id AND m.participant_id = p.id AND m.active
         LEFT JOIN "user" u ON u.id = m.user_id
         WHERE p.group_id = g.id), '[]') AS people,
-      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', m.role) ORDER BY m.created_at, u.id)
+      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', ${accountName(sql`u.name`)}, 'email', u.email, 'role', m.role) ORDER BY m.created_at, u.id)
         FROM memberships m JOIN "user" u ON u.id = m.user_id
         WHERE m.group_id = g.id AND m.active AND m.participant_id IS NULL), '[]') AS unbound,
-      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', m.role, 'participantId', m.participant_id)
+      coalesce((SELECT json_agg(json_build_object('userId', u.id, 'name', ${accountName(sql`u.name`)}, 'email', u.email, 'role', m.role, 'participantId', m.participant_id)
           ORDER BY m.created_at, u.id)
         FROM memberships m JOIN "user" u ON u.id = m.user_id WHERE m.group_id = g.id AND m.active), '[]') AS members,
       coalesce((SELECT json_agg(json_build_object('id', id, 'email', email, 'participantId', participant_id, 'participantName', participant_name,
@@ -677,10 +677,27 @@ async function resolveGroup(tx: Db, ref: string) {
   return result.rows[0]?.id ?? null
 }
 
-/** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable". */
+/**
+ * The one switch for a signed-in visitor whose email is not the invited one,
+ * while the invitation is still open. `name-address` names the invited address,
+ * so a person with two sign-ins (Apple and Google) knows which one to use; it
+ * discloses that address to whoever holds the link. `unavailable` says only
+ * that the invitation does not work, as before Apple. It stays `unavailable`,
+ * which discloses nothing, until the owner decides.
+ */
+const OPEN_INVITATION_FOR_ANOTHER_EMAIL: 'name-address' | 'unavailable' = 'unavailable'
+
+/** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable", but see the switch above. */
 export async function previewInvitation(db: Db, data: { principal: Principal; token: string }) {
   const invitation = await findInvitation(db, data.token)
-  if (!invitation || invitationProblem({ invitation, email: data.principal.email })) return { status: 'unavailable' as const }
+  if (!invitation) return { status: 'unavailable' as const }
+  if (invitationProblem({ invitation, email: data.principal.email })) {
+    // Open for its own address: the caller's email is the only problem.
+    const open = invitationProblem({ invitation, email: invitation.email }) === null
+    return open && OPEN_INVITATION_FOR_ANOTHER_EMAIL === 'name-address'
+      ? { status: 'other-account' as const, invitedEmail: invitation.email }
+      : { status: 'unavailable' as const }
+  }
   const [group] = await db.select({ kind: groups.kind, name: groups.name }).from(groups).where(eq(groups.id, invitation.groupId))
   if (!group) return { status: 'unavailable' as const }
   return { status: 'valid' as const, kind: group.kind, groupName: group.name, participantName: invitation.participantName ?? '' }

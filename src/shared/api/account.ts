@@ -4,7 +4,10 @@
 import { Schema } from 'effect'
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { LIMITS } from '../limits'
+import { APPLE_REVOCATIONS, SIGN_IN_PROVIDERS } from '../vocabulary'
 import { Id, NameInput, ReadError, WriteError } from './core'
+
+export const SignInProviderSchema = Schema.Literals(SIGN_IN_PROVIDERS)
 
 export const Profile = Schema.Struct({
   id: Schema.String,
@@ -30,6 +33,12 @@ export const ConnectedApp = Schema.Struct({
 
 export const Account = Schema.Struct({
   profile: Profile,
+  /**
+   * The providers that sign in to this account, in SIGN_IN_PROVIDERS order. The server
+   * always sends it; it is optional so that an iPhone app built on this contract still
+   * reads the answer of a server from before the field.
+   */
+  signInMethods: Schema.optionalKey(Schema.Array(SignInProviderSchema)),
   apiKeys: Schema.Array(ApiKeySummary),
   connections: Schema.Array(ConnectedApp),
 })
@@ -53,7 +62,8 @@ export class AccountApi extends RpcGroup.make(
   }),
   /** Deletes the signed-in person's account in place: "Deleted person", amounts kept (src/server/account.ts). */
   Rpc.make('account.delete', {
-    success: Schema.Struct({ deleted: Schema.Literal(true), groupsLeft: Schema.Number }),
+    /** `appleSignIn`: manual when the person must stop Sign in with Apple in their Apple Account settings. */
+    success: Schema.Struct({ deleted: Schema.Literal(true), groupsLeft: Schema.Number, appleSignIn: Schema.optionalKey(Schema.Literals(APPLE_REVOCATIONS)) }),
     error: WriteError,
   }),
   /** The client named on the consent page; null when it is unknown or disabled. */

@@ -12,7 +12,7 @@ import type { ExpenseKind, Recurrence, SplitMode } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
 import { actorName, attributionEvents, recordedActorName, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
-import { displayName } from './people'
+import { accountName, displayName } from './people'
 import { escapeLike, iso, isoMicro, textList } from './sql'
 
 /** The expense row's own fields: what a write sets, an unchanged edit compares and a recurring occurrence copies. */
@@ -40,7 +40,7 @@ export type DocumentState = StoredDocument & { receiptId: string | null; deleted
  * their saved order, or NULL when it has none.
  */
 const documentStatesJson = (expense: SQL) => sql`(SELECT json_agg(json_build_object('id', d.id, 'url', d.url, 'width', d.width, 'height', d.height,
-    'receiptId', r.id, 'deleted', CASE WHEN dr.receipt_id IS NULL THEN NULL ELSE json_build_object('by', du.name, 'at', ${iso(sql`dr.deleted_at`)}) END) ORDER BY d.position)
+    'receiptId', r.id, 'deleted', CASE WHEN dr.receipt_id IS NULL THEN NULL ELSE json_build_object('by', ${accountName(sql`du.name`)}, 'at', ${iso(sql`dr.deleted_at`)}) END) ORDER BY d.position)
   FROM expense_documents d
   LEFT JOIN receipts r ON r.group_id = ${expense}.group_id AND r.url = d.url
   LEFT JOIN deleted_receipts dr ON dr.receipt_id = r.id
@@ -52,7 +52,7 @@ const documentStatesJson = (expense: SQL) => sql`(SELECT json_agg(json_build_obj
  * Tombstone, or NULL when none is deleted. History snapshots name receipts by
  * URL, so readers look each one up here.
  */
-export const tombstonesJson = (group: SQL) => sql`(SELECT json_object_agg(r.url, json_build_object('by', u.name, 'at', ${iso(sql`d.deleted_at`)}))
+export const tombstonesJson = (group: SQL) => sql`(SELECT json_object_agg(r.url, json_build_object('by', ${accountName(sql`u.name`)}, 'at', ${iso(sql`d.deleted_at`)}))
   FROM deleted_receipts d JOIN receipts r ON r.id = d.receipt_id JOIN "user" u ON u.id = d.deleted_by
   WHERE r.group_id = ${group})`
 

@@ -307,7 +307,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                   }}
                 >
                   <label className="text-sm" htmlFor={`invite-${person.id}`}>
-                    Google email for {person.name}
+                    Email for {person.name}
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <Input
@@ -328,7 +328,7 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Only this Google account can join as {person.name}. The link expires in {LIMITS.invitationDays} days.
+                    Only the account with this email can join as {person.name}. The link expires in {LIMITS.invitationDays} days.
                   </p>
                 </form>
               )}

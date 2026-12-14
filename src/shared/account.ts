@@ -1,6 +1,7 @@
 // Pure account rules shared by the client and the server. No Effect import here:
 // the client bundle must stay free of the Effect runtime (docs/BUILDING.md).
 import { invitationTokenOfPath } from './paths'
+import type { AppleRevocation, SignInProvider } from './vocabulary'
 
 export const OAUTH_READ_SCOPE = 'agentsplit:read'
 export const OAUTH_WRITE_SCOPE = 'agentsplit:write'
@@ -57,3 +58,19 @@ export const DELETED_PERSON = 'Deleted person'
  * matches it, and the address frees the real one for a new account.
  */
 export const deletedAccountEmail = (userId: string) => `deleted-${userId}@agentsplit.invalid`
+
+/**
+ * What a person does when AgentSplit could not revoke their Sign in with Apple
+ * at deletion (TN3194): Apple keeps the sign-in until they stop it. The steps
+ * follow Apple's support article 102571.
+ */
+export const APPLE_MANUAL_REVOKE =
+  'Apple did not confirm that it stopped Sign in with Apple for AgentSplit. To stop it on an iPhone, open Settings, tap your name, tap Sign in with Apple, choose AgentSplit, tap Delete and confirm. On the web, sign in at account.apple.com, open Sign-In & Security, then Sign in with Apple.'
+
+/** What to show after a deletion: the steps to stop Sign in with Apple when Apple did not confirm it, otherwise nothing. */
+export const appleRevokeNotice = (appleSignIn: AppleRevocation | undefined): string | null =>
+  appleSignIn === 'manual' ? APPLE_MANUAL_REVOKE : null
+
+/** The sign-in providers of the reference data. A server from before the field, or no answer yet, means Google only. */
+export const signInProvidersOf = (reference: { readonly signInProviders?: readonly SignInProvider[] } | undefined): readonly SignInProvider[] =>
+  reference?.signInProviders ?? ['google']

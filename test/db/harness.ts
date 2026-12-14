@@ -8,6 +8,7 @@ import { user } from '../../db/schema/auth'
 import { createApp } from '~/server/main/app'
 import { MCP_TOOLS } from '~/server/mcp/tools'
 import { createAuth } from '~/server/auth/auth'
+import type { AppleSignIn } from '~/server/auth/apple'
 import type { Bucket } from '~/server/bucket'
 import type { AppSettings } from '~/server/core/config'
 import { makeDb } from '~/server/core/db'
@@ -33,27 +34,36 @@ export type Harness = Awaited<ReturnType<typeof startHarness>>
  * bucket and a stand-in SPA page. `connect` replaces the pool's connections,
  * and `assets` the SPA page.
  */
-export function testApp(data: { pool: Pool; settings?: AppSettings; bucket?: Bucket; connect?: () => Promise<PoolClient>; assets?: (request: Request) => Promise<Response> }) {
+export function testApp(data: {
+  pool: Pool
+  settings?: AppSettings
+  bucket?: Bucket
+  connect?: () => Promise<PoolClient>
+  assets?: (request: Request) => Promise<Response>
+  apple?: AppleSignIn
+}) {
   return createApp({
     config: data.settings ?? testSettings(),
     connect: data.connect ?? (() => data.pool.connect()),
     pool: makeDb(data.pool),
     bucket: data.bucket ?? fakeBucket().bucket,
     assets: data.assets ?? (async () => new Response('SPA page', { headers: { 'Content-Type': 'text/html' } })),
+    apple: data.apple ?? null,
   })
 }
 
 /**
  * `perf` turns on PERF_INSTRUMENTATION: each answer reports its statements
- * (perf.ts). `maintenance` turns on AGENTSPLIT_MAINTENANCE.
+ * (perf.ts). `maintenance` turns on AGENTSPLIT_MAINTENANCE. `apple` turns on
+ * Sign in with Apple.
  */
-export async function startHarness(options: { perf?: boolean; maintenance?: boolean } = {}) {
+export async function startHarness(options: { perf?: boolean; maintenance?: boolean; apple?: AppleSignIn } = {}) {
   const database = await testDatabase()
   const { pool, withDb } = database
   if (options.perf) instrumentPool(pool)
   const storage = fakeBucket()
   const settings = testSettings({ perfInstrumentation: options.perf ?? false, maintenance: options.maintenance ?? false })
-  const app = testApp({ pool, settings, bucket: storage.bucket })
+  const app = testApp({ pool, settings, bucket: storage.bucket, ...(options.apple ? { apple: options.apple } : {}) })
   /** One request through the app, as Bun.serve hands it over. */
   const fetch = (request: Request) => app.fetch(request)
   const mcp = mcpClient({ baseUrl: BASE, send: fetch })

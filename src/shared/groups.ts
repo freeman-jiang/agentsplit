@@ -74,8 +74,11 @@ export const trimmedName = (text: string) => {
   return name.length >= 1 && name.length <= LIMITS.nameMax ? name : null
 }
 
+/** The name shown for an account without one (Apple can sign in without a name). */
+export const UNNAMED_MEMBER = 'Member'
+
 /** The participant name taken from an account's name: trimmed and cut to LIMITS.nameMax, or "Member" when empty (P-GROUP-27, -30). */
-export const participantNameOf = (accountName: string) => accountName.trim().slice(0, LIMITS.nameMax) || 'Member'
+export const participantNameOf = (accountName: string) => accountName.trim().slice(0, LIMITS.nameMax) || UNNAMED_MEMBER
 
 /** An invitation email: something@something.something, without spaces. */
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

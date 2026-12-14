@@ -13,7 +13,31 @@ export type AuthSettings = {
   readonly googleIosClientId: string | undefined
   /** The verified email that may claim the groups created before accounts existed. */
   readonly bootstrapEmail: string | undefined
+  /** Sign in with Apple (auth/apple.ts); unset, the app has no Apple sign-in. */
+  readonly apple: AppleSettings | undefined
 }
+
+/** The five APPLE_* settings, all set or all unset. */
+export type AppleSettings = {
+  /** APPLE_TEAM_ID: the issuer of each client secret. */
+  readonly teamId: string
+  /** APPLE_KEY_ID: the ID of the Sign in with Apple key. */
+  readonly keyId: string
+  /** APPLE_PRIVATE_KEY: that key's PKCS #8 PEM text. It signs the client secrets. */
+  readonly privateKey: string
+  /** APPLE_SERVICES_ID: the web client, and the audience of Apple's notifications for a web-only sign-in. */
+  readonly servicesId: string
+  /** APPLE_APP_BUNDLE_ID: the iPhone app's client, and the audience of Apple's other notifications. */
+  readonly bundleId: string
+}
+
+const APPLE_SETTINGS = {
+  teamId: 'APPLE_TEAM_ID',
+  keyId: 'APPLE_KEY_ID',
+  privateKey: 'APPLE_PRIVATE_KEY',
+  servicesId: 'APPLE_SERVICES_ID',
+  bundleId: 'APPLE_APP_BUNDLE_ID',
+} as const satisfies Record<keyof AppleSettings, string>
 
 /** What the request handler uses (app.ts). */
 export type AppSettings = AuthSettings & {
@@ -44,9 +68,53 @@ export type ServerSettings = {
 
 type Env = Readonly<Record<string, string | undefined>>
 
+/**
+ * The Apple settings, or undefined when none is set. One set without the
+ * others stops the start, so a half-done setup never hides the Apple button.
+ * A settings file holds one line per value, so the key may write each line
+ * break as the two characters \ and n.
+ */
+function readApple(optional: (name: string) => string | undefined): AppleSettings | undefined {
+  const names = Object.values(APPLE_SETTINGS)
+  const set = names.filter((name) => optional(name) !== undefined)
+  if (set.length === 0) return undefined
+  const missing = names.filter((name) => optional(name) === undefined)
+  if (missing.length > 0) throw new Error(`Set ${missing.join(', ')}, or unset ${set.join(', ')}: the Apple settings are all set or all unset`)
+  const value = (key: keyof AppleSettings) => optional(APPLE_SETTINGS[key]) ?? ''
+  const privateKey = value('privateKey').replaceAll('\\n', '\n')
+  if (!privateKey.includes('-----BEGIN PRIVATE KEY-----')) throw new Error('Set APPLE_PRIVATE_KEY to the PEM text of the Sign in with Apple key')
+  return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId') }
+}
+
+const optionalIn = (env: Env) => (name: string) => env[name]?.trim() || undefined
+
+/**
+ * Checks BETTER_AUTH_SECRET for the server and the operator commands alike.
+ * Better Auth would encrypt with BETTER_AUTH_SECRETS instead, and the app's own
+ * token code (stored-tokens.ts) uses BETTER_AUTH_SECRET.
+ */
+function checkedSecret(data: { secret: string; optional: (name: string) => string | undefined }) {
+  if (data.secret.length < 32) throw new Error('Set BETTER_AUTH_SECRET to at least 32 characters')
+  if (data.optional('BETTER_AUTH_SECRETS')) throw new Error('Unset BETTER_AUTH_SECRETS: the server encrypts stored tokens with BETTER_AUTH_SECRET')
+  return data.secret
+}
+
+/**
+ * What the operator commands read besides DATABASE_URL (main/admin.ts): the
+ * auth secret, which decrypts the stored tokens, and the Apple settings,
+ * which revoke them. Each may be unset; the Apple settings need the secret.
+ */
+export function readOperatorSettings(env: Env): { readonly secret: string | undefined; readonly apple: AppleSettings | undefined } {
+  const optional = optionalIn(env)
+  const apple = readApple(optional)
+  const secret = optional('BETTER_AUTH_SECRET')
+  if (apple && !secret) throw new Error('Set BETTER_AUTH_SECRET: it decrypts the Apple tokens to revoke')
+  return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple }
+}
+
 /** The settings in `env`. Throws on the first missing or malformed one. */
 export function readSettings(env: Env): ServerSettings {
-  const optional = (name: string) => env[name]?.trim() || undefined
+  const optional = optionalIn(env)
   const required = (name: string) => {
     const value = optional(name)
     if (!value) throw new Error(`Set ${name}`)
@@ -63,8 +131,7 @@ export function readSettings(env: Env): ServerSettings {
 
   const baseUrl = required('BASE_URL')
   if (!URL.canParse(baseUrl)) throw new Error('Set BASE_URL to the public URL of the app, such as https://agentsplit.example')
-  const secret = required('BETTER_AUTH_SECRET')
-  if (secret.length < 32) throw new Error('Set BETTER_AUTH_SECRET to at least 32 characters')
+  const secret = checkedSecret({ secret: required('BETTER_AUTH_SECRET'), optional })
   const endpoint = required('S3_UPLOAD_ENDPOINT')
   // Streaming stays the default: it works when browsers cannot reach the storage, such as a Garage on an internal network.
   const downloads = optional('RECEIPT_DOWNLOADS') ?? 'stream'
@@ -78,6 +145,7 @@ export function readSettings(env: Env): ServerSettings {
       googleClientSecret: required('GOOGLE_CLIENT_SECRET'),
       googleIosClientId: optional('GOOGLE_IOS_CLIENT_ID'),
       bootstrapEmail: optional('AUTH_BOOTSTRAP_EMAIL'),
+      apple: readApple(optional),
       // Off in every deployment; only performance runs set it, as in the current app.
       perfInstrumentation: flag('PERF_INSTRUMENTATION'),
       maintenance: flag('AGENTSPLIT_MAINTENANCE'),

@@ -92,9 +92,18 @@ let
       cat "$file"
     '';
   };
-  # Deletes one account for a deletion request by mail (DEPLOYMENT.md, Account deletion),
-  # as the server's own user, so PostgreSQL's peer authentication gives it the
-  # app's role. Root runs it on the host.
+  # Runs an operator command of agentsplit-admin (src/server/main/admin.ts) as
+  # the server's own user, so PostgreSQL's peer authentication gives it the
+  # app's role, with the server's settings file for BETTER_AUTH_SECRET and the
+  # APPLE_* settings. Root runs it on the host.
+  runAdmin = command: ''
+    exec systemd-run --quiet --wait --pipe --collect \
+      --property=DynamicUser=yes --property=User=${cfg.database} \
+      --property=EnvironmentFile=${lib.escapeShellArg cfg.environmentFile} \
+      --setenv=DATABASE_URL=${lib.escapeShellArg "postgresql://${cfg.database}@/${cfg.database}?host=/run/postgresql"} \
+      ${lib.getExe' cfg.package "agentsplit-admin"} ${command}
+  '';
+  # Deletes one account for a deletion request by mail (DEPLOYMENT.md, Account deletion).
   deleteAccount = pkgs.writeShellApplication {
     name = "agentsplit-delete-account";
     runtimeInputs = [ pkgs.systemd ];
@@ -103,11 +112,15 @@ let
         echo "Usage: agentsplit-delete-account <email or user ID>" >&2
         exit 2
       fi
-      exec systemd-run --quiet --wait --pipe --collect \
-        --property=DynamicUser=yes --property=User=${cfg.database} \
-        --setenv=DATABASE_URL=${lib.escapeShellArg "postgresql://${cfg.database}@/${cfg.database}?host=/run/postgresql"} \
-        ${lib.getExe' cfg.package "agentsplit-admin"} delete-account "$1"
+      ${runAdmin ''delete-account "$1"''}
     '';
+  };
+  # Encrypts the stored OAuth refresh tokens and clears the other tokens, once,
+  # after a backup (DEPLOYMENT.md, Stored OAuth tokens).
+  protectOauthTokens = pkgs.writeShellApplication {
+    name = "agentsplit-protect-oauth-tokens";
+    runtimeInputs = [ pkgs.systemd ];
+    text = runAdmin "protect-oauth-tokens";
   };
   # Restarts a unit that runs but does not answer. systemd sees only that the
   # process exists: on 2026-11-24 the server ran for 19 minutes without an
@@ -368,6 +381,7 @@ in
         environment.systemPackages = [
           latestDump
           deleteAccount
+          protectOauthTokens
         ];
         systemd.tmpfiles.settings.agentsplit-backup.${cfg.backup.directory}.d = {
           user = "postgres";

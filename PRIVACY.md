@@ -1,6 +1,6 @@
 # AgentSplit privacy profile
 
-AgentSplit v2 runs a Bun server and PostgreSQL on the operator's own NixOS host, and keeps receipt images in Cloudflare R2. Google is used only for account sign-in (`openid`, `email`, `profile`). It does not receive expense data through this integration.
+AgentSplit v2 runs a Bun server and PostgreSQL on the operator's own NixOS host, and keeps receipt images in Cloudflare R2. Google and Apple are used only for account sign-in: Google with `openid`, `email` and `profile`, Apple with `name` and `email`. Neither receives expense data through this integration.
 
 The public pages `/privacy` and `/terms` are the short version for people. Keep them consistent with this file.
 
@@ -15,12 +15,13 @@ The contact address is `hello@agentsplit.net`.
 | Google Cloud | Runs the host and its database. |
 | Cloudflare | Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. |
 | Google sign-in | Authenticates people with `openid`, `email` and `profile`. |
+| Sign in with Apple | Authenticates people with `name` and `email`. AgentSplit asks it to revoke the sign-in when the account is deleted. |
 
 ## What is stored
 
 | Data | Contents |
 | --- | --- |
-| Accounts | Name, email, verified-email status and profile image from Google; the Google account link; sessions. |
+| Accounts | Name, email, verified-email status and profile image from Google; name and email from Apple, where the email can be a private relay address and the name can be missing; the Google and Apple account links, each with the provider's ID for the person; for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`, which deletion uses to revoke the sign-in; a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used; no access or ID tokens; sessions. |
 | Groups | Name, slug, currency, participants, memberships with roles and participant bindings, and invitations (email, hashed token, expiry). |
 | Expenses | Title, vendor, notes, amounts, payers, splits, category, dates, recurrence, and the receipt references. |
 | Receipts | The JPEG and PNG images that people and agents attach, with each image's size and the account that uploaded it. |
@@ -42,7 +43,7 @@ The contact address is `hello@agentsplit.net`.
 - Every group read and write requires active membership. The server checks it for the web app and for agents. A share URL alone grants no access.
 - Members can see the group's ledger, receipts, activity history, and the other members' names and email addresses. Admins also see pending invitations and manage membership.
 - An ungrouped expense is private to its original participants. Only they can see the expense, its receipts, its history and its repayments. It does not appear in the group list.
-- Invitations are bound to a Google-verified email, expire after 7 days, are single-use, and can be revoked. AgentSplit sends no email: admins copy invitation links and send them themselves.
+- Invitations are bound to an email that the sign-in provider verified, expire after 7 days, are single-use, and can be revoked. AgentSplit sends no email: admins copy invitation links and send them themselves.
 - API keys are hashed, owned by users, and act with the owner's live memberships and roles. Keys cannot open browser sessions or create more keys.
 - An OAuth connection gets only the scopes that the user allowed: `agentsplit:read` reads, `agentsplit:write` changes. The user can revoke a connection on `/settings/connections`.
 - Web and agent writes record the authenticated actor, independent of the payer and of who the balance view is for.
@@ -67,18 +68,18 @@ The contact address is `hello@agentsplit.net`.
 - Leaving or removing a member keeps their bookkeeping identity and history.
 - A revoked API key is deleted. A revoked OAuth connection keeps a revoked marker; its tokens and consent are deleted.
 - Unattached agent uploads are deleted after 25 hours.
-- A person deletes their account in Settings, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net` from the account's address, and the operator deletes the account within 30 days (DEPLOYMENT.md, Account deletion). Deletion refuses while the person is the only admin of a group with other members. The account keeps its row with the name "Deleted person"; its email, image, Google link, sessions, API keys, OAuth tokens, consents and connections are removed, and its memberships end. Expenses, payers, shares, receipts and the history stay, so the other members' balances do not change, and every view shows the person as "Deleted person". A later sign-in with the same Google account creates a new, empty account.
+- A person deletes their account in Settings, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net` from the account's address, and the operator deletes the account within 30 days (DEPLOYMENT.md, Account deletion). Deletion refuses while the person is the only admin of a group with other members. The account keeps its row with the name "Deleted person"; its email, image, Google and Apple links, the encrypted Apple token, sessions, API keys, OAuth tokens, consents and connections are removed, and its memberships end. After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token, the person is told how to stop Sign in with Apple in their Apple Account settings. Expenses, payers, shares, receipts and the history stay, so the other members' balances do not change, and every view shows the person as "Deleted person". A later sign-in with the same Google or Apple account creates a new, empty account.
 - People see and export their data with each group's CSV, JSON and receipt ZIP downloads, or ask the operator for a copy.
 - Local backups are kept for 60 days. restic keeps hourly, daily, weekly and 3 monthly snapshots of them, so deleted data can stay in an encrypted backup for up to about five months.
 
 ## External services and browser
 
 - v2 has no analytics, no exchange-rate lookups and no AI receipt or category features. Money stays in its own currency, with no conversion API. Better Auth telemetry is off.
-- The CSP allows scripts, styles, connections and images only from the instance, plus `data:` and `blob:` images. Google sign-in uses navigation to Google.
+- The CSP allows scripts, styles, connections and images only from the instance, plus `data:` and `blob:` images. Google and Apple sign-in use navigation to the provider; Apple returns with a form POST from its own origin.
 - A session cookie keeps people signed in. Local browser storage holds display preferences.
 - The service worker caches static application assets only, never private pages, API responses or receipts.
 - Building the image needs access to package and image registries. This document describes the source and the configuration. It is not a packet-capture audit of every dependency.
 
 ## Limits
 
-Connected agent providers process the data that a user authorizes them to read. Keep API keys in private client configuration, never in prompts or group notes. The operator, Google Cloud, Cloudflare, Google sign-in and agent providers each have their own administrative access and privacy rules. See [AUTH.md](AUTH.md) for the account flow.
+Connected agent providers process the data that a user authorizes them to read. Keep API keys in private client configuration, never in prompts or group notes. The operator, Google Cloud, Cloudflare, Google sign-in, Sign in with Apple and agent providers each have their own administrative access and privacy rules. See [AUTH.md](AUTH.md) for the account flow.
