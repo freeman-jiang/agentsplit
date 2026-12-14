@@ -25,9 +25,9 @@ export type AppleSettings = {
   readonly keyId: string
   /** APPLE_PRIVATE_KEY: that key's PKCS #8 PEM text. It signs the client secrets. */
   readonly privateKey: string
-  /** APPLE_SERVICES_ID: the web client. */
+  /** APPLE_SERVICES_ID: the web client, and the audience of Apple's notifications for a web-only sign-in. */
   readonly servicesId: string
-  /** APPLE_APP_BUNDLE_ID: the iPhone app's client, and the audience of Apple's notifications. */
+  /** APPLE_APP_BUNDLE_ID: the iPhone app's client, and the audience of Apple's other notifications. */
   readonly bundleId: string
 }
 

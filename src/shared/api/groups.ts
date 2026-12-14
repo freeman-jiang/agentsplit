@@ -138,8 +138,9 @@ export const AccessResult = Schema.Struct({
 
 /**
  * What the invite page shows. An invitation for another account names only
- * the invited address, so the person can sign in with that account or link
- * it. An unavailable invitation reveals nothing about its group.
+ * the invited address, so the person can sign in with that account; linking
+ * a sign-in never changes the account's email, so it does not help. An
+ * unavailable invitation reveals nothing about its group.
  */
 export const InvitationPreview = Schema.Union([
   Schema.Struct({
