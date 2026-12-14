@@ -59,7 +59,7 @@ struct ExpenseEditor: View {
                         VStack(alignment: .leading, spacing: 3) {
                             // The row's figure for the viewer, such as "you lent" over "$6.50" (expenseRowFigures).
                             Text(figures.personal.label).font(.caption).foregroundStyle(Color.muted)
-                            if let amount = figures.personal.amount { Text(Words.money(amount, state.currency)).font(.headline).monospacedDigit() }
+                            if let amount = figures.personal.amount { Text(Words.money(amount, state.currency)).figure(.lead) }
                             Text("Changes go to the group’s log.").font(.caption).foregroundStyle(Color.muted)
                         }.accessibilityIdentifier("summary")
                     }
@@ -103,7 +103,7 @@ struct ExpenseEditor: View {
             field("amount", result) {
                 HStack {
                     TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalInput, prompt: Text("0.00"))
-                        .keyboardType(.numbersAndPunctuation).font(.title3.weight(.semibold)).monospacedDigit()
+                        .keyboardType(.numbersAndPunctuation).figure(.field)
                         .accessibilityIdentifier("amount")
                     CurrencyChoice(currencies: app.reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
                 }
@@ -191,7 +191,7 @@ struct ExpenseEditor: View {
                 .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("share-" + person.id)
                 Spacer()
                 if selected, state.kind != .payment, let amount = result.preview?[person.id] {
-                    Text(Words.money(amount, state.currency)).font(.subheadline).monospacedDigit().foregroundStyle(Color.muted)
+                    Text(Words.money(amount, state.currency)).font(.subheadline).figure().foregroundStyle(Color.muted)
                         .accessibilityIdentifier("preview-" + person.id)
                 }
                 if let unit {

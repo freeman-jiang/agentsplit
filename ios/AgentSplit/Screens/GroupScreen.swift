@@ -276,22 +276,22 @@ struct ExpenseRow: View {
             if !size.isAccessibilitySize {
                 VStack(spacing: 1) {
                     Text(Words.month(expense.expenseDate, style: .short).uppercased()).font(.caption2.weight(.medium)).foregroundStyle(Color.muted)
-                    Text(day).font(.title3.weight(.medium)).monospacedDigit()
+                    Text(day).font(.title3.weight(.medium)).figure()
                 }.frame(minWidth: 33).accessibilityLabel(Words.day(expense.expenseDate))
             } else { Text(Words.day(expense.expenseDate)).font(.caption) }
             VStack(alignment: .leading, spacing: 4) {
                 if let vendor = expense.vendor, !vendor.isEmpty { Text(vendor).font(.caption).foregroundStyle(Color.muted) }
                 Text(expense.title).font(.body.weight(.medium)).lineLimit(2)
                 if let paid = row?.paid, let amount = paid.amount {
-                    Text(paid.label + " " + Words.money(amount, expense.currency)).font(.subheadline).foregroundStyle(Color.muted)
-                } else { Text(Words.money(expense.amount, expense.currency)) }
+                    Text(paid.label + " " + Words.money(amount, expense.currency)).font(.subheadline).figure().foregroundStyle(Color.muted)
+                } else { Text(Words.money(expense.amount, expense.currency)).figure() }
                 if let line = row?.attribution, !line.isEmpty { Text(line).font(.caption).foregroundStyle(Color.muted) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let figure = row?.personal {
                 VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                     Text(figure.label).font(.caption).foregroundStyle(Color.muted)
                     if let amount = figure.amount {
-                        Text(Words.money(amount, expense.currency)).font(.body.weight(.semibold)).monospacedDigit()
+                        Text(Words.money(amount, expense.currency)).figure(.lead)
                             .foregroundStyle(figure.tone == .positive ? Color.owed : figure.tone == .negative ? .owe : .ink)
                     }
                 }.layoutPriority(1)
@@ -335,7 +335,7 @@ private struct Settlements: View {
                             Text("\(group.name(transfer.from)) \(group.participantId == transfer.from ? "owe" : "owes") \(group.participantId == transfer.to ? "you" : group.name(transfer.to))")
                                 .font(.subheadline)
                             Text(Words.money(transfer.amount, bucket.currency) + " · " + bucket.currency.rawValue)
-                                .font(.headline).monospacedDigit()
+                                .figure(.lead)
                                 .foregroundStyle(transfer.from == group.participantId ? Color.owe : .ink)
                         }
                         if !size.isAccessibilitySize { Spacer() }
@@ -386,7 +386,7 @@ private struct BalanceTable: View {
                 if size.isAccessibilitySize || amount.count > 11 {
                     VStack(alignment: .leading) {
                         Text(group.name(row.participantId))
-                        Text(meaning + " " + amount).foregroundStyle(Color.tone(words.tone))
+                        Text(meaning + " " + amount).figure().foregroundStyle(Color.tone(words.tone))
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     HStack(spacing: 0) {
@@ -407,7 +407,7 @@ private struct BalanceTable: View {
         let show = left == (words.tone == .owe)
         let edge: Alignment = left ? .trailing : .leading
         let color = Color.tone(words.tone)
-        return Text(show ? amount : "").fontWeight(.medium).monospacedDigit().foregroundStyle(color)
+        return Text(show ? amount : "").fontWeight(.medium).figure().foregroundStyle(color)
             .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: edge)
             .background {

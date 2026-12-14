@@ -162,7 +162,7 @@ export function PaymentForm(
       {amount && /^\d/.test(amount) && from && to && from !== to && (
         <p className="text-sm text-muted-foreground">
           {labelsOf(participants).get(from)} pays {labelsOf(participants).get(to)}{' '}
-          {unsigned(amount.trim()) ? money(amount.trim(), currency) : ''}
+          {unsigned(amount.trim()) && <span className="num">{money(amount.trim(), currency)}</span>}
         </p>
       )}
     </form>

@@ -124,7 +124,7 @@ The Workers Free CPU limit no longer applies, but the rules stay: they keep the 
 
 - Parity with v1 or better. Port screens from v1's code, which Git keeps in the commit before the move of v2 to the root (`git show 746ec00^:src/app/<path>`, and `src/components`): the same fields, labels, order, empty states and access rules.
 - English only. Use the English text of v1's `messages/en-US.json` (`git show 746ec00^:messages/en-US.json`) for screens that v1 translates.
-- Use the UI kit in `src/client/ui/`, `cn` from `src/client/cn.ts`, and `money()` from `src/client/components/money.ts`. The color, radius and font tokens and the Tailwind theme that reads them live together in `src/client/styles.css`; there is no Tailwind config file.
+- Use the UI kit in `src/client/ui/`, `cn` from `src/client/cn.ts`, and `money()` from `src/client/components/money.ts`. Set every number by [NUMBERS.md](NUMBERS.md): the `num` utility on the web, `figure(_:)` on the iPhone. The color, radius and font tokens and the Tailwind theme that reads them live together in `src/client/styles.css`; there is no Tailwind config file.
 - Group pages render inside the shared layout in `src/client/routes/$group.tsx`. Never recreate the balance rail in a tab.
 
 ### Code

@@ -166,7 +166,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   id="amount"
                   inputMode="decimal"
                   placeholder="0.00"
-                  className="h-11 min-w-0 flex-1 text-xl! font-semibold tabular-nums placeholder:font-normal placeholder:text-muted-foreground/70"
+                  className="h-11 min-w-0 flex-1 text-xl! font-semibold num placeholder:font-normal placeholder:text-muted-foreground/70"
                   value={state.amount}
                   aria-invalid={!!shown('amount')}
                   onFocus={(e) => e.target.select()}
@@ -290,7 +290,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   </div>
                   <div className="flex items-center gap-3">
                     {selected && state.kind !== 'payment' && preview?.get(p.id) !== undefined && (
-                      <span className="text-sm tabular-nums text-muted-foreground" data-testid="share-preview">
+                      <span className="text-sm num text-muted-foreground" data-testid="share-preview">
                         {money(preview.get(p.id) ?? '0', state.currency)}
                       </span>
                     )}
@@ -461,7 +461,7 @@ function Summary(props: { state: FormState; names: ReadonlyMap<string, string>; 
   const people = Object.values(state.selected).filter(Boolean).length
   return (
     <aside className="hidden min-w-0 text-sm sm:block" aria-label="Expense total">
-      <p className={cn('text-xl font-semibold tabular-nums', !valid && 'text-muted-foreground')}>{amount}</p>
+      <p className={cn('text-xl font-semibold num', !valid && 'text-muted-foreground')}>{amount}</p>
       <p className="text-muted-foreground">
         {state.currency} · {payers || 'No payer yet'} · {people} {people === 1 ? 'person' : 'people'}
       </p>

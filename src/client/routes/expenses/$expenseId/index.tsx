@@ -119,7 +119,7 @@ function PrivateRepayments({ data }: { data: Context }) {
         .flatMap((page) => page.expenses)
         .map((payment) => (
           <Link key={payment.id} className="block text-sm underline" to="/expenses/$expenseId" params={{ expenseId: payment.id }}>
-            {payment.payers.map((p) => name(p.participantId)).join(', ')} paid {payment.shares.map((s) => name(s.participantId)).join(', ')} · {money(payment.amount, payment.currency)}
+            {payment.payers.map((p) => name(p.participantId)).join(', ')} paid {payment.shares.map((s) => name(s.participantId)).join(', ')} · <span className="num">{money(payment.amount, payment.currency)}</span>
           </Link>
         ))}
       {payments.hasNextPage && (
