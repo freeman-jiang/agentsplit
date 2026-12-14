@@ -72,7 +72,7 @@ import XCTest
         field.typeText(text)
     }
 
-    /// Scrolls the front screen up until the element is on screen: a Form makes its lower rows only when they scroll in.
+    /// Scrolls the front screen up until the element is on screen: a Form or a lazy list makes its lower rows only when they scroll in.
     @discardableResult
     func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         for _ in 0..<8 where !(element.exists && element.isHittable) {
@@ -196,6 +196,8 @@ final class Journeys: Journey {
         // Edit an expense from its detail page.
         app.segmentedControls.buttons["Expenses"].tap()
         // The list builds only the rows on screen, and on a phone Groceries can sit below the edge.
+        // Deposit back shows only on Expenses, so the list has loaded before the scroll starts.
+        wait(text("Deposit back"))
         tap(reveal(text("Groceries")))
         wait(app.staticTexts["entryAmount"])
         capture("12 Expense detail")
