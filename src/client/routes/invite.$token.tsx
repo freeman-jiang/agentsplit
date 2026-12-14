@@ -64,9 +64,11 @@ function InvitationPage() {
       ) : (
         <div className="space-y-3">
           <Alert>
-            <AlertDescription>You cannot use this invitation. It expired, or an admin revoked it.</AlertDescription>
+            <AlertDescription>
+              You cannot use this invitation with this account. It is for another email address, or it expired, or an admin revoked it.
+            </AlertDescription>
           </Alert>
-          <p className="text-sm">Ask for a new invitation link.</p>
+          <p className="text-sm">Sign in with the account that has the invited email. If you already use that account, ask for a new invitation link.</p>
         </div>
       )}
       <SwitchAccount token={token} />
