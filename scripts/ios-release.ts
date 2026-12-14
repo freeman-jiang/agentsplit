@@ -105,6 +105,9 @@ const profileXml = profileText.slice(profileText.indexOf('<?xml'), profileText.i
 const team = /<key>TeamIdentifier<\/key>\s*<array>\s*<string>([A-Z0-9]+)<\/string>/.exec(profileXml)?.[1]
 if (!team) throw new Error('The profile names no team.')
 if (plistString({ xml: profileXml, key: 'application-identifier' }) !== `${team}.${BUNDLE_ID}`) throw new Error(`The profile is not for ${BUNDLE_ID}.`)
+// The app signs in with Apple, and Apple refuses an entitlement that the profile does not grant.
+if (!/<key>com\.apple\.developer\.applesignin<\/key>/.test(profileXml))
+  throw new Error(`The profile "${PROFILE_NAME}" does not grant Sign in with Apple. Turn on the capability for ${BUNDLE_ID}, then make the profile again.`)
 
 const work = mkdtempSync(join(tmpdir(), 'agentsplit-release-'))
 chmodSync(work, 0o700)
@@ -122,6 +125,7 @@ try {
   <key>application-identifier</key><string>${team}.${BUNDLE_ID}</string>
   <key>com.apple.developer.team-identifier</key><string>${team}</string>
   <key>get-task-allow</key><false/>
+  <key>com.apple.developer.applesignin</key><array><string>Default</string></array>
   <key>beta-reports-active</key><true/>
 </dict>
 </plist>

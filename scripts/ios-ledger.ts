@@ -15,6 +15,7 @@ import { afterPeopleSaved, reopensAfterSave } from '../src/client/routes/$group/
 import { activityParts, DATE_GROUPS, dateGroup } from '../src/client/components/log/activity-text'
 import { DATE_GROUPS as LIST_GROUPS, dateGroup as listGroup } from '../src/client/routes/$group/-date-groups'
 import { formatDay, formatMoment, formatMonth, localDate } from '../src/client/dates'
+import { appleRevokeNotice, signInProvidersOf } from '../src/shared/account'
 import { titleWithVendor } from '../src/shared/history'
 import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
 import { todayUtc } from '../src/shared/dates'
@@ -57,6 +58,8 @@ const calls: BridgeCalls = {
     const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)) })
     return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
   },
+  signInProviders: (data) => signInProvidersOf(data),
+  appleNotice: (data) => appleRevokeNotice(data.appleSignIn),
   alreadySaved: (data) => alreadySavedText(data.noun),
   totalNotes: (data) => totalBalanceNotes(data),
   afterPeopleSaved: (data) => afterPeopleSaved(data),

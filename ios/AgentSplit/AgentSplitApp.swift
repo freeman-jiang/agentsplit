@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 @main
@@ -65,6 +66,7 @@ private struct Root: View {
     var body: some View {
         content
             .task { await session.restore() }
+            .task { await session.watchAppleRevocation() }
             .onChange(of: session.state) { _, state in
                 if case .signedIn(let me) = state, let client = session.client, let reference = session.reference {
                     app = AppState(client: client, me: me, reference: reference)
@@ -99,7 +101,10 @@ private struct SignIn: View {
     let session: Session
     let message: String?
     @Environment(\.webAuthenticationSession) private var browser
+    @Environment(\.colorScheme) private var colorScheme
     @State private var working = false
+    /// The raw nonce of the Apple request in flight; Apple gets its SHA-256.
+    @State private var appleNonce = ""
 
     var body: some View {
         VStack(spacing: 24) {
@@ -109,6 +114,8 @@ private struct SignIn: View {
             Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
             Spacer()
             if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
+            // Only a server with Apple sign-in lists Apple, so the button can always work.
+            if session.signInProviders.contains(.apple) { apple }
             Button {
                 Task {
                     working = true
@@ -121,8 +128,27 @@ private struct SignIn: View {
                     Text("Continue with Google")
                 }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
             }.buttonStyle(Pill()).disabled(working).accessibilityIdentifier("signIn")
-            Text("Use the Google account of your AgentSplit account.")
+            Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-        }.padding(30)
+        }
+        .padding(30)
+        .task { await session.loadSignInProviders() }
+    }
+
+    private var apple: some View {
+        SignInWithAppleButton(.continue) { request in
+            let nonce = GoogleSignIn.random()
+            appleNonce = nonce
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = nonce.sha256Hex
+        } onCompletion: { result in
+            Task {
+                working = true
+                defer { working = false }
+                await session.signIn(apple: result, nonce: appleNonce)
+            }
+        }
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .frame(height: 44).clipShape(Capsule()).disabled(working).accessibilityIdentifier("signInApple")
     }
 }

@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import { expect, it } from 'vitest'
+import { APPLE_MANUAL_REVOKE } from '../src/shared/account'
 
 async function bundle() {
   const context: { localStorage: object; AgentSplit?: { call: (name: string, argument: string) => string } } = {
@@ -82,4 +83,21 @@ it('words a not-found error for an entity that only the server knows', async () 
   expect(call('failure', { error: { _tag: 'NotFound', entity: 'futureThing', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
   // A name that an object inherits is not an entry of the table either.
   expect(call('failure', { error: { _tag: 'NotFound', entity: 'constructor', message: '' }, write: false })).toEqual({ kind: 'refused', message: 'Not found' })
+})
+
+it('offers Sign in with Apple only when the server lists it', async () => {
+  const call = await bundle()
+  expect(call('signInProviders', { signInProviders: ['google', 'apple'] })).toEqual(['google', 'apple'])
+  expect(call('signInProviders', { signInProviders: ['google'] })).toEqual(['google'])
+  // A server from before the field, or no answer at all: no Apple button that cannot work.
+  expect(call('signInProviders', {})).toEqual(['google'])
+})
+
+it('says how to stop Sign in with Apple only when Apple did not confirm it after a deletion', async () => {
+  const call = await bundle()
+  expect(call('appleNotice', { appleSignIn: 'manual' })).toBe(APPLE_MANUAL_REVOKE)
+  expect(call('appleNotice', { appleSignIn: 'revoked' })).toBeNull()
+  expect(call('appleNotice', { appleSignIn: 'none' })).toBeNull()
+  // A server from before the field.
+  expect(call('appleNotice', {})).toBeNull()
 })

@@ -8,7 +8,7 @@ The app shares three things with the web client. It copies none of them.
 
 1. **The API.** The app calls `/api/rpc` with the web client's Effect RPC JSON protocol. `Generated/Contract.swift` holds a Swift type for every procedure, payload, answer and declared error in `src/shared/api`. `scripts/ios-contract.ts` writes it from the Effect schemas. A new value in a closed list (a currency, an activity type, a union member) decodes as an unknown value, so an older app keeps working. The client records each unknown value while it decodes an answer. Before it returns an answer with an unknown currency, it reads `reference.get` again and registers the currency in the bundle. The editor opens only entries whose kind, split mode and repeat rule the bundle supports (the `supported` bridge call).
 2. **The form and display rules.** `Ledger.js` is the web client's own TypeScript, bundled by `scripts/build-ios.ts` from `scripts/ios-ledger.ts`. JavaScriptCore runs it. It holds the expense form state and its edits, the checks, the split preview, the RPC payload, the payment form, the money and balance texts, the expense row figures, the Log wording, the date headings and the error texts. `scripts/ios-bridge.ts` declares each call's types, and the Swift types come from those declarations. SwiftUI owns every screen and control.
-3. **The session.** The app signs in with Google and gets a Better Auth session, like the web client. It sends the session cookie and the app's `Origin` on each request. The server treats it as the web client: the same checks, limits and history source.
+3. **The session.** The app signs in with Apple or Google and gets a Better Auth session, like the web client. It sends the session cookie and the app's `Origin` on each request. The server treats it as the web client: the same checks, limits and history source.
 
 The rules that stay in Swift are layout, navigation and the Keychain.
 
@@ -68,6 +68,22 @@ Sign-in needs a Google Auth Platform client of type **iOS** for the bundle ID `n
 
 The app opens Google in the system authentication sheet with PKCE. It sends the ID token to `/api/auth/sign-in/social` and keeps the session cookie in the Keychain, for this device only. The sheet returns on the client's reversed-ID scheme, so the app registers no URL type. Without a client ID, the sign-in button says that sign-in is not set up.
 
+## Sign in with Apple
+
+The app shows the Apple button only when the server lists Apple in `reference.get` (the `signInProviders` bridge call, the web's own rule). The sign-in screen reads the reference data before a session exists. Without an answer, or from a server older than the field, it shows only Google, so the app never shows a button that cannot work. App Store review asks for the Apple button next to Google sign-in, so the server needs Apple on before a public release. The app uses `AuthenticationServices` and asks for the name and the email.
+
+1. Turn on the Sign in with Apple capability for `net.agentsplit.ios` in the Apple Developer account, then make the App Store profile again. `scripts/ios-release.ts` adds the entitlement `com.apple.developer.applesignin` and stops if the profile does not grant it.
+2. Set the five `APPLE_*` settings on the server (DEPLOYMENT.md). `APPLE_APP_BUNDLE_ID` is the bundle ID, so the server accepts the app's ID tokens. Without them, the app shows no Apple button.
+
+The sign-in has these steps:
+
+1. The app makes a random nonce and sends its SHA-256 to Apple.
+2. It posts the ID token, the raw nonce and the name to `/api/auth/sign-in/social`. The server hashes the nonce and compares it. Apple sends the name only at the first sign-in, so the Keychain keeps it with the Apple user ID until the server accepts a sign-in. The app sends a kept name only with the same Apple user.
+3. In its own task, so the sign-in does not wait, it posts the authorization code to `/api/auth/apple/authorization-code`. The server trades the code for a refresh token and revokes it when the account is deleted. Without an answer, or after a server error, the app tries again after 3 and 10 seconds; Apple's code lasts five minutes. A refusal is final. A failure does not stop the sign-in, and the app logs it. Without a refresh token the server cannot revoke, so the deletion answer says so, and the app then shows how to stop Sign in with Apple in the Apple Account settings.
+4. It keeps the Apple user ID in the Keychain with the session. At each launch it asks Apple for the credential state, and it signs out when the state is revoked or not found. It also signs out when Apple posts `credentialRevokedNotification` while the app runs.
+
+`ios/AgentSplit.entitlements` grants the same entitlement to Xcode builds. A device build needs a profile that grants the capability.
+
 ## Release
 
 The App Store build has the bundle ID `net.agentsplit.ios` and the App Store profile "AgentSplit App Store". `scripts/ios-release.ts` signs an unsigned build and uploads it to TestFlight. The build comes from Linux with xtool, or from a Mac with Xcode. The distribution key never goes to the Mac.
@@ -111,7 +127,6 @@ Apple's API cannot create an App Store Connect app record, so the record is crea
 - Private (ungrouped) expenses, and the dashboard feed across groups.
 - Joining a group from an invitation link, member roles, and linking a member to a person.
 - Exports, the full statistics page, the history views, API keys and agent connections.
-- Sign in with Apple. App Store review asks for it next to Google sign-in; internal TestFlight does not.
 - The collected data types in `PrivacyInfo.xcprivacy` and the App Store privacy details. Both wait for a public release.
 
 The app uses the existing mark and the Geist Serif font. See [the font license](AgentSplit/OFL.txt).
