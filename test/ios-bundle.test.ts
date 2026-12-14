@@ -120,3 +120,16 @@ it('asks for an update only when the published builds are readable and newer', a
   for (const bound of ['', 'latest', '1.261201.1000 ', '-1', '1..2', '1.2.3.4']) expect(prompt('1.261130.2359', bound, bound)).toEqual(none)
   for (const build of ['', 'dev', '1.0-beta']) expect(prompt(build, '1.261201.1000', '1.261210.1000')).toEqual(none)
 })
+
+// A date in a format that this bundle cannot read would stop the app (Ledger.must),
+// so it shows as the server's text. Today's formats still read as before.
+it('shows a date or time that it cannot read as the server sent it', async () => {
+  const call = await bundle()
+  expect(call('day', { date: '2026-12-13' })).toBe('Dec 13, 2026')
+  expect(call('moment', { time: '2026-12-13T12:00:00.000Z' })).toMatch(/^Dec 13, 2026, \d{1,2}:00 [AP]M$/)
+  expect(call('day', { date: '13.12.2026' })).toBe('13.12.2026')
+  expect(call('month', { month: 'December 2026', style: 'shortYear' })).toBe('December 2026')
+  expect(call('moment', { time: 'yesterday' })).toBe('yesterday')
+  const [activity] = call('activities', [{ id: 'a', type: 'expense_created', time: 'soon', actorName: 'Ana', expenseTitle: 'Rent' }]) as [{ date: string; time: string }]
+  expect(activity).toMatchObject({ date: 'soon', time: 'soon' })
+})

@@ -33,7 +33,7 @@ These changes need the three steps:
 
 ### Never allowed
 
-- Change the format of an existing value: dates (`YYYY-MM-DD`), times (ISO 8601 in UTC), decimal amounts as exact strings in major units, IDs. The type stays a string, so no check finds the change, and the app's bundled rules (`Ledger.js`) read the old format. Add a new field instead.
+- Change the format of an existing value: dates (`YYYY-MM-DD`), times (ISO 8601 in UTC), decimal amounts as exact strings in major units, IDs. The type stays a string, so no check finds the change, and the app's bundled rules (`Ledger.js`) read the old format. Add a new field instead. A date or time that the bundle cannot read shows as the server's raw text, so the app does not stop, but the screen is wrong.
 - Change what an existing value means, such as the sign of a net balance or the unit of an amount.
 - Change the RPC envelope: the request body that `Client.swift` sends, and the `Exit`, `Success`, `Failure` and `Fail` shapes that it reads. `test/db/rpc-envelope.test.ts` holds them.
 - Rename the session cookie, or change `BETTER_AUTH_SECRET` (AUTH.md). Every installed app keeps its session cookie by name.
