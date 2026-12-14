@@ -4,8 +4,9 @@ import type { CurrencyCode } from '~/shared/currencies'
 import { magnitude, netLabel, netTone } from './net'
 
 /**
- * The caller's total per currency, a label over a large amount: the Dashboard
- * balance and the Groups balance. A zero total reads "Net balance", in ink.
+ * The caller's total per currency, a large amount over its label: the Dashboard
+ * balance and the Groups balance. The amount leads at the left edge, so it never
+ * moves with the length of the label. A zero total reads "Net balance", in ink.
  */
 export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency: CurrencyCode; readonly net: string }> }) {
   return (
@@ -13,12 +14,12 @@ export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency:
       {props.totals.map(({ currency, net }) => {
         const tone = netTone(net)
         return (
-          <li key={currency} className="max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-2 sm:space-y-1" data-currency={currency}>
-            <p className="text-xs text-muted-foreground max-sm:text-sm">
-              {tone === 'zero' ? 'Net balance' : netLabel(net, 'you')} · {currency}
-            </p>
+          <li key={currency} className="space-y-1" data-currency={currency}>
             <p className={cn('text-3xl font-semibold num sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
               {money(magnitude(net), currency)}
+            </p>
+            <p className="text-sm text-muted-foreground sm:text-xs">
+              {tone === 'zero' ? 'Net balance' : netLabel(net, 'you')} · {currency}
             </p>
           </li>
         )
