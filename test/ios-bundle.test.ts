@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import { expect, it } from 'vitest'
 import { APPLE_MANUAL_REVOKE } from '../src/shared/account'
+import { formatDay, formatMoment, formatMonth } from '../src/client/dates'
 import { UPDATE_RECOMMENDED, UPDATE_REQUIRED } from '../src/shared/clients'
 
 async function bundle() {
@@ -122,14 +123,19 @@ it('asks for an update only when the published builds are readable and newer', a
 })
 
 // A date in a format that this bundle cannot read would stop the app (Ledger.must),
-// so it shows as the server's text. Today's formats still read as before.
+// so it shows as the server's text. Today's formats still read as the web reads them,
+// in the device's time zone.
 it('shows a date or time that it cannot read as the server sent it', async () => {
   const call = await bundle()
-  expect(call('day', { date: '2026-12-13' })).toBe('Dec 13, 2026')
-  expect(call('moment', { time: '2026-12-13T12:00:00.000Z' })).toMatch(/^Dec 13, 2026, \d{1,2}:00 [AP]M$/)
+  const time = '2026-12-13T12:00:00.000Z'
+  expect(call('day', { date: '2026-12-13' })).toBe(formatDay('2026-12-13'))
+  expect(call('month', { month: '2026-12', style: 'shortYear' })).toBe(formatMonth('2026-12', 'shortYear'))
+  expect(call('moment', { time })).toBe(formatMoment.dateTime(time))
+  const [known] = call('activities', [{ id: 'a', type: 'create_expense', time, actorName: 'Ana', expenseTitle: 'Rent' }]) as [{ date: string; time: string }]
+  expect(known).toMatchObject({ date: formatMoment.date(time), time: formatMoment.time(time) })
   expect(call('day', { date: '13.12.2026' })).toBe('13.12.2026')
   expect(call('month', { month: 'December 2026', style: 'shortYear' })).toBe('December 2026')
   expect(call('moment', { time: 'yesterday' })).toBe('yesterday')
-  const [activity] = call('activities', [{ id: 'a', type: 'expense_created', time: 'soon', actorName: 'Ana', expenseTitle: 'Rent' }]) as [{ date: string; time: string }]
-  expect(activity).toMatchObject({ date: 'soon', time: 'soon' })
+  const [unreadable] = call('activities', [{ id: 'a', type: 'create_expense', time: 'soon', actorName: 'Ana', expenseTitle: 'Rent' }]) as [{ date: string; time: string }]
+  expect(unreadable).toMatchObject({ date: 'soon', time: 'soon' })
 })
