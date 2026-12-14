@@ -33,7 +33,10 @@ export function closing(source: string, from: number): number {
   return source.length
 }
 
-/** The source with each comment, and the content of each string, blanked to spaces, so offsets and lines stay. */
+/**
+ * The source with each comment, and the literal text of each string, blanked to spaces, so offsets
+ * and lines stay. The code inside a string's `\(...)` stays, because it can set a font too.
+ */
 export function swiftCode(source: string): string {
   let code = ''
   for (let i = 0; i < source.length; ) {
@@ -43,9 +46,27 @@ export function swiftCode(source: string): string {
       i++
       continue
     }
-    const skipped = source.slice(i, end)
-    const quote = skipped.startsWith('"')
-    code += skipped.replace(/[^\n]/g, (char, at: number) => (quote && (at === 0 || at === skipped.length - 1) ? char : ' '))
+    const blank = (text: string) => text.replace(/[^\n]/g, ' ')
+    if (source[i] !== '"') {
+      code += blank(source.slice(i, end))
+      i = end
+      continue
+    }
+    const quotes = source.startsWith('"""', i) ? 3 : 1
+    code += source.slice(i, i + quotes)
+    let j = i + quotes
+    while (j < end - quotes) {
+      if (source.startsWith('\\(', j)) {
+        const close = closing(source, j + 1)
+        code += '  ' + swiftCode(source.slice(j + 2, close - 1)) + ' '
+        j = close
+      } else {
+        const step = source[j] === '\\' ? 2 : 1
+        code += blank(source.slice(j, j + step))
+        j += step
+      }
+    }
+    code += source.slice(j, end)
     i = end
   }
   return code

@@ -70,7 +70,8 @@ extension UIFont.TextStyle {
     /// font of this size scales with Dynamic Type as the style does.
     var defaultSize: CGFloat { Self.defaultSizes[self] ?? Self.size(of: self) }
 
-    private static let defaultSizes = Dictionary(uniqueKeysWithValues: Font.TextStyle.allCases.map { ($0.uiKit, size(of: $0.uiKit)) })
+    /// A style that a later iOS adds maps to Body, as Body does, so a repeated style keeps one size.
+    private static let defaultSizes = Dictionary(Font.TextStyle.allCases.map { ($0.uiKit, size(of: $0.uiKit)) }, uniquingKeysWith: { first, _ in first })
 
     private static func size(of style: UIFont.TextStyle) -> CGFloat {
         UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
@@ -105,8 +106,8 @@ extension UIFont {
 /// segmented pickers and the search field. Alerts, dialogs, menus, the keyboard and Apple's sign-in
 /// button keep the system font, because the system draws them. The bars and the pickers have a
 /// fixed height, so their text grows with the text size only up to a cap.
-/// UIKit applies these to the controls that it makes after the call, so the app calls it again
-/// when the text size changes.
+/// UIKit applies these settings only to the controls that it makes after the call. So the app
+/// calls adoptGeistInUIKit() again when the text size changes.
 @MainActor func adoptGeistInUIKit() {
     let bar = UINavigationBarAppearance()
     bar.titleTextAttributes = [.font: UIFont.sans(.headline, .semibold, maximum: 22)]

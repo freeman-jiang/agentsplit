@@ -30,10 +30,12 @@ export function postScriptName(file: string): string {
     for (let entry = 0; entry < font.readUInt16BE(table + 2); entry++) {
       const at = table + 6 + entry * 12
       if (font.readUInt16BE(at + 6) !== 6) continue
-      const [platform, length, offset] = [font.readUInt16BE(at), font.readUInt16BE(at + 8), font.readUInt16BE(at + 10)]
+      const [platform, encoding, length, offset] = [0, 2, 8, 10].map((field) => font.readUInt16BE(at + field)) as [number, number, number, number]
       const bytes = font.subarray(strings + offset, strings + offset + length)
-      // Windows names are UTF-16 big-endian; Macintosh names are one byte per character.
-      return platform === 3 ? Buffer.from(bytes).swap16().toString('utf16le') : bytes.toString('latin1')
+      // Unicode and Windows names are UTF-16 big-endian. Macintosh Roman names are one byte per
+      // character, which is ASCII for a PostScript name. The parser skips other encodings.
+      if ((platform === 0 || platform === 3) && length % 2 === 0) return Buffer.from(bytes).swap16().toString('utf16le')
+      if (platform === 1 && encoding === 0) return bytes.toString('latin1')
     }
     break
   }

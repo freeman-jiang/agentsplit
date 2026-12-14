@@ -31,12 +31,20 @@ import XCTest
     /// Geist's digits are proportional, so equal widths of "1111" and "0000" show that a figure has tabular digits.
     func testFiguresHaveTabularDigitsInGeistSans() {
         XCTAssertNotEqual(width(Text("1111").font(.sans(.title, .semibold))), width(Text("0000").font(.sans(.title, .semibold))), accuracy: 0.5)
-        for role in [Figure.hero, .title, .field, .lead] {
-            XCTAssertEqual(width(Text("1111").figure(role)), width(Text("0000").figure(role)), accuracy: 0.01, "\(role)")
-            // The View form sets the role on the text inside a container.
-            XCTAssertEqual(width(VStack { Text("1111") }.figure(role)), width(VStack { Text("0000") }.figure(role)), accuracy: 0.01, "\(role)")
+        func tabular<V: View>(_ label: String, _ figure: (String) -> V) {
+            let ones = width(figure("1111"))
+            XCTAssertGreaterThan(ones, 0, label)
+            XCTAssertEqual(ones, width(figure("0000")), accuracy: 0.01, label)
         }
-        XCTAssertEqual(width(Text("1111").font(.sans(.caption)).figure()), width(Text("0000").font(.sans(.caption)).figure()), accuracy: 0.01)
+        for role in [Figure.hero, .title, .field, .lead] {
+            tabular("Text \(role)") { Text($0).figure(role) }
+            // The View form sets the role on the text inside a container.
+            tabular("View \(role)") { digits in VStack { Text(digits) }.figure(role) }
+        }
+        // An inline figure keeps the font around it, or takes the Body style when there is none.
+        tabular("Text inline") { Text($0).font(.sans(.caption)).figure() }
+        tabular("View inline") { digits in VStack { Text(digits) }.font(.sans(.caption)).figure() }
+        tabular("View inline, no font") { digits in VStack { Text(digits) }.figure() }
     }
 
     /// A Geist font follows Dynamic Type: the largest accessibility size sets it larger, also at a size of its own.

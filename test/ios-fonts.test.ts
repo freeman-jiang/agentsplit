@@ -50,8 +50,8 @@ const SYSTEM_FONT = [
   /\.(?:fontWeight|fontWidth|fontDesign|bold|italic|monospaced)\(/g,
   /\.weight\(\s*\.(?:ultraLight|thin|light|regular|medium|semibold|bold|heavy|black)\b/g,
 ]
-// UIKit fonts and the font of the environment, which only the chokepoint sets.
-const OUTSIDE_CHOKEPOINT = [/\bUIFont\b/g, /\\\.font\b/g]
+// UIKit fonts, custom fonts and the font of the environment, which only the chokepoint sets.
+const OUTSIDE_CHOKEPOINT = [/\bUIFont\b/g, /\.custom\(/g, /\\\.font\b/g]
 
 const line = (code: string, offset: number) => code.slice(0, offset).split('\n').length
 
@@ -65,7 +65,12 @@ function selfStyledViews(code: string): number[] {
     if (code[end] === '(') end = closing(code, end)
     const body = /^\s*\{/.exec(code.slice(end))
     if (body) end = closing(code, end + body[0].length - 1)
-    return /^\s*\.font\(/.test(code.slice(end)) ? [] : [match.index]
+    // The modifiers on the label, in any order: `.name(...)` after `.name(...)`.
+    for (let modifier = /^\s*\.(\w+)\(/.exec(code.slice(end)); modifier; modifier = /^\s*\.(\w+)\(/.exec(code.slice(end))) {
+      if (modifier[1] === 'font') return []
+      end = closing(code, end + modifier[0].length - 1)
+    }
+    return [match.index]
   })
   return [...labels, ...[...code.matchAll(/\bContentUnavailableView\(\s*"/g)].map((match) => match.index)]
 }
