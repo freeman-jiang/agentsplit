@@ -19,7 +19,7 @@ if [ -z "${APPLE_PROXY_URL:-}" ]; then
   exit 0
 fi
 code=$(printf 'x-apple-relay-secret: %s\n' "${APPLE_PROXY_SECRET:-}" |
-  curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H @- "$APPLE_PROXY_URL/auth/keys") || exit 10
+  curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H @- -- "${APPLE_PROXY_URL%/}/auth/keys") || exit 10
 case "$code" in
   200) exit 0 ;;
   403) exit 11 ;;

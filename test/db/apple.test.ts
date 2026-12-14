@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as auth from '../../db/schema/auth'
 import { APPLE_MANUAL_REVOKE } from '~/shared/account'
 import { APPLE_ISSUER, APPLE_REVOKE_URL, APPLE_TOKEN_URL, appleRevoker, startAppleSignIn, type AppleSignIn } from '~/server/auth/apple'
-import { APPLE_RELAY_SECRET_HEADER, installAppleFetch } from '~/server/auth/apple-fetch'
+import { APPLE_FETCH_TIMEOUT_MS, APPLE_RELAY_SECRET_HEADER, installAppleFetch } from '~/server/auth/apple-fetch'
 import { accessText } from '~/server/activity'
 import { sessionPrincipal } from '~/server/auth/session'
 import { openToken, protectStoredTokens, sealToken } from '~/server/auth/stored-tokens'
@@ -52,8 +52,10 @@ const answerKeys = () => {
   keysAnswer = () => Response.json(appleJwks)
 }
 let appleJwks: { keys: object[] }
-/** Each request that left for Apple or for the relay, with the relay secret it carried. */
-const outbound: { url: string; relaySecret: string | null }[] = []
+/** Each request that left for Apple or for the relay, with the relay secret and redirect mode it carried. */
+const outbound: { url: string; relaySecret: string | null; redirect: RequestRedirect | undefined }[] = []
+/** The relay secret of each request for Google's keys. */
+const googleSecrets: (string | null)[] = []
 /** A stand-in that answers when `signal` fires, as a host that cannot reach Apple does; without a signal it waits forever. */
 const unanswered = (signal: AbortSignal | null) =>
   new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
@@ -252,12 +254,15 @@ beforeAll(async () => {
     const target = new URL(sent)
     const toApple = target.origin === APPLE_ISSUER || target.origin === RELAY
     const relaySecret = new Headers(input instanceof Request ? input.headers : init?.headers).get(APPLE_RELAY_SECRET_HEADER)
-    if (toApple) outbound.push({ url: sent, relaySecret })
+    if (toApple) outbound.push({ url: sent, relaySecret, redirect: init?.redirect })
     // The relay answers as Apple does, and only with its secret, as the Worker does.
     if (target.origin === RELAY && relaySecret !== RELAY_SECRET) return new Response(null, { status: 403 })
     const url = target.origin === RELAY ? `${APPLE_ISSUER}${target.pathname}` : sent
     if (url === KEYS_URL) return keysAnswer(init?.signal ?? null)
-    if (url === GOOGLE_KEYS_URL) return Response.json(googleJwks)
+    if (url === GOOGLE_KEYS_URL) {
+      googleSecrets.push(relaySecret)
+      return Response.json(googleJwks)
+    }
     if (url === APPLE_TOKEN_URL || url === APPLE_REVOKE_URL) {
       const body = new URLSearchParams(init?.body instanceof URLSearchParams ? init.body : String(init?.body ?? ''))
       appleCalls.push({ url, body })
@@ -277,6 +282,7 @@ beforeAll(async () => {
 afterEach(() => {
   appleCalls.length = 0
   outbound.length = 0
+  googleSecrets.length = 0
   tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
   answerKeys()
 })
@@ -964,6 +970,13 @@ describe('the Apple relay', () => {
 
     expect(new Set(outbound.map((call) => new URL(call.url).pathname))).toEqual(new Set(['/auth/keys', '/auth/token', '/auth/revoke']))
     expect(outbound.filter((call) => !call.url.startsWith(`${RELAY}/`) || call.relaySecret !== RELAY_SECRET)).toEqual([])
+    // A redirect would carry the secret to another host.
+    expect(outbound.filter((call) => call.redirect !== 'error')).toEqual([])
+  })
+
+  it('keeps the secret from every other host', async () => {
+    expect((await fetch(GOOGLE_KEYS_URL)).status).toBe(200)
+    expect(googleSecrets).toEqual([null])
   })
 
   it.each([
@@ -986,8 +999,20 @@ describe('the Apple relay', () => {
 })
 
 describe('Apple calls without a relay', () => {
-  it('go to Apple without the relay secret', async () => {
-    expect((await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-direct', email: 'direct@example.com' }) })).status).toBe(200)
-    expect(outbound).toEqual([{ url: KEYS_URL, relaySecret: null }])
+  beforeAll(async () => {
+    await startAppleSignIn({ settings: apple.settings, now: new Date() })
+  })
+
+  it('go to Apple without the relay secret, and with the time limit of the wrapper that the start installs', async () => {
+    // Better Auth's own signal never fires, so only the wrapper's time limit ends a call that Apple never answers.
+    const limits = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      expect((await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-direct', email: 'direct@example.com' }) })).status).toBe(200)
+      expect(limits).toHaveBeenCalledWith(APPLE_FETCH_TIMEOUT_MS)
+    } finally {
+      limits.mockRestore()
+    }
+    // Better Auth refuses redirects itself.
+    expect(outbound).toEqual([{ url: KEYS_URL, relaySecret: null, redirect: 'manual' }])
   })
 })

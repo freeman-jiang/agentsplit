@@ -40,7 +40,11 @@ const check = (data: { settings: string | null; curl?: 'answers' | 'times out' |
 for last; do :; done
 ${data.down ? 'exit 255' : ''}
 case "$last" in
-  'systemd-run '*' -p EnvironmentFile=/etc/agentsplit/agentsplit.env sh -s') ;;
+  'systemd-run '*' --pipe '*' -p EnvironmentFile=/etc/agentsplit/agentsplit.env sh -s') ;;
+  *) exit 1 ;;
+esac
+case "$last" in
+  *' --wait '*) ;;
   *) exit 1 ;;
 esac
 [ -f '${env}' ] || exit 1
@@ -98,6 +102,14 @@ describe('check-egress through the relay', () => {
     expect(result.args.join(' ')).not.toContain(RELAY_SECRET)
     expect(result.args.join(' ')).not.toContain('appleid.apple.com')
     expect(result.stderr).not.toContain(RELAY_SECRET)
+  })
+
+  // The server takes the origin of APPLE_PROXY_URL, so a trailing slash works there and must work here.
+  it('asks the same URL when APPLE_PROXY_URL ends with a slash', () => {
+    expect(check({ settings: RELAYED.replace('https://relay.example\n', 'https://relay.example/\n') })).toMatchObject({
+      status: 0,
+      args: [expect.stringMatching(/ https:\/\/relay\.example\/auth\/keys$/)],
+    })
   })
 
   it('says whether the relay is unreachable, refuses the secret, or answers something else', () => {

@@ -2,6 +2,7 @@
 // (server.ts). A missing or malformed setting stops the server with its name.
 // DEPLOYMENT.md lists them.
 import { createPrivateKey } from 'node:crypto'
+import { APPLE_ORIGIN } from '../auth/apple-fetch'
 
 /** What sign-in and Better Auth need (auth/auth.ts). */
 export type AuthSettings = {
@@ -95,17 +96,22 @@ function isAppleKey(pem: string): boolean {
 
 /**
  * The relay, or undefined when neither of its settings is set. Its URL must be
- * an https origin: the server adds Apple's paths to it.
+ * an https origin other than Apple's: the server adds Apple's paths to it, and
+ * sends the secret to it. The secret goes into a header, so it must be
+ * printable ASCII without spaces.
  */
 function readAppleRelay(optional: (name: string) => string | undefined): AppleRelay | undefined {
   const url = optional('APPLE_PROXY_URL')
   const secret = optional('APPLE_PROXY_SECRET')
   if (url === undefined && secret === undefined) return undefined
   if (url === undefined || secret === undefined) throw new Error('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
-  const origin = URL.canParse(url) ? new URL(url).origin : undefined
-  if (origin === undefined || !origin.startsWith('https://') || origin !== url.replace(/\/$/, ''))
-    throw new Error('Set APPLE_PROXY_URL to the https origin of the relay, such as https://apple-relay.example')
-  if (secret.length < 32) throw new Error('Set APPLE_PROXY_SECRET to at least 32 characters')
+  const parsed = URL.canParse(url) ? new URL(url) : undefined
+  const origin =
+    parsed?.protocol === 'https:' && parsed.username === '' && parsed.password === '' && parsed.pathname === '/' && parsed.search === '' && parsed.hash === '' && !/[?#]/.test(url)
+      ? parsed.origin
+      : undefined
+  if (origin === undefined || origin === APPLE_ORIGIN) throw new Error('Set APPLE_PROXY_URL to the https origin of the relay, such as https://apple-relay.example')
+  if (!/^[\x21-\x7e]{32,}$/.test(secret)) throw new Error('Set APPLE_PROXY_SECRET to at least 32 printable ASCII characters, without spaces')
   return { url: origin, secret }
 }
 

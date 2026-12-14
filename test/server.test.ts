@@ -143,9 +143,15 @@ describe('settings', () => {
       expect(() => read({ ...env, ...apple, APPLE_PROXY_URL: relay.APPLE_PROXY_URL })).toThrow('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
       expect(() => read({ ...env, ...apple, APPLE_PROXY_SECRET: relay.APPLE_PROXY_SECRET })).toThrow('Set APPLE_PROXY_URL and APPLE_PROXY_SECRET, or unset both')
       expect(() => read({ ...env, ...relay })).toThrow('Unset APPLE_PROXY_URL and APPLE_PROXY_SECRET, or set the Apple settings')
-      for (const url of ['http://relay.example', 'https://relay.example/auth', 'https://relay.example?x=1', 'https://user@relay.example', 'relay.example'])
+      for (const url of ['https://Relay.Example', 'https://relay.example:443/'])
+        expect(read({ ...env, ...apple, ...relay, APPLE_PROXY_URL: url })?.relay?.url, url).toBe('https://relay.example')
+      const refused = ['http://relay.example', 'https://relay.example/auth', 'https://relay.example//', 'https://relay.example?x=1', 'https://relay.example?', 'https://user@relay.example', 'relay.example']
+      // Apple's own origin would get the secret.
+      for (const url of [...refused, 'https://appleid.apple.com'])
         expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_URL: url }), url).toThrow('Set APPLE_PROXY_URL to the https origin of the relay')
-      expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_SECRET: 'short' })).toThrow('Set APPLE_PROXY_SECRET to at least 32 characters')
+      // A line break would end the header early: the first Apple call would throw, and check-egress would send a second header.
+      for (const secret of ['short', `${'s'.repeat(32)}\r\nx-other: 1`, `${'s'.repeat(32)} s`])
+        expect(() => read({ ...env, ...apple, ...relay, APPLE_PROXY_SECRET: secret })).toThrow('Set APPLE_PROXY_SECRET to at least 32 printable ASCII characters')
     }
   })
 

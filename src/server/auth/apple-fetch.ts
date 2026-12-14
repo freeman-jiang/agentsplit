@@ -32,7 +32,7 @@ async function initOf(input: RequestInfo | URL, init: RequestInit | undefined): 
   if (!(input instanceof Request)) return init ?? {}
   const request = new Request(input, init)
   const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer()
-  return { method: request.method, headers: request.headers, body, signal: request.signal }
+  return { method: request.method, headers: request.headers, body, signal: request.signal, redirect: request.redirect }
 }
 
 /**
@@ -55,13 +55,21 @@ export function appleFetch(data: { base: typeof fetch; relay: AppleRelay | undef
   return Object.assign(wrapped, { preconnect: data.base.preconnect })
 }
 
-/** The fetch that the installed wrapper wraps, so a second install replaces the wrapper instead of wrapping it. */
+/** The latest install: the fetch that its wrapper wraps, so a second install replaces the wrapper instead of wrapping it. */
 let installed: { readonly base: typeof fetch; readonly wrapper: typeof fetch } | undefined
 
-/** Replaces the global fetch with appleFetch for `relay`. `timeoutMs` is for tests. */
+/**
+ * Replaces the global fetch with appleFetch for `relay`. `timeoutMs` is for tests.
+ * An earlier wrapper that another wrapper hides (a test spy, an instrumentation
+ * library) passes every request through unchanged, so only the latest settings apply.
+ */
 export function installAppleFetch(data: { relay: AppleRelay | undefined; timeoutMs?: number }): void {
   const base = installed !== undefined && globalThis.fetch === installed.wrapper ? installed.base : globalThis.fetch
-  const wrapper = appleFetch({ base, relay: data.relay, timeoutMs: data.timeoutMs ?? APPLE_FETCH_TIMEOUT_MS })
+  const apple = appleFetch({ base, relay: data.relay, timeoutMs: data.timeoutMs ?? APPLE_FETCH_TIMEOUT_MS })
+  const wrapper: typeof fetch = Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) => (installed?.wrapper === wrapper ? apple(input, init) : base(input, init)),
+    { preconnect: base.preconnect },
+  )
   installed = { base, wrapper }
   globalThis.fetch = wrapper
 }
