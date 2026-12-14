@@ -58,7 +58,7 @@ type Chat = { readonly input: string; readonly items: ReadonlyArray<Item> }
 /** Items past this many have long scrolled out of view. */
 const KEEP = 16
 
-/** The finished turns, for reduced motion. */
+/** The given turns, finished. */
 function finished(turns: ReadonlyArray<Turn>): Chat {
   let id = 0
   const items: Item[] = []
@@ -71,13 +71,14 @@ function finished(turns: ReadonlyArray<Turn>): Chat {
 }
 
 /** The turns that show finished from the first paint. They fill the chat area. */
-const OPENING = 2
+const OPENING_TURNS = 2
+const OPENING = finished(TURNS.slice(0, OPENING_TURNS))
 
 /** The rejection of a pause after the demo unmounts. */
 const STOPPED = Symbol('stopped')
 
 function usePlayer(): Chat {
-  const [chat, setChat] = useState<Chat>(() => finished(TURNS.slice(0, OPENING)))
+  const [chat, setChat] = useState<Chat>(OPENING)
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     let stopped = false
@@ -98,8 +99,8 @@ function usePlayer(): Chat {
 
     async function play() {
       // The opening turns hold the first IDs.
-      let id = finished(TURNS.slice(0, OPENING)).items.length
-      for (let n = OPENING; ; n++) {
+      let id = OPENING.items.length
+      for (let n = OPENING_TURNS; ; n++) {
         const turn = TURNS[n % TURNS.length]
         if (!turn) return
         for (let i = 1; i <= turn.ask.length; i++) {

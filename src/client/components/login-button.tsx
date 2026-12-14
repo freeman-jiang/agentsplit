@@ -46,7 +46,7 @@ const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readon
 
 /** The class of every provider's button: the same size and rank for each. */
 export const PROVIDER_BUTTON =
-  'inline-flex h-12 items-center justify-center gap-3 rounded-full border border-input bg-background px-6 text-[15px] font-medium transition-colors duration-150 ring-offset-background hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
+  'inline-flex h-12 items-center justify-center gap-3 rounded-full whitespace-nowrap border border-input bg-background px-6 text-[15px] font-medium transition-colors duration-150 ring-offset-background hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
 
 export function ProviderMark(props: { provider: SignInProvider }) {
   const Mark = PROVIDERS[props.provider].mark
