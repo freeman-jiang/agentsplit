@@ -151,14 +151,26 @@ struct NetLine: View {
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         let words = Words.net(net, you: you)
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        layout {
-            Text(words.label + " · " + currency.rawValue).font(.subheadline).foregroundStyle(Color.muted)
-            if !size.isAccessibilitySize { Spacer(minLength: 0) }
-            Text(Words.money(words.magnitude, currency))
-                .figure(large ? .hero : .lead).foregroundStyle(Color.tone(words.tone))
-                .lineLimit(1).minimumScaleFactor(0.65)
-        }.accessibilityElement(children: .combine)
+        let labelText = words.label + " · " + currency.rawValue
+        let amountText = Words.money(words.magnitude, currency)
+        let label = Text(labelText).font(.subheadline).foregroundStyle(Color.muted)
+        let amount = Text(amountText)
+            .figure(large ? .hero : .lead).foregroundStyle(Color.tone(words.tone))
+            .lineLimit(1).minimumScaleFactor(0.65)
+        Group {
+            if large {
+                // A total leads with its amount at the leading edge, and its label sits under it, as on the web.
+                VStack(alignment: .leading, spacing: 2) { amount; label }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if size.isAccessibilitySize {
+                VStack(alignment: .leading) { label; amount }
+            } else {
+                HStack(alignment: .firstTextBaseline) { label; Spacer(minLength: 0); amount }
+            }
+        }
+        // VoiceOver reads the label first in every layout: the amount has no sign.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(labelText + ", " + amountText)
     }
 }
 
