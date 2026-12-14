@@ -1,6 +1,7 @@
 // Every setting of the server process, read and checked once at start
 // (server.ts). A missing or malformed setting stops the server with its name.
 // DEPLOYMENT.md lists them.
+import { createPrivateKey } from 'node:crypto'
 
 /** What sign-in and Better Auth need (auth/auth.ts). */
 export type AuthSettings = {
@@ -72,8 +73,23 @@ type Env = Readonly<Record<string, string | undefined>>
  * The Apple settings, or undefined when none is set. One set without the
  * others stops the start, so a half-done setup never hides the Apple button.
  * A settings file holds one line per value, so the key may write each line
- * break as the two characters \ and n.
+ * break as the two characters \ and n. systemd keeps them only inside double
+ * quotes, so the key must parse here, or the first Apple sign-in would fail.
  */
+/**
+ * True for a PKCS #8 P-256 key, the kind that signs Apple's ES256 client secrets. The PEM label
+ * matters too: Node parses a SEC1 "EC PRIVATE KEY", but jose's importPKCS8 (apple.ts) refuses it.
+ */
+function isAppleKey(pem: string): boolean {
+  if (!pem.startsWith('-----BEGIN PRIVATE KEY-----')) return false
+  try {
+    const key = createPrivateKey({ key: pem, format: 'pem' })
+    return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1'
+  } catch {
+    return false
+  }
+}
+
 function readApple(optional: (name: string) => string | undefined): AppleSettings | undefined {
   const names = Object.values(APPLE_SETTINGS)
   const set = names.filter((name) => optional(name) !== undefined)
@@ -82,7 +98,7 @@ function readApple(optional: (name: string) => string | undefined): AppleSetting
   if (missing.length > 0) throw new Error(`Set ${missing.join(', ')}, or unset ${set.join(', ')}: the Apple settings are all set or all unset`)
   const value = (key: keyof AppleSettings) => optional(APPLE_SETTINGS[key]) ?? ''
   const privateKey = value('privateKey').replaceAll('\\n', '\n')
-  if (!privateKey.includes('-----BEGIN PRIVATE KEY-----')) throw new Error('Set APPLE_PRIVATE_KEY to the PEM text of the Sign in with Apple key')
+  if (!isAppleKey(privateKey)) throw new Error('Set APPLE_PRIVATE_KEY to the PEM text of the Sign in with Apple key, in double quotes in a settings file')
   return { teamId: value('teamId'), keyId: value('keyId'), privateKey, servicesId: value('servicesId'), bundleId: value('bundleId') }
 }
 

@@ -110,7 +110,7 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | `BETTER_AUTH_SECRET` | Signs session cookies, decrypts the imported signing keys and encrypts the stored provider refresh tokens. It must stay the production value (AUTH.md). `BETTER_AUTH_SECRETS` is refused. It must have at least 32 characters, or the server does not start. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google sign-in client. |
 | `GOOGLE_IOS_CLIENT_ID` | Optional. The iPhone app's Google client (AUTH.md). Unset, the iPhone app cannot sign in. |
-| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID` | Optional. Sign in with Apple (AUTH.md): the team, the Sign in with Apple key and its PEM text (a secret; write each line break as `\n`), the web client's Services ID and the iPhone app's bundle ID. Set all five or none: one without the others stops the start. Unset, the app has no Apple sign-in. |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID` | Optional. Sign in with Apple (AUTH.md): the team, the Sign in with Apple key and its PEM text (a secret; write each line break as `\n`, and put the value in double quotes: systemd drops the backslash of an unquoted `\n`, and the start refuses a key that does not parse), the web client's Services ID and the iPhone app's bundle ID. Set all five or none: one without the others stops the start. Unset, the app has no Apple sign-in. |
 | `S3_UPLOAD_ENDPOINT`, `S3_UPLOAD_REGION`, `S3_UPLOAD_BUCKET` | The receipt bucket ("Receipts on R2"). |
 | `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET` | The bucket's access key and secret. |
 | `AUTH_BOOTSTRAP_EMAIL` | Optional. The owner email for the one-time bootstrap (AUTH.md). |
