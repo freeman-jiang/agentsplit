@@ -3926,6 +3926,48 @@ enum Bridge {
             }
         }
 
+        enum SignInProviders: BridgeCall {
+            static let tag = "signInProviders"
+            typealias Output = [Api.SignInProvider]
+
+            struct Input: Codable, Hashable, Sendable {
+                var signInProviders: [Api.SignInProvider]? = nil
+                private enum CodingKeys: String, CodingKey { case signInProviders = "signInProviders" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encodeIfPresent(signInProviders, forKey: .signInProviders)
+                }
+            }
+        }
+
+        enum AppleNotice: BridgeCall {
+            static let tag = "appleNotice"
+            typealias Output = String?
+
+            struct Input: Codable, Hashable, Sendable {
+                var appleSignIn: Bridge.Calls.AppleNotice.Input.AppleSignIn? = nil
+                private enum CodingKeys: String, CodingKey { case appleSignIn = "appleSignIn" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encodeIfPresent(appleSignIn, forKey: .appleSignIn)
+                }
+
+                struct AppleSignIn: RawRepresentable, Codable, Hashable, Sendable {
+                    let rawValue: String
+                    init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
+                    static let none = AppleSignIn(rawValue: "none")
+                    static let revoked = AppleSignIn(rawValue: "revoked")
+                    static let manual = AppleSignIn(rawValue: "manual")
+                    /** The values this version knows. A newer server may send others. */
+                    static let known: [AppleSignIn] = [.none, .revoked, .manual]
+                }
+            }
+        }
+
         enum AlreadySaved: BridgeCall {
             static let tag = "alreadySaved"
             typealias Output = String

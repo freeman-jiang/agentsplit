@@ -3,9 +3,9 @@
 // Swift types from these, and scripts/ios-ledger.ts must implement each call
 // with exactly these types, so the TypeScript and Swift sides cannot drift.
 import { Schema } from 'effect'
-import { ExpenseInput, Participant, Person } from '../src/shared/api'
+import { ExpenseInput, Participant, Person, SignInProviderSchema } from '../src/shared/api'
 import { CurrencyCodeSchema } from '../src/shared/money'
-import { ACTIVITY_TYPES, EXPENSE_KINDS, RECURRENCES, SPLIT_MODES } from '../src/shared/vocabulary'
+import { ACTIVITY_TYPES, APPLE_REVOCATIONS, EXPENSE_KINDS, RECURRENCES, SPLIT_MODES } from '../src/shared/vocabulary'
 
 const Text = Schema.Record(Schema.String, Schema.String)
 const Kind = Schema.Literals(EXPENSE_KINDS)
@@ -133,6 +133,10 @@ export const BRIDGE = {
   ),
   /** The people a picker offers: everyone now, and deleted people only when `keep` names them. */
   selectable: call(Schema.Struct({ people: People, keep: Schema.Array(Schema.String) }), Schema.Array(Schema.String)),
+  /** The sign-in buttons to show. A server from before the field, or no answer, means Google only (signInProvidersOf). */
+  signInProviders: call(Schema.Struct({ signInProviders: Schema.optionalKey(Schema.Array(SignInProviderSchema)) }), Schema.Array(SignInProviderSchema)),
+  /** The steps to stop Sign in with Apple after a deletion that Apple did not confirm, or null (appleRevokeNotice). */
+  appleNotice: call(Schema.Struct({ appleSignIn: Schema.optionalKey(Schema.Literals(APPLE_REVOCATIONS)) }), Schema.NullOr(Schema.String)),
   /** The notice after a create that an earlier attempt saved. */
   alreadySaved: call(Schema.Struct({ noun: Schema.Literals(['expense', 'payment']) }), Schema.String),
   /** The notes under the caller's total across groups. */
