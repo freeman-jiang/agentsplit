@@ -158,17 +158,25 @@ private struct GoogleButton: ButtonStyle {
         static let light = Theme(fill: Color(hex: 0xFFFFFF), stroke: Color(hex: 0x747775), text: Color(hex: 0x1F1F1F))
     }
 
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var colorScheme
-
     func makeBody(configuration: Configuration) -> some View {
-        let theme = colorScheme == .dark ? Theme.light : Theme.dark
-        configuration.label.font(.subheadline.weight(.medium))
-            .foregroundStyle(theme.text)
-            .padding(.horizontal, 16).frame(height: 44)
-            .background(theme.fill, in: Capsule())
-            .overlay(Capsule().strokeBorder(theme.stroke, lineWidth: 1))
-            .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.4)
+        Styled(configuration: configuration)
+    }
+
+    /// A view reads the environment of the button: a button style itself may not see a change.
+    private struct Styled: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.colorScheme) private var colorScheme
+
+        var body: some View {
+            let theme = colorScheme == .dark ? Theme.light : Theme.dark
+            configuration.label.font(.subheadline.weight(.medium))
+                .foregroundStyle(theme.text)
+                .padding(.horizontal, 16).frame(height: 44)
+                .background(theme.fill, in: Capsule())
+                .overlay(Capsule().strokeBorder(theme.stroke, lineWidth: 1))
+                .opacity(enabled ? (configuration.isPressed ? 0.62 : 1) : 0.4)
+        }
     }
 }
 
@@ -214,7 +222,8 @@ private struct SignIn: View {
                                 Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
                             }
                         }.frame(width: 22, height: 22)
-                        Text("Continue with Google")
+                        // One line in the 44 pt button: a large text size shrinks the title.
+                        Text("Continue with Google").lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(maxWidth: .infinity)
                 }.buttonStyle(GoogleButton()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
             }
