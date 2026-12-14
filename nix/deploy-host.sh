@@ -1,5 +1,6 @@
 # deploy-host [--update] [user@host]: build the AgentSplit host and switch the
-# host to it. The default target is root@agentsplit on the tailnet.
+# host to it. The target is the argument, or AGENTSPLIT_DEPLOY_TARGET when
+# there is no argument. There is no default: the host's name is private.
 #
 # Without --update, it deploys the committed HEAD of this checkout. With
 # --update (the weekly operating system update, DEPLOYMENT.md), it rebuilds
@@ -8,12 +9,21 @@
 # Both builds take nixpkgs-host at the head of its release branch, so a deploy
 # never takes the operating system back. HOST_CONFIG selects the
 # configuration (default agentsplit, the GCE host; agentsplit-ec2 for EC2).
+usage() {
+  echo "deploy-host: name the host: deploy-host [--update] <user@host>, or set AGENTSPLIT_DEPLOY_TARGET." >&2
+  exit 2
+}
 update=""
-if [ "${1:-}" = "--update" ]; then
+if [ "${1-}" = "--update" ]; then
   update=1
   shift
 fi
-target="${1:-root@agentsplit}"
+[ "$#" -le 1 ] || usage
+# An argument wins, also an empty one: only a missing argument reads the variable.
+if [ "$#" -eq 1 ]; then target="$1"; else target="${AGENTSPLIT_DEPLOY_TARGET-}"; fi
+case "$target" in
+  "" | -* | *[[:space:]]*) usage ;;
+esac
 config="${HOST_CONFIG:-agentsplit}"
 cd "$(git rev-parse --show-toplevel)"
 
@@ -52,14 +62,14 @@ else
 fi
 
 # The host's system can differ from this machine's (an x86_64 host from the
-# aarch64 dev box). Nix builds it only with emulation (boot.binfmt in dots) or
+# aarch64 dev box). Nix builds it only with emulation (boot.binfmt) or
 # a remote builder; stop here when neither is set up.
 flake="git+file://$PWD?rev=$rev"
 host_system="$(nix eval --raw "$flake#nixosConfigurations.$config.pkgs.stdenv.hostPlatform.system")"
 platforms=" $(nix config show system) $(nix config show extra-platforms) "
 if [[ "$platforms" != *" $host_system "* ]] && [ -z "$(nix config show builders)" ]; then
   echo "deploy-host: this machine cannot build $host_system (system and extra-platforms:$platforms; no builders)." >&2
-  echo "deploy-host: turn on emulation (boot.binfmt.emulatedSystems = [ \"$host_system\" ] in dots) and run devbox-apply." >&2
+  echo "deploy-host: turn on emulation (boot.binfmt.emulatedSystems = [ \"$host_system\" ] in this machine's NixOS configuration) and switch to it." >&2
   exit 1
 fi
 if [ "$host_system" != "$(nix config show system)" ] && [ -z "$(nix config show builders)" ] &&
@@ -139,6 +149,6 @@ current="$(ssh_target "readlink $system/kernel $system/initrd $system/kernel-mod
 if [ "$booted" = "$current" ]; then
   exit 0
 fi
-# No reboot, also for the weekly update: a reboot takes AgentSplit down for minutes, which Freeman judged too high a
-# cost for a kernel update (2026-11-18). The new kernel is the boot default, so the next reboot starts it.
+# No reboot, also for the weekly update: a reboot takes AgentSplit down for minutes, which costs too much for a
+# kernel update. The new kernel is the boot default, so the next reboot starts it.
 echo "deploy-host: a new kernel is staged for the next boot; $target keeps running $(ssh_target 'uname -r'). Reboot when it suits: ssh $target systemctl reboot"
