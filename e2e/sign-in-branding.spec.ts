@@ -61,9 +61,11 @@ for (const path of PAGES) {
       expect.soft(g.fontSize, 'Google font size').toBe(14)
       expect.soft(g.lineHeight, 'Google line height').toBe('20px')
       expect.soft(g.fontWeight, 'Google font weight').toBe('500')
-      // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text.
-      expect.soft(g.paddingLeft, 'Google padding before the G').toBe('12px')
-      expect.soft(Math.abs(g.mark.left - g.box.left - 12), 'the G 12 px from the leading edge').toBeLessThanOrEqual(1)
+      // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text,
+      // from the outer edge. A button wider than its content centres the G and the text.
+      expect.soft(g.paddingLeft, 'Google padding inside the 1 px border').toBe('11px')
+      expect.soft(g.mark.left - g.box.left, 'the G at least 12 px from the leading edge').toBeGreaterThanOrEqual(12)
+      expect.soft(Math.abs(g.mark.left - g.box.left - (g.box.right - g.label.right)), 'the G and the text centred').toBeLessThanOrEqual(1)
       expect.soft(Math.abs(g.label.left - g.mark.right - 10), 'the G 10 px from the text').toBeLessThanOrEqual(1)
       expect.soft(g.box.right - g.label.right, 'Google space after the text').toBeGreaterThanOrEqual(12)
 

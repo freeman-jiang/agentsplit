@@ -193,28 +193,31 @@ private struct SignIn: View {
             Spacer()
             Image("Mark").resizable().scaledToFit().frame(width: 82, height: 82).accessibilityHidden(true)
             Text("AgentSplit").font(.display(48))
-            Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
+            Text("Split expenses using your agent.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
             Spacer()
             if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
-            // Only a server with Apple sign-in lists Apple, so the button can always work.
-            if session.signInProviders.contains(.apple) { apple }
-            Button {
-                Task { await progress.run(.google) { await session.signIn(browser: browser) } }
-            } label: {
-                HStack(spacing: 12) {
-                    // Google's four-color "G", unchanged, on a white disc, as the guidelines require.
-                    // Progress takes its place while Google signs in.
-                    ZStack {
-                        Circle().fill(.white)
-                        if progress.pending == .google {
-                            ProgressView().controlSize(.small).tint(.black)
-                        } else {
-                            Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
-                        }
-                    }.frame(width: 22, height: 22)
-                    Text("Continue with Google")
-                }.frame(maxWidth: .infinity)
-            }.buttonStyle(GoogleButton()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
+            // The two buttons sit 12 pt apart, more than the 1/10 of their height that Apple asks around its button.
+            VStack(spacing: 12) {
+                // Only a server with Apple sign-in lists Apple, so the button can always work.
+                if session.signInProviders.contains(.apple) { apple }
+                Button {
+                    Task { await progress.run(.google) { await session.signIn(browser: browser) } }
+                } label: {
+                    HStack(spacing: 12) {
+                        // Google's four-color "G", unchanged, on a white disc, as the guidelines require.
+                        // Progress takes its place while Google signs in.
+                        ZStack {
+                            Circle().fill(.white)
+                            if progress.pending == .google {
+                                ProgressView().controlSize(.small).tint(.black)
+                            } else {
+                                Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
+                            }
+                        }.frame(width: 22, height: 22)
+                        Text("Continue with Google")
+                    }.frame(maxWidth: .infinity)
+                }.buttonStyle(GoogleButton()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
+            }
             Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }

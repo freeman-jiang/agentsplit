@@ -55,11 +55,12 @@ const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readon
     mark: GoogleMark,
     // Google's Light theme: fill #FFFFFF, a 1 px stroke #747775, text #1F1F1F.
     // The white fill keeps the G on white, as the guidelines require.
-    // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text.
-    // The G and the text stay at the start, so a button that the grid widens adds its space after the text.
+    // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text,
+    // from the outer edge, as Google draws the stroke inside the shape: 11 px inside the 1 px border.
+    // The grid widens the button to match Apple's, so the G and the text sit in the middle, as Apple's do.
     // The font is Google Sans Medium 14/20. Google Fonts does not serve Google Sans,
     // so the button uses the app's sans at the same weight, size and line height.
-    button: 'justify-start gap-2.5 border-[#747775] px-3 text-sm leading-5 text-[#1F1F1F]',
+    button: 'justify-center gap-2.5 border-[#747775] px-[11px] text-sm leading-5 text-[#1F1F1F]',
     selectAccount: { prompt: 'select_account' },
   },
   apple: {
