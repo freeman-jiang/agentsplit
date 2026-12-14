@@ -120,15 +120,35 @@ function bareWebFigures(file: string): string[] {
   return found
 }
 
-/** The end of the balanced `(...)` or `{...}` that starts at `from`, skipping strings. */
+/** The index after the end of a Swift comment or string that starts at `i`, or `i` when none starts there. */
+function skipSwift(source: string, i: number): number {
+  const after = (end: number, length: number) => (end < 0 ? source.length : end + length)
+  if (source.startsWith('//', i)) return after(source.indexOf('\n', i), 1)
+  if (source.startsWith('/*', i)) return after(source.indexOf('*/', i + 2), 2)
+  if (source.startsWith('"""', i)) return after(source.indexOf('"""', i + 3), 3)
+  if (source[i] !== '"') return i
+  for (let j = i + 1; j < source.length; j++) {
+    if (source[j] === '\\' && source[j + 1] === '(') j = closing(source, j + 1) - 1
+    else if (source[j] === '\\') j++
+    else if (source[j] === '"') return j + 1
+  }
+  return source.length
+}
+
+/** The index after the balanced `(...)` or `{...}` that starts at `from`, skipping comments and strings. */
 function closing(source: string, from: number): number {
   const open = source[from]
   const close = open === '(' ? ')' : '}'
   let depth = 0
-  for (let i = from; i < source.length; i++) {
-    if (source[i] === '"') i = source.indexOf('"', i + 1)
-    else if (source[i] === open) depth++
+  for (let i = from; i < source.length; ) {
+    const skipped = skipSwift(source, i)
+    if (skipped > i) {
+      i = skipped
+      continue
+    }
+    if (source[i] === open) depth++
     else if (source[i] === close && --depth === 0) return i + 1
+    i++
   }
   return source.length
 }
@@ -139,7 +159,7 @@ function closing(source: string, from: number): number {
  */
 function swiftMoneyNames(source: string): Set<string> {
   const sources: Array<[string, string]> = [
-    ...[...source.matchAll(/\b(?:let|var)\s+(\w+)\s*=\s*([^\n{]*)/g)].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']),
+    ...[...source.matchAll(/\b(?:let|var)\s+(\w+)\s*(?::[^=\n]+)?=\s*([^\n{]*)/g)].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']),
     ...[...source.matchAll(/\bvar\s+(\w+)\s*:\s*String\??\s*\{/g)].map((m): [string, string] => {
       const open = (m.index ?? 0) + m[0].length - 1
       return [m[1] ?? '', source.slice(open, closing(source, open))]
@@ -165,9 +185,9 @@ function swiftMoneyNames(source: string): Set<string> {
  * the modifier chain after it. A small Swift lexer: it follows strings and their
  * `\(...)` interpolations and skips comments, so a parenthesis there does not count.
  */
-function swiftFigureViews(source: string): Array<{ line: number; chain: string }> {
+function swiftFigureViews(source: string): Array<{ line: number; chain: Modifier[] }> {
   const names = swiftMoneyNames(source)
-  const found: Array<{ line: number; chain: string }> = []
+  const found: Array<{ line: number; chain: Modifier[] }> = []
   const frames: Array<{ callee: string; start: number; money: number | null }> = []
   const strings: number[] = [] // the frame depth at which each open string's interpolation started
   let inString = false
@@ -183,18 +203,8 @@ function swiftFigureViews(source: string): Array<{ line: number; chain: string }
       else if (c === '"') inString = false
       continue
     }
-    if (source.startsWith('//', i)) {
-      i = source.indexOf('\n', i)
-      if (i < 0) break
-      continue
-    }
-    if (source.startsWith('/*', i)) {
-      i = source.indexOf('*/', i) + 1
-      if (i <= 0) break
-      continue
-    }
-    if (source.startsWith('"""', i)) {
-      i = source.indexOf('"""', i + 3) + 2
+    if (source.startsWith('//', i) || source.startsWith('/*', i) || source.startsWith('"""', i)) {
+      i = skipSwift(source, i) - 1
       continue
     }
     if (c === '"') {
@@ -203,7 +213,9 @@ function swiftFigureViews(source: string): Array<{ line: number; chain: string }
     }
     if (/[A-Za-z_]/.test(c ?? '') && !/[\w.]/.test(source[i - 1] ?? '')) {
       const word = /^[A-Za-z_]\w*(?:\.money\()?/.exec(source.slice(i))?.[0] ?? ''
-      if (word === 'Words.money(' || names.has(word)) {
+      // An argument label (`amount: x`) names a parameter, not the value; a ternary's ` : ` has a space before it.
+      const label = source[i + word.length] === ':'
+      if (word === 'Words.money(' || (names.has(word) && !label)) {
         const text = frames.findLast((f) => f.callee === 'Text')
         if (text && text.money === null) text.money = line(source, i)
       }
@@ -219,7 +231,7 @@ function swiftFigureViews(source: string): Array<{ line: number; chain: string }
         found.push({ line: frame.money, chain: modifierChain(source, i + 1) })
       } else if (frame?.callee === 'TextField') {
         const chain = modifierChain(source, i + 1)
-        if (/\.keyboardType\(\.(?:numbersAndPunctuation|decimalPad)\)/.test(chain)) found.push({ line: line(source, frame.start), chain })
+        if (chain.some((m) => m.name === 'keyboardType' && /^\(\.(?:numbersAndPunctuation|decimalPad)\)$/.test(m.argument))) found.push({ line: line(source, frame.start), chain })
       }
     }
   }
@@ -227,20 +239,28 @@ function swiftFigureViews(source: string): Array<{ line: number; chain: string }
 }
 
 /** The `.modifier(...)` calls, with any trailing closures, that follow a view up to the end of the expression. */
-function modifierChain(source: string, from: number): string {
+function modifierChain(source: string, from: number): Modifier[] {
+  const chain: Modifier[] = []
   let i = from
   for (;;) {
-    const next = /^(?:\s|\/\/[^\n]*)*\.[A-Za-z_]\w*/.exec(source.slice(i))
-    if (!next) return source.slice(from, i)
+    const next = /^(?:\s|\/\/[^\n]*)*\.([A-Za-z_]\w*)/.exec(source.slice(i))
+    if (!next) return chain
     i += next[0].length
+    const start = i
     if (source[i] === '(') i = closing(source, i)
+    chain.push({ name: next[1] ?? '', argument: source.slice(start, i) })
     const brace = /^[ \t]*\{/.exec(source.slice(i))
     if (brace) i = closing(source, i + brace[0].length - 1)
   }
 }
 
-/** The chain sets a figure, and no font after it replaces the figure's font. */
-const setsFigure = (chain: string) => chain.includes('.figure(') && !chain.slice(chain.lastIndexOf('.figure(')).includes('.font(')
+type Modifier = { name: string; argument: string }
+
+/** The chain sets a figure, and no font after it replaces the figure's font. Modifiers inside a closure do not count. */
+function setsFigure(chain: readonly Modifier[]): boolean {
+  const figure = chain.findLastIndex((m) => m.name === 'figure')
+  return figure >= 0 && !chain.slice(figure).some((m) => m.name === 'font')
+}
 
 describe('web figures', () => {
   const client = [...files('src/client', '.tsx'), ...files('src/client', '.ts')]

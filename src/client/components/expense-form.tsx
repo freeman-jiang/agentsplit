@@ -25,7 +25,7 @@ import { RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES, type Sp
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { ExpenseDocuments } from './expense-documents'
-import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderText, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
+import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderParts, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
 import { useEntryWrite, type EntryTarget } from './entry-write'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
@@ -128,7 +128,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
 
   const sharesError = shown('shares')
   const payersError = shown('payers')
-  const remainder = state.payerMode === 'several' ? payerRemainderText(state, order) : null
+  const remainder = state.payerMode === 'several' ? payerRemainderParts(state, order) : null
 
   return (
     <form
@@ -236,8 +236,10 @@ export function ExpenseForm(props: ExpenseFormProps) {
               </ul>
             )}
             {remainder !== null && (
-              <p className="text-xs text-muted-foreground num" data-testid="payer-remainder">
-                {remainder}
+              <p className="text-xs text-muted-foreground" data-testid="payer-remainder">
+                {remainder.before}
+                <span className="num">{remainder.amount}</span>
+                {remainder.after}
               </p>
             )}
             {payersError && <p className="text-sm text-destructive">{payersError}</p>}

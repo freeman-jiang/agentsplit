@@ -73,10 +73,13 @@ extension Text {
 }
 
 extension View {
-    /// The same for a view that holds figures, such as a text field for an amount. A role's
-    /// font carries the tabular digits itself, because a text field reads only the font.
-    @ViewBuilder func figure(_ role: Figure = .inline) -> some View {
-        if let font = role.font { self.font(font.monospacedDigit()) } else { monospacedDigit() }
+    /// The same for a view that holds figures, such as a text field for an amount. The font
+    /// carries the tabular digits itself, because a text field reads only the font; an
+    /// inline figure takes the font around it.
+    func figure(_ role: Figure = .inline) -> some View {
+        transformEnvironment(\.font) { font in
+            font = (role.font ?? font ?? .body).monospacedDigit()
+        }
     }
 
     func panel(_ inset: CGFloat = 16) -> some View {
