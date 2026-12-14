@@ -70,7 +70,7 @@ struct Home: View {
                 ToolbarItem(placement: .principal) { Mark(height: 30) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Account", systemImage: "person.crop.circle") { showAccount = true }
-                        .font(.title3).accessibilityIdentifier("account")
+                        .font(.sans(.title3)).accessibilityIdentifier("account")
                 }
             }
             .navigationDestination(for: String.self) { id in GroupScreen(groupId: id) }
@@ -127,10 +127,10 @@ struct Home: View {
     private func totals(_ directory: Api.Directory) -> some View {
         let open = directory.totals.filter { !Words.net($0.net, you: true).zero }
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Your balance in groups").font(.headline)
+            Text("Your balance in groups").font(.sans(.headline))
             let notes = Ledger.must(Bridge.Calls.TotalNotes.self, .init(unboundGroupCount: directory.unboundGroupCount))
-            if let partial = notes.partial { Text(partial).font(.footnote).foregroundStyle(Color.muted) }
-            if open.isEmpty { Text(notes.settled).font(.title3.weight(.medium)) }
+            if let partial = notes.partial { Text(partial).font(.sans(.footnote)).foregroundStyle(Color.muted) }
+            if open.isEmpty { Text(notes.settled).font(.sans(.title3, .medium)) }
             ForEach(open, id: \.currency) { total in NetLine(net: total.net, currency: total.currency, large: true) }
         }.panel(18)
     }
@@ -139,18 +139,18 @@ struct Home: View {
         let count = group.participantCount.whole
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(group.name).font(.headline)
+                Text(group.name).font(.sans(.headline))
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.muted)
+                Image(systemName: "chevron.right").font(.sans(.caption, .bold)).foregroundStyle(Color.muted)
             }
             Label("\(count) \(count == 1 ? "person" : "people")", systemImage: "person.2")
-                .font(.subheadline).foregroundStyle(Color.muted)
+                .font(.sans(.subheadline)).foregroundStyle(Color.muted)
             if let account {
                 switch Standing.of(group.id, in: account) {
                 case .unlinked:
-                    Text("Your account isn’t linked to a person here.").font(.subheadline).foregroundStyle(Color.muted)
+                    Text("Your account isn’t linked to a person here.").font(.sans(.subheadline)).foregroundStyle(Color.muted)
                 case .settled:
-                    Text("Settled up").font(.subheadline.weight(.medium))
+                    Text("Settled up").font(.sans(.subheadline, .medium))
                 case .open(let lines):
                     ForEach(lines, id: \.currency) { line in NetLine(net: line.amount, currency: line.currency) }
                 }
@@ -197,7 +197,7 @@ struct CreateGroup: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Create") { Task { await submit() } }.fontWeight(.semibold).accessibilityIdentifier("saveGroup")
+                        Button("Create") { Task { await submit() } }.font(.sans(.body, .semibold)).accessibilityIdentifier("saveGroup")
                             .disabled(name.trimmingCharacters(in: .whitespaces).count < Limits.groupNameMin)
                     }
                 }

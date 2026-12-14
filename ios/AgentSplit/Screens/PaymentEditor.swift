@@ -85,7 +85,7 @@ struct PaymentEditor: View {
                     Problem(message: message)
                     WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                         .disabled(host.reloading)
-                    if let line = summary { Text(line).font(.subheadline).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
+                    if let line = summary { Text(line).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
                     if opened != nil {
                         Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
                     }

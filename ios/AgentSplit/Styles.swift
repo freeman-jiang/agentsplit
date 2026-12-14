@@ -31,15 +31,83 @@ extension Color {
     }
 }
 
+/// Geist Sans, the web's text face, in the weights that the app uses. The files are the
+/// unchanged faces of the geist@1.9.0 package (OFL.txt), listed in UIAppFonts. Each case is
+/// a face's PostScript name, so each weight opens its own file: the static faces carry
+/// different family names, so a weight modifier on a custom font may not find them.
+enum Geist: String, CaseIterable {
+    case regular = "Geist-Regular"
+    case medium = "Geist-Medium"
+    case semibold = "Geist-SemiBold"
+    case bold = "Geist-Bold"
+}
+
+extension Font.TextStyle {
+    /// The same style in UIKit.
+    var uiKit: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .body: .body
+        case .callout: .callout
+        case .subheadline: .subheadline
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        @unknown default: .body
+        }
+    }
+
+    /// The style's own weight: Headline is the one bold style.
+    var face: Geist { self == .headline ? .semibold : .regular }
+}
+
+extension UIFont.TextStyle {
+    /// The style's size at the default text size (Large), as the system font has it. A Geist
+    /// font of this size scales with Dynamic Type as the style does.
+    var defaultSize: CGFloat {
+        UIFont.preferredFont(forTextStyle: self, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+    }
+}
+
 extension Font {
+    /// The one way the app sets text: a text style in Geist Sans, in the style's weight or another face.
+    static func sans(_ style: Font.TextStyle, _ face: Geist? = nil) -> Font {
+        .custom((face ?? style.face).rawValue, size: style.uiKit.defaultSize, relativeTo: style)
+    }
+
+    /// Geist Serif, for titles and the wordmark, as on the web.
     static func display(_ size: CGFloat = 34) -> Font {
         .custom("GeistSerif-Regular", size: size, relativeTo: .title)
     }
 }
 
+extension UIFont {
+    /// The same for the text that UIKit draws: a text style in a face of Geist Sans, scaled to the text size.
+    /// The tests and the packager check that every face is in the app, so a missing face is a broken build.
+    static func sans(_ style: UIFont.TextStyle, _ face: Geist) -> UIFont {
+        guard let font = UIFont(name: face.rawValue, size: style.defaultSize) else { fatalError("The app has no \(face.rawValue) font.") }
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
+    }
+}
+
+/// Sets Geist Sans on the text that UIKit draws for SwiftUI: navigation bar titles, segmented
+/// pickers and the search field. Alerts, dialogs, menus, the keyboard and Apple's sign-in button
+/// keep the system font, because the system draws them.
+@MainActor func adoptGeistInUIKit() {
+    UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.sans(.headline, .semibold)]
+    UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont.sans(.largeTitle, .bold)]
+    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .medium)], for: .normal)
+    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .semibold)], for: .selected)
+    UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = UIFont.sans(.body, .regular)
+}
+
 /// A figure's place in the type hierarchy (docs/NUMBERS.md). Each role is a text style
-/// of the system font, so figures follow Dynamic Type and keep the system's
-/// size-specific tracking; no figure sets its own tracking.
+/// set in Geist Sans, so figures follow Dynamic Type and keep Geist's own spacing, as on
+/// the web; no figure sets its own tracking.
 enum Figure {
     /// The one amount a screen is about: the balance on Home and in a group, the Stats total.
     case hero
@@ -54,10 +122,10 @@ enum Figure {
 
     var font: Font? {
         switch self {
-        case .hero: .title.weight(.semibold)
-        case .title: .title2.weight(.semibold)
-        case .field: .title3.weight(.semibold)
-        case .lead: .headline
+        case .hero: .sans(.title, .semibold)
+        case .title: .sans(.title2, .semibold)
+        case .field: .sans(.title3, .semibold)
+        case .lead: .sans(.headline)
         case .inline: nil
         }
     }
@@ -78,7 +146,7 @@ extension View {
     /// inline figure takes the font around it.
     func figure(_ role: Figure = .inline) -> some View {
         transformEnvironment(\.font) { font in
-            font = (role.font ?? font ?? .body).monospacedDigit()
+            font = (role.font ?? font ?? .sans(.body)).monospacedDigit()
         }
     }
 
@@ -90,7 +158,7 @@ extension View {
     }
 
     func eyebrow() -> some View {
-        font(.caption.weight(.medium)).tracking(0.65).textCase(.uppercase)
+        font(.sans(.caption, .medium)).tracking(0.65).textCase(.uppercase)
             .foregroundStyle(Color.muted).accessibilityAddTraits(.isHeader)
     }
 
@@ -104,7 +172,7 @@ struct Pill: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.subheadline.weight(.semibold))
+        configuration.label.font(.sans(.subheadline, .semibold))
             .foregroundStyle(filled ? Color.paper : .ink)
             .padding(.horizontal, 16).frame(minHeight: 44)
             .background(filled ? Color.ink : .paper, in: Capsule())
@@ -126,7 +194,7 @@ struct Mark: View {
 struct Initial: View {
     let name: String
     var body: some View {
-        Text(name.prefix(1).uppercased()).font(.subheadline.weight(.medium))
+        Text(name.prefix(1).uppercased()).font(.sans(.subheadline, .medium))
             .frame(width: 36, height: 36).background(Color.wash, in: Circle()).accessibilityHidden(true)
     }
 }
@@ -136,7 +204,7 @@ struct Retry: View {
     let action: () -> Void
     var body: some View {
         VStack(spacing: 14) {
-            Text(message).font(.callout).multilineTextAlignment(.center)
+            Text(message).font(.sans(.callout)).multilineTextAlignment(.center)
             Button("Try again", systemImage: "arrow.clockwise", action: action).buttonStyle(Pill(filled: false))
         }.frame(maxWidth: .infinity).padding()
     }
@@ -153,7 +221,7 @@ struct NetLine: View {
         let words = Words.net(net, you: you)
         let labelText = words.label + " · " + currency.rawValue
         let amountText = Words.money(words.magnitude, currency)
-        let label = Text(labelText).font(.subheadline).foregroundStyle(Color.muted)
+        let label = Text(labelText).font(.sans(.subheadline)).foregroundStyle(Color.muted)
         let amount = Text(amountText)
             .figure(large ? .hero : .lead).foregroundStyle(Color.tone(words.tone))
             .lineLimit(1).minimumScaleFactor(0.65)
@@ -186,8 +254,8 @@ struct CurrencyChoice: View {
             showing = true
         } label: {
             HStack(spacing: 6) {
-                Text(code.rawValue).font(.subheadline.weight(.semibold))
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                Text(code.rawValue).font(.sans(.subheadline, .semibold))
+                Image(systemName: "chevron.down").font(.sans(.caption2, .bold))
             }.padding(.horizontal, 14).frame(minHeight: 44).background(Color.wash, in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("Currency").accessibilityValue(code.rawValue).accessibilityIdentifier("currency")
         .sheet(isPresented: $showing) {
@@ -200,7 +268,7 @@ struct CurrencyChoice: View {
                         showing = false
                     } label: {
                         HStack {
-                            Text(item.code.rawValue).fontWeight(.medium)
+                            Text(item.code.rawValue).font(.sans(.body, .medium))
                             Text(item.name).foregroundStyle(Color.muted)
                             Spacer()
                             if code == item.code { Image(systemName: "checkmark") }
@@ -220,7 +288,7 @@ struct Problem: View {
     let message: String?
     var body: some View {
         if let message {
-            Label(message, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.owe)
+            Label(message, systemImage: "exclamationmark.triangle").font(.sans(.callout)).foregroundStyle(Color.owe)
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("problem")
         }
     }

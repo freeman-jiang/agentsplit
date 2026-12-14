@@ -10,7 +10,7 @@
     <key>GoogleIOSClientID</key>
     <string>$(GOOGLE_IOS_CLIENT_ID)</string>
     <key>UIAppFonts</key>
-    <array><string>GeistSerif-Regular.ttf</string></array>
+    <array><string>Geist-Regular.ttf</string><string>Geist-Medium.ttf</string><string>Geist-SemiBold.ttf</string><string>Geist-Bold.ttf</string><string>GeistSerif-Regular.ttf</string></array>
     <!-- Debug builds only: tests run against a development server over plain HTTP on the local network. -->
     <key>NSAppTransportSecurity</key>
     <dict>

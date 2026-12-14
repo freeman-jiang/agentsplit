@@ -87,6 +87,10 @@ try {
   for (const file of ['Assets.car', 'PrivacyInfo.xcprivacy', 'Ledger.js']) {
     if (!existsSync(join(app, file))) throw new Error(`The app has no ${file}.`)
   }
+  // A font that UIAppFonts lists and the app lacks falls back to the system font without an error.
+  for (const font of Schema.decodeUnknownSync(Schema.NonEmptyArray(Schema.String))(info['UIAppFonts'])) {
+    if (!existsSync(join(app, font))) throw new Error(`The app has no ${font}, which UIAppFonts lists.`)
+  }
   console.log(`Packaged AgentSplit ${String(info['CFBundleShortVersionString'])} (${buildNumber}) with Xcode ${version.ProductBuildVersion} at ${app}`)
 } finally {
   rmSync(work, { recursive: true, force: true })

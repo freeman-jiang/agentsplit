@@ -54,10 +54,10 @@ struct StatsScreen: View {
                 // Only the amount is a figure: the count is part of the sentence.
                 Text("\(stats.summary.count.whole) expenses · average \(Text(Words.money(stats.summary.average, code)).figure())").foregroundStyle(Color.muted)
                 if let paid = stats.yourPaid, let share = stats.yourShare {
-                    Text("You paid \(Words.money(paid, code)) · your share \(Words.money(share, code))").font(.subheadline).figure()
+                    Text("You paid \(Words.money(paid, code)) · your share \(Words.money(share, code))").font(.sans(.subheadline)).figure()
                 }
                 if let largest = stats.summary.largest {
-                    Text("Largest: \(largest.title), \(Text(Words.money(largest.amount, code)).figure())").font(.subheadline).foregroundStyle(Color.muted)
+                    Text("Largest: \(largest.title), \(Text(Words.money(largest.amount, code)).figure())").font(.sans(.subheadline)).foregroundStyle(Color.muted)
                 }
             }.panel()
             if !stats.months.isEmpty {
@@ -85,7 +85,7 @@ struct StatsScreen: View {
                             Spacer()
                             Text("\(Int(category.percent.rounded()))%").figure().foregroundStyle(Color.muted)
                             Text(Words.money(category.total, code)).figure().frame(minWidth: 90, alignment: .trailing)
-                        }.font(.subheadline).accessibilityElement(children: .combine)
+                        }.font(.sans(.subheadline)).accessibilityElement(children: .combine)
                     }
                 }.panel()
             }
@@ -98,9 +98,9 @@ struct StatsScreen: View {
                             Spacer()
                             VStack(alignment: .trailing) {
                                 Text("Paid \(Words.money(person.paid, code))").figure()
-                                Text("Share \(Words.money(person.share, code))").font(.caption).figure().foregroundStyle(Color.muted)
+                                Text("Share \(Words.money(person.share, code))").font(.sans(.caption)).figure().foregroundStyle(Color.muted)
                             }
-                        }.font(.subheadline).accessibilityElement(children: .combine)
+                        }.font(.sans(.subheadline)).accessibilityElement(children: .combine)
                     }
                 }.panel()
             }
