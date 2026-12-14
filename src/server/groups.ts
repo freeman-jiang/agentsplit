@@ -682,10 +682,10 @@ async function resolveGroup(tx: Db, ref: string) {
  * while the invitation is still open. `name-address` names the invited address,
  * so a person with two sign-ins (Apple and Google) knows which one to use; it
  * discloses that address to whoever holds the link. `unavailable` says only
- * that the invitation does not work, as before Apple. It waits for the
- * owner's decision.
+ * that the invitation does not work, as before Apple. It stays `unavailable`,
+ * which discloses nothing, until the owner decides.
  */
-const OPEN_INVITATION_FOR_ANOTHER_EMAIL: 'name-address' | 'unavailable' = 'name-address'
+const OPEN_INVITATION_FOR_ANOTHER_EMAIL: 'name-address' | 'unavailable' = 'unavailable'
 
 /** What the invite page shows to the signed-in visitor. Anything but a usable invitation for this account is "unavailable", but see the switch above. */
 export async function previewInvitation(db: Db, data: { principal: Principal; token: string }) {

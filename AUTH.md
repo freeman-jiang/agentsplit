@@ -51,7 +51,7 @@ Production ran the bootstrap in the old app. The import copied the `auth_bootstr
 ## Groups and invitations
 
 - The creator of a group becomes its admin and a participant with their account name.
-- An admin invites a person by email for an existing participant. The link is single-use, expires after 7 days, and is stored as a hash. Only a session of the account with that verified email can accept it. Another signed-in account sees only the invited address. AgentSplit sends no email; the admin sends the link.
+- An admin invites a person by email for an existing participant. The link is single-use, expires after 7 days, and is stored as a hash. Only a session of the account with that verified email can accept it. Another signed-in account sees only that the invitation does not work. One switch in `src/server/groups.ts` (`OPEN_INVITATION_FOR_ANOTHER_EMAIL`) can show it the invited address instead; it stays off until the owner decides. AgentSplit sends no email; the admin sends the link.
 - Members read and change expenses and record payments. Admins also edit group settings, invite, revoke invitations, remove members and change roles.
 - Each member is bound to one participant per group. Personal balances come from that binding. An admin binds an existing unbound member once, explicitly; names never decide a binding.
 - A group URL alone grants no access. The server checks membership on every read and write, for the web app and for agents.
