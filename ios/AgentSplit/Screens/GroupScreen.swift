@@ -451,7 +451,7 @@ struct ActivityLog: View {
                             ForEach(items, id: \.id) { line in
                                 if line.id != items.first?.id { Divider() }
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(line.time).font(.caption).foregroundStyle(Color.muted).frame(width: 64, alignment: .leading)
+                                    Text(line.time).font(.caption).figure().foregroundStyle(Color.muted).frame(width: 64, alignment: .leading)
                                     line.parts.reduce(Text("")) { text, part in
                                         text + Text(part.text).fontWeight(part.strong ? .semibold : .regular).foregroundColor(part.strong ? .ink : .muted)
                                     }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)

@@ -51,12 +51,13 @@ struct StatsScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Total spent").eyebrow()
                 Text(Words.money(stats.total, code)).figure(.hero).accessibilityIdentifier("statsTotal")
-                Text("\(stats.summary.count.whole) expenses · average \(Words.money(stats.summary.average, code))").figure().foregroundStyle(Color.muted)
+                // Only the amount is a figure: the count is part of the sentence.
+                Text("\(stats.summary.count.whole) expenses · average \(Text(Words.money(stats.summary.average, code)).figure())").foregroundStyle(Color.muted)
                 if let paid = stats.yourPaid, let share = stats.yourShare {
                     Text("You paid \(Words.money(paid, code)) · your share \(Words.money(share, code))").font(.subheadline).figure()
                 }
                 if let largest = stats.summary.largest {
-                    Text("Largest: \(largest.title), \(Words.money(largest.amount, code))").font(.subheadline).figure().foregroundStyle(Color.muted)
+                    Text("Largest: \(largest.title), \(Text(Words.money(largest.amount, code)).figure())").font(.subheadline).foregroundStyle(Color.muted)
                 }
             }.panel()
             if !stats.months.isEmpty {

@@ -224,7 +224,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                         id={`payer-${p.id}`}
                         inputMode="decimal"
                         placeholder="0"
-                        className="w-32 text-right"
+                        className="w-32 text-right num"
                         value={state.payerAmounts[p.id] ?? ''}
                         aria-invalid={!!rowError('payers', p.id)}
                         onChange={(e) => apply({ type: 'payerAmount', participantId: p.id, amount: e.target.value })}
@@ -236,7 +236,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
               </ul>
             )}
             {remainder !== null && (
-              <p className="text-xs text-muted-foreground" data-testid="payer-remainder">
+              <p className="text-xs text-muted-foreground num" data-testid="payer-remainder">
                 {remainder}
               </p>
             )}
@@ -300,7 +300,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                           aria-label={`${p.name} ${weightInput.noun}`}
                           inputMode="decimal"
                           disabled={!selected}
-                          className="w-24 text-right"
+                          className="w-24 text-right num"
                           value={selected ? input.value : ''}
                           placeholder={input.placeholder}
                           aria-invalid={!!error}

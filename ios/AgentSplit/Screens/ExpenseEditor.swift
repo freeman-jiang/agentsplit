@@ -137,13 +137,13 @@ struct ExpenseEditor: View {
                         TextField("0", text: Binding(get: { state.payerAmounts[person.id] ?? "" }, set: {
                             apply(.payerAmount(.init(participantId: person.id, amount: $0)))
                         }).decimalInput)
-                        .keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing).frame(maxWidth: 110)
+                        .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(maxWidth: 110)
                         .accessibilityLabel("\(person.name) paid").accessibilityIdentifier("payer-" + person.id)
                     }
                     rowError("payers", person.id, result)
                 }
             }
-            if let remainder = result.remainder { Text(remainder).font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
+            if let remainder = result.remainder { Text(remainder).font(.caption).figure().foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
         }
         if submitted, let message = result.issues.first(where: { $0.field == "payers" && $0.row == nil })?.message { Problem(message: message) }
         Button(state.payerMode == .one ? "Several people paid" : "One person paid") {
@@ -198,7 +198,7 @@ struct ExpenseEditor: View {
                     TextField(input?.placeholder ?? "", text: Binding(get: { selected ? (input?.value ?? state.weights[person.id] ?? "") : "" }, set: {
                         apply(.weight(.init(participantId: person.id, weight: $0)))
                     }).decimalInput)
-                    .keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing).frame(width: 74)
+                    .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(width: 74)
                     .disabled(!selected)
                     .accessibilityLabel("\(person.name) \(state.splitMode.rawValue)").accessibilityIdentifier("weight-" + person.id)
                     Text(unit).font(.caption).foregroundStyle(Color.muted).frame(width: 52, alignment: .leading)

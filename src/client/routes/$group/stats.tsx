@@ -266,7 +266,7 @@ const BAR_COLUMNS = 'lg:grid-cols-[8rem_minmax(0,1fr)_9.5rem_1rem]'
  * One drill-down row. On wide screens the label, bar and amount share one
  * line; `columns` sets that grid, so every row of a card starts its bar at the same place.
  */
-function BarRow(props: { label: ReactNode; value: number; max: number; color: string; amount: string; onClick: () => void; aria: string; icon?: ReactNode; columns: string }) {
+function BarRow(props: { label: ReactNode; value: number; max: number; color: string; amount: string; percent?: number; onClick: () => void; aria: string; icon?: ReactNode; columns: string }) {
   return (
     <button
       type="button"
@@ -284,7 +284,16 @@ function BarRow(props: { label: ReactNode; value: number; max: number; color: st
       <span className="col-span-full row-start-2 lg:col-span-1 lg:col-start-2 lg:row-start-1">
         <Bar value={props.value} max={props.max} color={props.color} />
       </span>
-      <span className="text-right num text-muted-foreground">{props.amount}</span>
+      {/* The percent is a figure of its own, so a narrow column wraps between the two. */}
+      <span className="text-right text-muted-foreground">
+        <span className="num">{props.amount}</span>
+        {props.percent !== undefined && (
+          <>
+            {' '}
+            <span className="num">({props.percent}%)</span>
+          </>
+        )}
+      </span>
       <ChevronRight className="h-4 w-4 text-muted-foreground/50 group-hover:text-muted-foreground" aria-hidden="true" />
     </button>
   )
@@ -362,7 +371,8 @@ function CategoriesCard({ data, drill }: { data: Overview | undefined; drill: Dr
               value={Number(x.total)}
               max={max}
               color={chartColor(i)}
-              amount={`${money(x.total, c)} (${x.percent}%)`}
+              amount={money(x.total, c)}
+              percent={x.percent}
               onClick={() => {
                 setSelected(x)
                 setOpen(true)

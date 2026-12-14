@@ -67,15 +67,16 @@ extension Text {
     /// Sets a figure in tabular digits, so figures line up in columns and hold still as
     /// they change. Text's own modifiers, so a font set on the text keeps the digits.
     func figure(_ role: Figure = .inline) -> Text {
-        if let font = role.font { return self.font(font).monospacedDigit() }
+        if let font = role.font { return self.font(font.monospacedDigit()) }
         return monospacedDigit()
     }
 }
 
 extension View {
-    /// The same for a view that holds figures, such as a text field for an amount.
+    /// The same for a view that holds figures, such as a text field for an amount. A role's
+    /// font carries the tabular digits itself, because a text field reads only the font.
     @ViewBuilder func figure(_ role: Figure = .inline) -> some View {
-        if let font = role.font { self.font(font).monospacedDigit() } else { monospacedDigit() }
+        if let font = role.font { self.font(font.monospacedDigit()) } else { monospacedDigit() }
     }
 
     func panel(_ inset: CGFloat = 16) -> some View {

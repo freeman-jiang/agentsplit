@@ -108,11 +108,11 @@ export function PaymentForm(
       <div className="space-y-1.5">
         <Label htmlFor="amount">Amount</Label>
         <div className="flex gap-2">
-          <Input id="amount" inputMode="decimal" placeholder="0.00" className="min-w-0 flex-1" value={amount} onChange={(e) => setAmount(e.target.value)} onFocus={(e) => e.target.select()} />
+          <Input id="amount" inputMode="decimal" placeholder="0.00" className="min-w-0 flex-1 num" value={amount} onChange={(e) => setAmount(e.target.value)} onFocus={(e) => e.target.select()} />
           <CurrencySelect id="currency" aria-label="Currency" compact value={currency} onChange={setCurrency} wrapperClassName="w-24 shrink-0" />
         </div>
         {suggestion && suggestion.amount !== amount.trim() && (
-          <Button type="button" variant="link" className="h-auto p-0" onClick={() => setAmount(suggestion.amount)}>
+          <Button type="button" variant="link" className="h-auto p-0 num" onClick={() => setAmount(suggestion.amount)}>
             Use suggested amount: {suggestion.amount} {currency}
           </Button>
         )}

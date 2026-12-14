@@ -47,12 +47,15 @@ function* walk(node: Node, ancestors: readonly Node[] = []): Generator<{ node: N
   for (const child of children(node)) yield* walk(child, [node, ...ancestors])
 }
 
-/** The string literals anywhere in a className value, so `cn('num', ...)` counts. */
+/** The string parts anywhere in a className value, so `cn('num', ...)` and template strings count. */
 function classTokens(element: Node): string[] {
   const opening = element['openingElement'] as Node
   const attribute = (opening['attributes'] as Node[]).find((a) => a.type === 'JSXAttribute' && (a['name'] as Node)['name'] === 'className')
   if (!attribute) return []
-  return [...walk(attribute)].flatMap(({ node }) => (node.type === 'Literal' && typeof node['value'] === 'string' ? node['value'].split(/\s+/) : []))
+  return [...walk(attribute)].flatMap(({ node }) => {
+    const text = node.type === 'Literal' ? node['value'] : node.type === 'TemplateElement' ? (node['value'] as { cooked: unknown }).cooked : null
+    return typeof text === 'string' ? text.split(/\s+/) : []
+  })
 }
 
 const line = (source: string, offset: number) => source.slice(0, offset).split('\n').length
@@ -67,6 +70,31 @@ function figureOf(node: Node): 'call' | 'carried' | null {
   return typeof name === 'string' && FIGURE_NAMES.has(name) ? 'carried' : null
 }
 
+/**
+ * The element or attribute that shows a value's text. The walk goes up through the
+ * branches and template parts that pass the text on, and stops at a condition
+ * (`amount > 0 && ...`, `total ? ... : ...`), which only tests the value.
+ */
+function holderOf(node: Node, ancestors: readonly Node[]): Node | null {
+  let child = node
+  for (const ancestor of ancestors) {
+    if (!PASS_THROUGH.has(ancestor.type)) return ancestor
+    if (ancestor.type === 'ConditionalExpression' && ancestor['test'] === child) return null
+    if (ancestor.type === 'LogicalExpression' && ancestor['operator'] === '&&' && ancestor['left'] === child) return null
+    if (ancestor.type === 'BinaryExpression' && ancestor['operator'] !== '+') return null
+    child = ancestor
+  }
+  return null
+}
+
+/** A decimal input, such as an amount, a payer's part or a split weight. */
+function isDecimalInput(element: Node): boolean {
+  const opening = element['openingElement'] as Node
+  const tag = (opening['name'] as Node)['name']
+  if (tag !== 'Input' && tag !== 'input') return false
+  return (opening['attributes'] as Node[]).some((a) => a.type === 'JSXAttribute' && (a['name'] as Node)['name'] === 'inputMode' && (a['value'] as Node | null)?.['value'] === 'decimal')
+}
+
 /** Each figure that a JSX element shows without the `num` utility, or that leaves through another attribute, as "file:line". */
 function bareWebFigures(file: string): string[] {
   const source = read(file)
@@ -74,31 +102,73 @@ function bareWebFigures(file: string): string[] {
   if (errors.length > 0) throw new Error(`Could not parse ${file}`)
   const found: string[] = []
   for (const { node, ancestors } of walk(program as unknown as Node)) {
+    if (node.type === 'JSXElement' && isDecimalInput(node)) {
+      if (!classTokens(node).includes('num')) found.push(`${file}:${line(source, node.start)} (decimal input)`)
+      continue
+    }
     const figure = figureOf(node)
     if (!figure) continue
-    const [parent] = ancestors
-    // A carried figure counts only where it is shown: as an element's child.
-    if (figure === 'carried' && parent?.type !== 'JSXExpressionContainer') continue
-    const holder = ancestors.find((a) => !PASS_THROUGH.has(a.type))
-    if (!holder) continue
-    if (holder.type === 'JSXAttribute') {
+    const holder = holderOf(node, ancestors)
+    if (holder?.type === 'JSXAttribute') {
+      // Text for a reader or a tooltip, or a figure handed to a prop that the guard follows by name.
       const name = (holder['name'] as Node)['name'] as string
       if (figure === 'call' && !TEXT_ATTRIBUTES.has(name) && !FIGURE_NAMES.has(name)) found.push(`${file}:${line(source, node.start)} (${name}=)`)
-    } else if (holder.type === 'JSXElement' && !classTokens(holder).includes('num')) {
+    } else if (holder?.type === 'JSXElement' && !classTokens(holder).includes('num')) {
       found.push(`${file}:${line(source, node.start)}`)
     }
   }
   return found
 }
 
+/** The end of the balanced `(...)` or `{...}` that starts at `from`, skipping strings. */
+function closing(source: string, from: number): number {
+  const open = source[from]
+  const close = open === '(' ? ')' : '}'
+  let depth = 0
+  for (let i = from; i < source.length; i++) {
+    if (source[i] === '"') i = source.indexOf('"', i + 1)
+    else if (source[i] === open) depth++
+    else if (source[i] === close && --depth === 0) return i + 1
+  }
+  return source.length
+}
+
 /**
- * The Text views that show `Words.money` text, with the modifier chain after each.
- * A small Swift lexer: it follows strings and their `\(...)` interpolations, so a
- * parenthesis inside a string does not count.
+ * The names in a Swift file that hold money text: `let amount = ... Words.money(...)`,
+ * a `var summary: String? { ... }` that builds it, and the names bound from those.
  */
-function swiftMoneyTexts(source: string): Array<{ line: number; chain: string }> {
+function swiftMoneyNames(source: string): Set<string> {
+  const sources: Array<[string, string]> = [
+    ...[...source.matchAll(/\b(?:let|var)\s+(\w+)\s*=\s*([^\n{]*)/g)].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']),
+    ...[...source.matchAll(/\bvar\s+(\w+)\s*:\s*String\??\s*\{/g)].map((m): [string, string] => {
+      const open = (m.index ?? 0) + m[0].length - 1
+      return [m[1] ?? '', source.slice(open, closing(source, open))]
+    }),
+  ]
+  const names = new Set<string>()
+  const holdsMoney = (text: string) => text.includes('Words.money(') || [...names].some((name) => new RegExp(`\\b${name}\\b`).test(text))
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const [name, text] of sources) {
+      if (!names.has(name) && holdsMoney(text)) {
+        names.add(name)
+        grew = true
+      }
+    }
+  }
+  return names
+}
+
+/**
+ * The views that must set a figure: each Text that shows money text (from
+ * `Words.money`, or a name that holds it) and each text field for a decimal, with
+ * the modifier chain after it. A small Swift lexer: it follows strings and their
+ * `\(...)` interpolations and skips comments, so a parenthesis there does not count.
+ */
+function swiftFigureViews(source: string): Array<{ line: number; chain: string }> {
+  const names = swiftMoneyNames(source)
   const found: Array<{ line: number; chain: string }> = []
-  const frames: Array<{ callee: string; money: number | null }> = []
+  const frames: Array<{ callee: string; start: number; money: number | null }> = []
   const strings: number[] = [] // the frame depth at which each open string's interpolation started
   let inString = false
   for (let i = 0; i < source.length; i++) {
@@ -106,28 +176,40 @@ function swiftMoneyTexts(source: string): Array<{ line: number; chain: string }>
     if (inString) {
       if (c === '\\' && source[i + 1] === '(') {
         strings.push(frames.length)
-        frames.push({ callee: '\\(', money: null })
+        frames.push({ callee: '\\(', start: i, money: null })
         inString = false
         i++
       } else if (c === '\\') i++
       else if (c === '"') inString = false
       continue
     }
-    if (c === '/' && source[i + 1] === '/') {
+    if (source.startsWith('//', i)) {
       i = source.indexOf('\n', i)
       if (i < 0) break
+      continue
+    }
+    if (source.startsWith('/*', i)) {
+      i = source.indexOf('*/', i) + 1
+      if (i <= 0) break
+      continue
+    }
+    if (source.startsWith('"""', i)) {
+      i = source.indexOf('"""', i + 3) + 2
       continue
     }
     if (c === '"') {
       inString = true
       continue
     }
-    if (source.startsWith('Words.money(', i)) {
-      const text = frames.findLast((f) => f.callee === 'Text')
-      if (text && text.money === null) text.money = line(source, i)
+    if (/[A-Za-z_]/.test(c ?? '') && !/[\w.]/.test(source[i - 1] ?? '')) {
+      const word = /^[A-Za-z_]\w*(?:\.money\()?/.exec(source.slice(i))?.[0] ?? ''
+      if (word === 'Words.money(' || names.has(word)) {
+        const text = frames.findLast((f) => f.callee === 'Text')
+        if (text && text.money === null) text.money = line(source, i)
+      }
     }
     if (c === '(') {
-      frames.push({ callee: /([A-Za-z_.\\]+)\s*$/.exec(source.slice(Math.max(0, i - 40), i))?.[1] ?? '', money: null })
+      frames.push({ callee: /([A-Za-z_.\\]+)\s*$/.exec(source.slice(Math.max(0, i - 40), i))?.[1] ?? '', start: i, money: null })
     } else if (c === ')') {
       const frame = frames.pop()
       if (frame?.callee === '\\(' && strings.at(-1) === frames.length) {
@@ -135,28 +217,30 @@ function swiftMoneyTexts(source: string): Array<{ line: number; chain: string }>
         inString = true
       } else if (frame?.callee === 'Text' && frame.money !== null) {
         found.push({ line: frame.money, chain: modifierChain(source, i + 1) })
+      } else if (frame?.callee === 'TextField') {
+        const chain = modifierChain(source, i + 1)
+        if (/\.keyboardType\(\.(?:numbersAndPunctuation|decimalPad)\)/.test(chain)) found.push({ line: line(source, frame.start), chain })
       }
     }
   }
   return found
 }
 
-/** The `.modifier(...)` calls that follow a view, up to the end of the expression. */
+/** The `.modifier(...)` calls, with any trailing closures, that follow a view up to the end of the expression. */
 function modifierChain(source: string, from: number): string {
   let i = from
   for (;;) {
-    const next = /^\s*\.[A-Za-z]+/.exec(source.slice(i))
+    const next = /^(?:\s|\/\/[^\n]*)*\.[A-Za-z_]\w*/.exec(source.slice(i))
     if (!next) return source.slice(from, i)
     i += next[0].length
-    if (source[i] !== '(') continue
-    let depth = 0
-    do {
-      if (source[i] === '(') depth++
-      else if (source[i] === ')') depth--
-      i++
-    } while (depth > 0 && i < source.length)
+    if (source[i] === '(') i = closing(source, i)
+    const brace = /^[ \t]*\{/.exec(source.slice(i))
+    if (brace) i = closing(source, i + brace[0].length - 1)
   }
 }
+
+/** The chain sets a figure, and no font after it replaces the figure's font. */
+const setsFigure = (chain: string) => chain.includes('.figure(') && !chain.slice(chain.lastIndexOf('.figure(')).includes('.font(')
 
 describe('web figures', () => {
   const client = [...files('src/client', '.tsx'), ...files('src/client', '.ts')]
@@ -167,7 +251,7 @@ describe('web figures', () => {
     expect(read('src/client/styles.css')).toMatch(/@utility num \{[^}]*font-variant-numeric: tabular-nums lining-nums;[^}]*white-space: nowrap;/)
   })
 
-  it('show every money call in an element with the num utility', () => {
+  it('show every money call and decimal input in an element with the num utility', () => {
     expect(files('src/client', '.tsx').flatMap(bareWebFigures)).toEqual([])
   })
 
@@ -186,10 +270,10 @@ describe('iPhone figures', () => {
     expect(raw).toEqual([])
   })
 
-  it('give every Text that shows money the figure modifier', () => {
+  it('give every Text that shows money, and every decimal field, the figure modifier', () => {
     const bare = swift.flatMap((file) =>
-      swiftMoneyTexts(read(file))
-        .filter((text) => !text.chain.includes('.figure('))
+      swiftFigureViews(read(file))
+        .filter((text) => !setsFigure(text.chain))
         .map((text) => `${relative(root, join(root, file))}:${text.line}`),
     )
     expect(bare).toEqual([])

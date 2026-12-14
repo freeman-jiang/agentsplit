@@ -71,7 +71,7 @@ struct PaymentEditor: View {
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
                         Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
-                            .accessibilityIdentifier("useSuggestion")
+                            .figure().accessibilityIdentifier("useSuggestion")
                     }
                 } footer: {
                     Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")
