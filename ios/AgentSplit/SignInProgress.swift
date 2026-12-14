@@ -7,7 +7,7 @@ import Observation
     private(set) var pending: Api.SignInProvider?
 
     /// Runs `signIn` for `provider`, unless a sign-in already runs. Returns false when it did not start.
-    @discardableResult func run(_ provider: Api.SignInProvider, _ signIn: () async -> Void) async -> Bool {
+    @discardableResult func run(_ provider: Api.SignInProvider, _ signIn: @MainActor () async -> Void) async -> Bool {
         guard pending == nil else { return false }
         pending = provider
         defer { pending = nil }

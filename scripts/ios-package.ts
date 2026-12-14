@@ -12,7 +12,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
 import { BUILD_NUMBER } from '../src/shared/clients'
-import { staleCatalogProblem } from './ios-assets'
+import { compiledCatalogProblem } from './ios-assets'
 
 const [buildNumber, output] = process.argv.slice(2)
 if (!buildNumber || !output) throw new Error('Usage: bun scripts/ios-package.ts <build number> <output folder>')
@@ -43,14 +43,14 @@ const readPlist = async (file: string) => Schema.decodeUnknownSync(Schema.JsonOb
 if ((await run({ command: ['git', 'status', '--porcelain', '--', 'ios'], stdout: 'pipe' })).trim()) {
   throw new Error('ios/ has uncommitted changes. Commit them first.')
 }
-const staleCatalog = staleCatalogProblem(repository)
-if (staleCatalog) throw new Error(staleCatalog)
-
 const xtool = (await run({ command: ['nix', 'build', '--no-link', '--print-out-paths', `${repository}#xtool`], stdout: 'pipe' })).trim()
 const work = mkdtempSync(join(tmpdir(), 'agentsplit-package-'))
 const assets = join(work, 'ios/release/Assets')
 try {
   await run({ command: ['sh', '-c', `git archive HEAD ios | tar -x -C '${work}'`] })
+  // The committed catalog and its compiled outputs, as this build ships them.
+  const catalog = compiledCatalogProblem(work)
+  if (catalog) throw new Error(catalog)
   rmSync(join(work, 'ios/AgentSplit/Assets.xcassets'), { recursive: true })
   const project = join(work, 'ios/AgentSplit.xcodeproj/project.pbxproj')
   const settings = readFileSync(project, 'utf8')

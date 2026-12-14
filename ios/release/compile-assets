@@ -20,8 +20,15 @@ plutil -convert xml1 "$work/partial.plist"
 rm -rf release/Assets
 mkdir release/Assets
 cp "$work"/out/* "$work/partial.plist" release/Assets/
-# The digest of the catalog compiled here. scripts/ios-assets.ts computes the same, and the Linux
-# build refuses a catalog that has changed since.
-(cd AgentSplit && find Assets.xcassets -type f ! -name '.*' | LC_ALL=C sort | while IFS= read -r f; do shasum -a 256 "$f"; done) |
-  shasum -a 256 | cut -d ' ' -f 1 > release/Assets/catalog.sha256
+# The digest of the catalog compiled here: the SHA-256 of one "<sha-256>  <path>" line for each
+# file. scripts/ios-assets.ts computes the same, and the Linux build refuses a catalog that has
+# changed since. Each file is hashed from stdin, so shasum never escapes its name.
+(cd AgentSplit && find Assets.xcassets -type f ! -name '.*' | LC_ALL=C sort) > "$work/files"
+: > "$work/manifest"
+while IFS= read -r f; do
+  sum=$(shasum -a 256 < "AgentSplit/$f")
+  printf '%s  %s\n' "${sum%% *}" "$f" >> "$work/manifest"
+done < "$work/files"
+sum=$(shasum -a 256 < "$work/manifest")
+printf '%s\n' "${sum%% *}" > release/Assets/catalog.sha256
 ls -l release/Assets
