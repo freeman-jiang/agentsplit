@@ -18,6 +18,7 @@ import { deleteAccountCommand } from '~/server/main/admin-commands'
 import { getGroupDetails } from '~/server/groups'
 import { contacts, displayNames } from '~/server/people'
 import { participantNameOf } from '~/shared/groups'
+import { LIMITS } from '~/shared/limits'
 import { BASE, SECRET, testSettings } from '../kit/config'
 import { startHarness, testApp, webRpc, type Harness } from './harness'
 
@@ -98,7 +99,14 @@ async function googleIdToken(data: { sub: string; email: string; verified?: bool
 type Send = (request: Request) => Promise<Response>
 
 /** A native ID-token sign-in through the whole app, as the iPhone app sends it. `send` is another app on the same database. */
-async function signInWith(data: { provider: 'apple' | 'google'; token: string; name?: { firstName: string; lastName: string }; send?: Send }) {
+async function signInWith(data: {
+  provider: 'apple' | 'google'
+  token: string
+  name?: { firstName: string; lastName: string }
+  /** The nonce to send; RAW_NONCE when not given, none when null. */
+  nonce?: string | null
+  send?: Send
+}) {
   await h.withDb((db) => db.delete(auth.rateLimit))
   const response = await (data.send ?? h.fetch)(
     new Request(`${BASE}/api/auth/sign-in/social`, {
@@ -106,7 +114,7 @@ async function signInWith(data: { provider: 'apple' | 'google'; token: string; n
       headers: { 'content-type': 'application/json', origin: BASE },
       body: JSON.stringify({
         provider: data.provider,
-        idToken: { token: data.token, nonce: RAW_NONCE, ...(data.name ? { user: { name: data.name } } : {}) },
+        idToken: { token: data.token, ...(data.nonce === null ? {} : { nonce: data.nonce ?? RAW_NONCE }), ...(data.name ? { user: { name: data.name } } : {}) },
       }),
     }),
   )
@@ -414,15 +422,24 @@ describe('the sign-in providers in the reference data', () => {
 })
 
 /** Apple's notification body. */
-const notify = async (data: { keys?: CryptoKeyPair; audience?: string; event: object }) => {
-  const now = Math.floor(Date.now() / 1000)
-  const payload = await jwt({
+/** Apple's signed notification. Apple gives iat in seconds and the event's time in milliseconds. */
+const notification = (data: { keys?: CryptoKeyPair; audience?: string; event: object; at?: Date }) => {
+  const at = data.at ?? new Date()
+  return jwt({
     keys: data.keys ?? appleKey,
     kid: 'apple-key',
-    claims: { iss: APPLE_ISSUER, aud: data.audience ?? BUNDLE_ID, iat: now, jti: crypto.randomUUID(), events: JSON.stringify({ ...data.event, event_time: now }) },
+    claims: {
+      iss: APPLE_ISSUER,
+      aud: data.audience ?? BUNDLE_ID,
+      iat: Math.floor(at.getTime() / 1000),
+      jti: crypto.randomUUID(),
+      events: JSON.stringify({ ...data.event, event_time: at.getTime() }),
+    },
   })
-  return h.fetch(new Request(`${BASE}/api/auth/apple/notifications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload }) }))
 }
+const postNotification = (payload: string) =>
+  h.fetch(new Request(`${BASE}/api/auth/apple/notifications`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ payload }) }))
+const notify = async (data: { keys?: CryptoKeyPair; audience?: string; event: object }) => postNotification(await notification(data))
 
 describe('notifications', () => {
   it('refuses a forged or misaddressed notification and changes nothing', async () => {
@@ -447,6 +464,115 @@ describe('notifications', () => {
     expect((await notify({ event: { type: 'account-deleted', sub: 'apple-only' } })).status).toBe(200)
     expect(await appleRows(appleOnly)).toEqual([])
     expect(await sessionCount(appleOnly)).toBe(0)
+  })
+})
+
+describe('old and replayed notifications', () => {
+  it('refuses a notification older than Apple retries, and never lets an old event remove a newer sign-in', async () => {
+    const stale = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-stale', email: 'stale@example.com' }) })
+    const yearAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000)
+    expect((await postNotification(await notification({ at: yearAgo, event: { type: 'consent-revoked', sub: 'apple-stale' } }))).status).toBe(400)
+    expect(await appleRows(stale.userId ?? '')).toHaveLength(1)
+    expect(await principalOf(stale.cookie ?? '')).toMatchObject({ userId: stale.userId })
+
+    // A fresh event unlinks the sign-in it is about.
+    const first = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-replayed', email: 'replayed@example.com' }) })
+    const revoked = await notification({ event: { type: 'consent-revoked', sub: 'apple-replayed' } })
+    expect((await postNotification(revoked)).status).toBe(200)
+    expect(await appleRows(first.userId ?? '')).toEqual([])
+    expect(await principalOf(first.cookie ?? '')).toBeNull()
+
+    // The person signs in again. The same notification, sent again, leaves the new sign-in alone.
+    const again = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-replayed', email: 'replayed@example.com' }) })
+    expect(again.status).toBe(200)
+    expect((await postNotification(revoked)).status).toBe(200)
+    expect(await appleRows(again.userId ?? '')).toHaveLength(1)
+    expect(await principalOf(again.cookie ?? '')).toMatchObject({ userId: again.userId })
+  })
+})
+
+describe('unverified emails', () => {
+  it.each(['apple', 'google'] as const)('never make a new %s user, so the real owner can sign in later', async (provider) => {
+    const email = `squat-${provider}@example.com`
+    const token = (verified: boolean) =>
+      provider === 'apple' ? appleIdToken({ sub: `apple-squat`, email, verified }) : googleIdToken({ sub: `google-squat`, email, verified })
+    expect(await signInWith({ provider, token: await token(false) })).toMatchObject({ status: 403, cookie: null })
+    const [rows] = await h.withDb((db) =>
+      db.execute<{ users: number; accounts: number; sessions: number }>(sql`
+        SELECT (SELECT count(*)::int FROM "user" WHERE email = ${email}) AS users,
+          (SELECT count(*)::int FROM account WHERE account_id = ${provider === 'apple' ? 'apple-squat' : 'google-squat'}) AS accounts,
+          (SELECT count(*)::int FROM session s JOIN "user" u ON u.id = s.user_id WHERE u.email = ${email}) AS sessions
+      `).then((r) => r.rows),
+    )
+    expect(rows).toEqual({ users: 0, accounts: 0, sessions: 0 })
+    expect(await signInWith({ provider, token: await token(true) })).toMatchObject({ status: 200 })
+    expect(await usersWithEmail(email)).toHaveLength(1)
+  })
+})
+
+describe('the Apple nonce', () => {
+  it("signs in only with the device's raw nonce, never with none or with the token's own claim", async () => {
+    const token = await appleIdToken({ sub: 'apple-nonce', email: 'nonce@example.com' })
+    expect(await signInWith({ provider: 'apple', token, nonce: null })).toMatchObject({ status: 401, cookie: null })
+    expect(await signInWith({ provider: 'apple', token, nonce: await sha256Hex(RAW_NONCE) })).toMatchObject({ status: 401, cookie: null })
+    // An ID token from the web flow's form POST has no nonce claim.
+    const now = Math.floor(Date.now() / 1000)
+    const webIdToken = await jwt({
+      keys: appleKey,
+      kid: 'apple-key',
+      claims: { iss: APPLE_ISSUER, aud: SERVICES_ID, sub: 'apple-nonce', iat: now, exp: now + 600, email: 'nonce@example.com', email_verified: 'true' },
+    })
+    expect(await signInWith({ provider: 'apple', token: webIdToken, nonce: null })).toMatchObject({ status: 401, cookie: null })
+    expect(await usersWithEmail('nonce@example.com')).toEqual([])
+    expect(await signInWith({ provider: 'apple', token })).toMatchObject({ status: 200 })
+  })
+})
+
+describe('Better Auth endpoints that the app does not use', () => {
+  it('are refused, so a session never reads the refresh token or removes an Apple sign-in without revoking it', async () => {
+    const userId = await googleUser({ sub: 'g-unused', email: 'unused@example.com', name: 'Uma Unused' })
+    const signedIn = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-unused', email: 'unused@example.com' }) })
+    expect(signedIn.userId).toBe(userId)
+    const sealed = await sealToken({ secret: SECRET, token: 'refresh-of-apple-unused' })
+    await h.withDb((db) => db.update(auth.account).set({ refreshToken: sealed, appleTokenClient: 'web' }).where(eq(auth.account.accountId, 'apple-unused')))
+    tokenAnswer = () => Response.json({ access_token: 'access', refresh_token: 'refresh-of-apple-unused', id_token: 'x.y.z', token_type: 'bearer', expires_in: 3600 })
+    const call = (method: 'GET' | 'POST', path: string, body?: object) =>
+      h.fetch(
+        new Request(`${BASE}/api/auth${path}`, {
+          method,
+          headers: { 'content-type': 'application/json', origin: BASE, cookie: signedIn.cookie ?? '' },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+      )
+    // Better Auth names an account by its row ID.
+    const [before] = await appleRows(userId)
+    const accountId = before?.id ?? ''
+    const answers = []
+    for (const [method, path, body] of [
+      ['POST', '/refresh-token', { accountId }],
+      ['POST', '/get-access-token', { accountId }],
+      ['GET', `/account-info?accountId=${accountId}`, undefined],
+      ['POST', '/unlink-account', { accountId }],
+    ] as const) {
+      const response = await call(method, path, body)
+      answers.push({ path, status: response.status, showsToken: (await response.text()).includes('refresh-of-apple-unused') })
+    }
+    expect(answers).toEqual(['/refresh-token', '/get-access-token', `/account-info?accountId=${accountId}`, '/unlink-account'].map((path) => ({ path, status: 404, showsToken: false })))
+    const [row] = await appleRows(userId)
+    expect(row?.refreshToken).toBe(sealed)
+  })
+})
+
+describe('the first-time Apple name', () => {
+  it('is cut to the name limit, because the client sends it unsigned', async () => {
+    const signedIn = await signInWith({
+      provider: 'apple',
+      token: await appleIdToken({ sub: 'apple-long-name', email: 'long-name@example.com' }),
+      name: { firstName: 'L'.repeat(100_000), lastName: 'Long' },
+    })
+    expect(signedIn.status).toBe(200)
+    const [stored] = await usersWithEmail('long-name@example.com')
+    expect(stored?.name).toBe('L'.repeat(LIMITS.nameMax))
   })
 })
 
