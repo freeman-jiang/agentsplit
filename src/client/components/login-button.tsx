@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
-import { referenceQuery, signInProvidersOf } from '~/client/queries/expenses'
+import { referenceQuery } from '~/client/queries/expenses'
+import { signInProvidersOf } from '~/shared/account'
 import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
 
 const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER_LABELS[provider]} sign-in. Try again.`

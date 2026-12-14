@@ -12,7 +12,7 @@ import { formatMoment } from '~/client/dates'
 import { describeError } from '~/client/errors'
 import { ProviderMark } from '~/client/components/login-button'
 import { accountQuery } from '~/client/queries/account'
-import { referenceQuery, signInProvidersOf } from '~/client/queries/expenses'
+import { referenceQuery } from '~/client/queries/expenses'
 import { afterWrite } from '~/client/queries/keys'
 import { storageUsageQuery } from '~/client/queries/storage'
 import { rpc } from '~/client/rpc'
@@ -22,7 +22,7 @@ import { Button } from '~/client/ui/button'
 import { CopyButton } from '~/client/ui/copy-button'
 import { Input } from '~/client/ui/input'
 import { ChoiceSelect } from '~/client/ui/choice-select'
-import { APPLE_MANUAL_REVOKE } from '~/shared/account'
+import { appleRevokeNotice, signInProvidersOf } from '~/shared/account'
 import { LIMITS } from '~/shared/limits'
 import type { ApiKeySummary } from '~/shared/api'
 import { API_KEY_HEADER } from '~/shared/mcp'
@@ -51,7 +51,7 @@ function Settings() {
         Connected apps
       </Link>
       <Profile name={account.profile.name} email={account.profile.email} />
-      <SignInMethods linked={account.signInMethods} />
+      <SignInMethods linked={account.signInMethods ?? []} />
       <Preferences />
       <ApiKeys keys={account.apiKeys} />
       <StorageLimits />
@@ -267,13 +267,13 @@ function ApiKeys(props: { keys: ReadonlyArray<typeof ApiKeySummary.Type> }) {
  * to stop it (TN3194).
  */
 function DeleteAccount() {
-  const [appleLeft, setAppleLeft] = useState(false)
-  if (appleLeft)
+  const [notice, setNotice] = useState<string | null>(null)
+  if (notice)
     return (
       <section className="space-y-3 border-t pt-6">
         <h2 className="text-xl font-medium">Account deleted</h2>
         <p role="alert" className="text-sm">
-          {APPLE_MANUAL_REVOKE}
+          {notice}
         </p>
         <Button variant="outline" onClick={() => window.location.assign('/')}>
           Continue
@@ -294,7 +294,8 @@ function DeleteAccount() {
         pending="Deleting…"
         onConfirm={async () => {
           const deleted = await rpc((api) => api('account.delete', undefined))
-          if (deleted.appleSignIn === 'manual') setAppleLeft(true)
+          const appleNotice = appleRevokeNotice(deleted.appleSignIn)
+          if (appleNotice) setNotice(appleNotice)
           else window.location.assign('/')
         }}
         trigger={

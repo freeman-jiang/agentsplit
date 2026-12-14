@@ -33,8 +33,12 @@ export const ConnectedApp = Schema.Struct({
 
 export const Account = Schema.Struct({
   profile: Profile,
-  /** The providers that sign in to this account, in SIGN_IN_PROVIDERS order. */
-  signInMethods: Schema.Array(SignInProviderSchema),
+  /**
+   * The providers that sign in to this account, in SIGN_IN_PROVIDERS order. The server
+   * always sends it; it is optional so that an iPhone app built on this contract still
+   * reads the answer of a server from before the field.
+   */
+  signInMethods: Schema.optionalKey(Schema.Array(SignInProviderSchema)),
   apiKeys: Schema.Array(ApiKeySummary),
   connections: Schema.Array(ConnectedApp),
 })

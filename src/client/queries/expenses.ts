@@ -1,7 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import type { ExpenseFilter } from '../../shared/api'
 import { LIMITS } from '../../shared/limits'
-import type { SignInProvider } from '../../shared/vocabulary'
 import { rpc } from '../rpc'
 import { keys } from './keys'
 
@@ -11,10 +10,6 @@ export const referenceQuery = queryOptions({
   queryFn: () => rpc((api) => api('reference.get', undefined)),
   staleTime: Infinity,
 })
-
-/** The sign-in providers of the reference data; a server from before the field signs in with Google only. */
-export const signInProvidersOf = (reference: { readonly signInProviders?: readonly SignInProvider[] } | undefined): readonly SignInProvider[] =>
-  reference?.signInProviders ?? ['google']
 
 /** A group's expenses, a page at a time (P-EXP-07). */
 export const expensesQuery = (groupId: string, filter: typeof ExpenseFilter.Type) =>

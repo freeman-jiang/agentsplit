@@ -328,14 +328,14 @@ enum Api {
 
     struct Account: Codable, Hashable, Sendable {
         var profile: Api.Profile
-        var signInMethods: [Api.SignInProvider]
+        var signInMethods: [Api.SignInProvider]? = nil
         var apiKeys: [Api.ApiKeySummary]
         var connections: [Api.ConnectedApp]
         private enum CodingKeys: String, CodingKey { case profile = "profile"; case signInMethods = "signInMethods"; case apiKeys = "apiKeys"; case connections = "connections" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(profile, forKey: .profile)
-            try container.encode(signInMethods, forKey: .signInMethods)
+            try container.encodeIfPresent(signInMethods, forKey: .signInMethods)
             try container.encode(apiKeys, forKey: .apiKeys)
             try container.encode(connections, forKey: .connections)
         }
