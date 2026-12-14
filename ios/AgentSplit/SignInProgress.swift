@@ -1,0 +1,17 @@
+import Observation
+
+/// The provider whose sign-in runs on the sign-in screen. Only its button shows progress, no button
+/// starts a second sign-in, and the state clears when the sign-in ends: Session turns a failure or
+/// a timeout (25 seconds without an answer) into a message, so each sign-in returns.
+@MainActor @Observable final class SignInProgress {
+    private(set) var pending: Api.SignInProvider?
+
+    /// Runs `signIn` for `provider`, unless a sign-in already runs. Returns false when it did not start.
+    @discardableResult func run(_ provider: Api.SignInProvider, _ signIn: () async -> Void) async -> Bool {
+        guard pending == nil else { return false }
+        pending = provider
+        defer { pending = nil }
+        await signIn()
+        return true
+    }
+}
