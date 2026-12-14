@@ -10,12 +10,13 @@ import { and, eq, sql } from 'drizzle-orm'
 import { Option, Schema } from 'effect'
 import { decodeJwt, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from 'jose'
 import { account } from '../../../db/schema/auth'
-import type { AppleSettings } from '../core/config'
+import { APPLE_ORIGIN, type AppleSettings } from '../core/config'
 import type { Db } from '../core/db'
 import type { AppleRevocation } from '../../shared/vocabulary'
+import { installAppleFetch } from './apple-fetch'
 import { openToken, sealToken } from './stored-tokens'
 
-export const APPLE_ISSUER = 'https://appleid.apple.com'
+export const APPLE_ISSUER = APPLE_ORIGIN
 /** Apple's endpoints. Tests stub them. */
 export const APPLE_TOKEN_URL = `${APPLE_ISSUER}/auth/token`
 export const APPLE_REVOKE_URL = `${APPLE_ISSUER}/auth/revoke`
@@ -65,6 +66,8 @@ export async function appleClientSecret(data: { settings: AppleSettings; clientI
 
 /** Signs the web secret. A key that cannot sign stops the start. */
 export async function startAppleSignIn(data: { settings: AppleSettings; now: Date }): Promise<AppleSignIn> {
+  // Better Auth's own calls to Apple go through the global fetch, so the relay and the time limit are installed there.
+  installAppleFetch({ relay: data.settings.relay })
   const webSecret = await appleClientSecret({ settings: data.settings, clientId: data.settings.servicesId, now: data.now })
   return { settings: data.settings, webSecret, signedAt: data.now }
 }

@@ -77,14 +77,28 @@ sops -d <app env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc
 sops -d <tunnel env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
 sops -d --extract '["root_password_hash"]' <host secrets file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
 ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
-sh nix/check-egress.sh root@<app host>
+ssh root@<app host> 'for i in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && exit 0; sleep 1; done; exit 1' &&
+  sh nix/check-egress.sh root@<app host>
 ```
 
 We chose a copied file over sops-nix. sops-nix needs a decryption key on the host, a recipient for each host in the infrastructure repository, and a new flake input. A copied file needs none of these, works on every provider, and has the same exposure on the host: a root-only file on its disk. To change a secret, change it in the infrastructure repository, copy the file again, and restart the service.
 
 ### Network, DNS and time on GCE
 
-The infrastructure repository gives the VM its own VPC with no ingress rule. The VM has an internal IPv4 address, an external IPv6 address and an ephemeral external IPv4 address. cloudflared's edge, Tailscale, R2, Google sign-in and `cache.nixos.org` answer over IPv6, and `nix/host/gce.nix` sets cloudflared to IPv6. Sign in with Apple (`appleid.apple.com`) answers only over IPv4, so the VM has the IPv4 address for it, at GCE's price for an address in use (a Cloud NAT gateway also bills its own address). Without IPv4 egress, each Apple sign-in hangs until the connection times out, about two minutes, and fails. `nix/check-egress.sh root@<app host>` checks from the host each outbound dependency that its settings turn on, and fails when one does not answer. `deploy-host` runs it before the new system becomes the boot default. Run it also after each change to the settings. Add each new outbound dependency to it. The host never fetches from GitHub, which has no IPv6 address: `deploy-host` copies the system from the dev box. The dev box has no IPv6 address, so Tailscale connects the two through a DERP relay. Egress is open only on TCP 443, TCP and UDP 7844 (cloudflared), UDP 3478 and UDP 41641 (Tailscale), with the same rules for IPv4 and IPv6. The GCE metadata server, `169.254.169.254`, is the DNS resolver that DHCP gives and the time server (`nix/host/gce.nix`); the VPC firewall does not filter traffic to it. The host keeps that resolver (`--accept-dns=false`): the firewall allows no DNS to the internet, so a resolver from the tailnet would break name lookups. The VM's service account has no roles: the host reads only its own metadata, which needs none. The instance metadata sets `serial-port-enable=TRUE` and `block-project-ssh-keys=TRUE`; the host runs no sshd and no guest agent, so no SSH key in the metadata opens a way in.
+The infrastructure repository gives the VM its own VPC with no ingress rule. The VM has an internal IPv4 address and an external IPv6 address, so its egress is IPv6 only. cloudflared's edge, Tailscale, R2, Google sign-in and `cache.nixos.org` answer over IPv6, and `nix/host/gce.nix` sets cloudflared to IPv6. Sign in with Apple answers only over IPv4, so the host reaches it through a relay ("Sign in with Apple from an IPv6-only host"). `nix/check-egress.sh root@<app host>` checks from the host each outbound dependency that its settings turn on, and fails when one does not answer. `deploy-host` runs it before the new system becomes the boot default. Run it also after each change to the settings. Add each new outbound dependency to it. The host never fetches from GitHub, which has no IPv6 address: `deploy-host` copies the system from the dev box. The dev box has no IPv6 address, so Tailscale connects the two through a DERP relay. Egress is open only on TCP 443, TCP and UDP 7844 (cloudflared), UDP 3478 and UDP 41641 (Tailscale), with the same rules for IPv4 and IPv6. The GCE metadata server, `169.254.169.254`, is the DNS resolver that DHCP gives and the time server (`nix/host/gce.nix`); the VPC firewall does not filter traffic to it. The host keeps that resolver (`--accept-dns=false`): the firewall allows no DNS to the internet, so a resolver from the tailnet would break name lookups. The VM's service account has no roles: the host reads only its own metadata, which needs none. The instance metadata sets `serial-port-enable=TRUE` and `block-project-ssh-keys=TRUE`; the host runs no sshd and no guest agent, so no SSH key in the metadata opens a way in.
+
+### Sign in with Apple from an IPv6-only host
+
+Sign in with Apple (`appleid.apple.com`) has IPv4 addresses only. A host without IPv4 egress cannot connect to it, and Better Auth's calls to Apple have no time limit of their own: each Apple sign-in hung for about two minutes and then failed. So the server gives each call to Apple's three server endpoints (`/auth/keys`, `/auth/token` and `/auth/revoke`) 10 seconds (`src/server/auth/apple-fetch.ts`), with or without a relay.
+
+With `APPLE_PROXY_URL` and `APPLE_PROXY_SECRET` set, the server sends those three calls to the relay instead, with the secret in the `x-apple-relay-secret` header. The relay must:
+
+- refuse a request without the secret (403), and never send it on to Apple;
+- send exactly `GET /auth/keys`, `POST /auth/token` and `POST /auth/revoke` to `https://appleid.apple.com`, and refuse every other path and method;
+- leave the secret header out of the request that it sends to Apple;
+- follow no redirect, and answer within the server's 10 seconds.
+
+The production relay is a Cloudflare Worker on a custom domain of the app's zone, which the infrastructure repository manages with the secret. The browser's own steps, such as the authorize page, go to Apple directly and need no relay. Without the two settings, the server calls Apple directly. `nix/check-egress.sh` asks Apple's keys from the host, through the relay when it is set, and says whether the relay is unreachable or refuses the secret.
 
 ### Receipts on R2
 
@@ -111,6 +125,7 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The Google sign-in client. |
 | `GOOGLE_IOS_CLIENT_ID` | Optional. The iPhone app's Google client (AUTH.md). Unset, the iPhone app cannot sign in. |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID` | Optional. Sign in with Apple (AUTH.md): the team, the Sign in with Apple key and its PEM text (a secret; write each line break as `\n`, and put the value in double quotes: systemd drops the backslash of an unquoted `\n`, and the start refuses a key that does not parse), the web client's Services ID and the iPhone app's bundle ID. Set all five or none: one without the others stops the start. Unset, the app has no Apple sign-in. |
+| `APPLE_PROXY_URL`, `APPLE_PROXY_SECRET` | Optional. The https origin of a relay to Apple's server endpoints (a DNS name, an optional port and nothing else), and its secret (at least 32 printable ASCII characters, without spaces), for a host that cannot reach Apple ("Sign in with Apple from an IPv6-only host"). Set both or neither, and only with the Apple settings, or the start stops. Unset, the server calls Apple directly. |
 | `S3_UPLOAD_ENDPOINT`, `S3_UPLOAD_REGION`, `S3_UPLOAD_BUCKET` | The receipt bucket ("Receipts on R2"). |
 | `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET` | The bucket's access key and secret. |
 | `AUTH_BOOTSTRAP_EMAIL` | Optional. The owner email for the one-time bootstrap (AUTH.md). |
