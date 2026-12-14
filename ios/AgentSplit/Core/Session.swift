@@ -21,6 +21,9 @@ import SwiftUI
     private(set) var state = State.restoring
     private(set) var client: Client?
     private(set) var reference: Api.Reference?
+    /// The sign-in providers that the server offers, read on the sign-in screen. It is empty
+    /// until the server answers, so the Apple button never shows for a server without Apple.
+    private(set) var signInProviders: [Api.SignInProvider] = []
     private let http: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
@@ -90,6 +93,18 @@ import SwiftUI
         return cookie.map { "\($0.name)=\($0.value)" }
     }
 
+    /// Reads the sign-in providers of the server. reference.get needs no session. Without an
+    /// answer, or from a server older than the field, only Google shows (signInProviders).
+    func loadSignInProviders() async {
+        var offered: [Api.SignInProvider]?
+        do {
+            offered = try await Client(base: Config.baseURL, cookie: "").call(Api.Rpc.ReferenceGet.self).signInProviders
+        } catch {
+            log.error("Could not read the sign-in providers: \(error.localizedDescription, privacy: .public)")
+        }
+        signInProviders = Ledger.must(Bridge.Calls.SignInProviders.self, .init(signInProviders: offered))
+    }
+
     func signIn(browser: WebAuthenticationSession) async {
         guard let clientID = Config.googleClientID else {
             state = .signedOut("Google sign-in is not set up in this build of the app.")
@@ -132,14 +147,14 @@ import SwiftUI
                 let provider = "apple"
                 let idToken: Token
             }
-            let name = try AppleName.keep(credential.fullName)
+            let name = try AppleName.keep(credential.fullName, user: credential.user)
             let cookie = try await signIn(Body(idToken: .init(token: token, nonce: nonce, user: name.map { .init(name: $0) })))
             try Keychain.clear(.appleName)
             try Keychain.store(credential.user, as: .appleUser)
-            if let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) {
-                await sendAppleCode(code, cookie: cookie)
-            }
+            let code = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
             try await start(cookie: cookie)
+            // The code goes to the server after the session starts, so its retries never hold up the sign-in.
+            if let code { Task { await sendAppleCode(code, cookie: cookie) } }
         } catch ASAuthorizationError.canceled {
             state = .signedOut(nil)
         } catch {
@@ -165,9 +180,20 @@ import SwiftUI
         return cookie
     }
 
+    /// The waits before each new try of the code exchange. Apple's code lasts five minutes.
+    static let appleCodeRetries: [Duration] = [.seconds(3), .seconds(10)]
+
+    /// True when a failed code exchange is worth another try: no answer, or a server error
+    /// (the server answers 502 for an outage at Apple). A refusal (4xx) is final.
+    static func retriesAppleCode(status: Int?) -> Bool {
+        guard let status else { return true }
+        return status >= 500
+    }
+
     /// Gives the server the authorization code of an Apple sign-in. The server trades it
     /// at Apple for a refresh token, which it revokes when the account is deleted. The
-    /// sign-in stands without it, so a failure is only logged; the server logs Apple's answer.
+    /// sign-in stands without it: the server then tells the person at deletion how to
+    /// stop Sign in with Apple. So a failure is only logged; the server logs Apple's answer.
     private func sendAppleCode(_ code: String, cookie: String) async {
         var request = URLRequest(url: Config.baseURL.appending(path: "api/auth/apple/authorization-code"))
         request.httpMethod = "POST"
@@ -175,12 +201,19 @@ import SwiftUI
         request.setValue(Config.origin, forHTTPHeaderField: "Origin")
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.httpBody = try? JSONEncoder().encode(["code": code])
-        do {
-            let (_, response) = try await http.data(for: request)
-            let answer = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if answer != 200 { log.error("The server did not take the Apple authorization code (HTTP \(answer, privacy: .public))") }
-        } catch {
-            log.error("Could not send the Apple authorization code: \(error.localizedDescription, privacy: .public)")
+        var waits = Self.appleCodeRetries[...]
+        while true {
+            var status: Int?
+            do {
+                let (_, response) = try await http.data(for: request)
+                status = (response as? HTTPURLResponse)?.statusCode
+                if status == 200 { return }
+                log.error("The server did not take the Apple authorization code (HTTP \(status ?? 0, privacy: .public))")
+            } catch {
+                log.error("Could not send the Apple authorization code: \(error.localizedDescription, privacy: .public)")
+            }
+            guard Self.retriesAppleCode(status: status), let wait = waits.popFirst() else { return }
+            try? await Task.sleep(for: wait)
         }
     }
 
@@ -258,11 +291,12 @@ import SwiftUI
         }))
     }
 
-    /// After the account is deleted, the server has ended every session.
-    func forget() {
+    /// After the account is deleted, the server has ended every session. `notice` is what
+    /// the sign-in screen says next, such as how to stop Sign in with Apple.
+    func forget(notice: String?) {
         try? clearSaved()
         client = nil
-        state = .signedOut(nil)
+        state = .signedOut(notice)
     }
 }
 
@@ -328,17 +362,31 @@ struct GoogleSignIn {
 }
 
 /// The name that Apple gives at the first sign-in, in the shape that Better Auth reads.
-struct AppleName: Codable {
+struct AppleName: Codable, Equatable {
     let firstName, lastName: String?
 
-    /// The name of this sign-in, saved for a retry, or the name saved by a failed try before.
-    static func keep(_ components: PersonNameComponents?) throws -> AppleName? {
+    /// A name that the server has not accepted yet, with the Apple user ID it came with.
+    struct Pending: Codable, Equatable {
+        let user: String
+        let name: AppleName
+    }
+
+    /// The name of this sign-in, saved for a retry, or the name that a failed try of the
+    /// same Apple user saved before. A name saved for another Apple user is never sent.
+    static func keep(_ components: PersonNameComponents?, user: String) throws -> AppleName? {
         let name = AppleName(firstName: components?.givenName, lastName: components?.familyName)
         if name.firstName != nil || name.lastName != nil {
-            try Keychain.store(String(decoding: try JSONEncoder().encode(name), as: UTF8.self), as: .appleName)
+            try Keychain.store(String(decoding: try JSONEncoder().encode(Pending(user: user, name: name)), as: UTF8.self), as: .appleName)
             return name
         }
-        return try Keychain.read(.appleName).flatMap { try? JSONDecoder().decode(AppleName.self, from: Data($0.utf8)) }
+        let saved = try Keychain.read(.appleName).flatMap { try? JSONDecoder().decode(Pending.self, from: Data($0.utf8)) }
+        return pending(saved, for: user)
+    }
+
+    /// The saved name, only when it came with this Apple user.
+    static func pending(_ saved: Pending?, for user: String) -> AppleName? {
+        guard let saved, saved.user == user else { return nil }
+        return saved.name
     }
 }
 

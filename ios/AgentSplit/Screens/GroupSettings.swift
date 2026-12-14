@@ -115,12 +115,12 @@ struct GroupSettings: View {
             Button("Save name") { Task { await renamePerson(person, details) } }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Google email for \(inviting?.name ?? "")", isPresented: Binding(get: { inviting != nil }, set: { if !$0 { inviting = nil } }), presenting: inviting) { person in
+        .alert("Email for \(inviting?.name ?? "")", isPresented: Binding(get: { inviting != nil }, set: { if !$0 { inviting = nil } }), presenting: inviting) { person in
             TextField("name@gmail.com", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Create invitation") { Task { await invite(person, details) } }
             Button("Cancel", role: .cancel) {}
         } message: { person in
-            Text("Only this Google account can join as \(person.name). The link expires in \(Limits.invitationDays) days.")
+            Text("Only the account with this email can join as \(person.name). The link expires in \(Limits.invitationDays) days.")
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { person in
             Button("Delete person", role: .destructive) { Task { await deletePerson(person, details) } }

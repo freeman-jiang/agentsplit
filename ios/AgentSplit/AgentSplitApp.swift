@@ -114,20 +114,8 @@ private struct SignIn: View {
             Text("Split expenses and see who owes whom.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
             Spacer()
             if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
-            SignInWithAppleButton(.continue) { request in
-                let nonce = GoogleSignIn.random()
-                appleNonce = nonce
-                request.requestedScopes = [.fullName, .email]
-                request.nonce = nonce.sha256Hex
-            } onCompletion: { result in
-                Task {
-                    working = true
-                    defer { working = false }
-                    await session.signIn(apple: result, nonce: appleNonce)
-                }
-            }
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-            .frame(height: 44).clipShape(Capsule()).disabled(working).accessibilityIdentifier("signInApple")
+            // Only a server with Apple sign-in lists Apple, so the button can always work.
+            if session.signInProviders.contains(.apple) { apple }
             Button {
                 Task {
                     working = true
@@ -140,8 +128,27 @@ private struct SignIn: View {
                     Text("Continue with Google")
                 }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
             }.buttonStyle(Pill()).disabled(working).accessibilityIdentifier("signIn")
-            Text("Use the Apple or Google account that you use for AgentSplit.")
+            Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-        }.padding(30)
+        }
+        .padding(30)
+        .task { await session.loadSignInProviders() }
+    }
+
+    private var apple: some View {
+        SignInWithAppleButton(.continue) { request in
+            let nonce = GoogleSignIn.random()
+            appleNonce = nonce
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = nonce.sha256Hex
+        } onCompletion: { result in
+            Task {
+                working = true
+                defer { working = false }
+                await session.signIn(apple: result, nonce: appleNonce)
+            }
+        }
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .frame(height: 44).clipShape(Capsule()).disabled(working).accessibilityIdentifier("signInApple")
     }
 }

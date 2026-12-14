@@ -70,19 +70,19 @@ The app opens Google in the system authentication sheet with PKCE. It sends the 
 
 ## Sign in with Apple
 
-The app always shows the Apple button next to the Google button, because App Store review asks for it. It uses `AuthenticationServices` and asks for the name and the email.
+The app shows the Apple button only when the server lists Apple in `reference.get` (the `signInProviders` bridge call, the web's own rule). The sign-in screen reads the reference data before a session exists. Without an answer, or from a server older than the field, it shows only Google, so the app never shows a button that cannot work. App Store review asks for the Apple button next to Google sign-in, so the server needs Apple on before a public release. The app uses `AuthenticationServices` and asks for the name and the email.
 
 1. Turn on the Sign in with Apple capability for `net.agentsplit.ios` in the Apple Developer account, then make the App Store profile again. `scripts/ios-release.ts` adds the entitlement `com.apple.developer.applesignin` and stops if the profile does not grant it.
-2. Set the five `APPLE_*` settings on the server (DEPLOYMENT.md). `APPLE_APP_BUNDLE_ID` is the bundle ID, so the server accepts the app's ID tokens. Without them, the server refuses an Apple sign-in and the app shows its message.
+2. Set the five `APPLE_*` settings on the server (DEPLOYMENT.md). `APPLE_APP_BUNDLE_ID` is the bundle ID, so the server accepts the app's ID tokens. Without them, the app shows no Apple button.
 
 The sign-in has these steps:
 
 1. The app makes a random nonce and sends its SHA-256 to Apple.
-2. It posts the ID token, the raw nonce and the name to `/api/auth/sign-in/social`. The server hashes the nonce and compares it. Apple sends the name only at the first sign-in, so the Keychain keeps it until the server accepts a sign-in.
-3. It posts the authorization code to `/api/auth/apple/authorization-code`. The server trades the code for a refresh token and revokes it when the account is deleted. A failure here does not stop the sign-in, and the app logs it.
+2. It posts the ID token, the raw nonce and the name to `/api/auth/sign-in/social`. The server hashes the nonce and compares it. Apple sends the name only at the first sign-in, so the Keychain keeps it with the Apple user ID until the server accepts a sign-in. The app sends a kept name only with the same Apple user.
+3. After the session starts, it posts the authorization code to `/api/auth/apple/authorization-code`. The server trades the code for a refresh token and revokes it when the account is deleted. Without an answer, or after a server error, the app tries again after 3 and 10 seconds; Apple's code lasts five minutes. A refusal is final. A failure does not stop the sign-in, and the app logs it. Without a refresh token the server cannot revoke, so the deletion answer says so, and the app then shows how to stop Sign in with Apple in the Apple Account settings.
 4. It keeps the Apple user ID in the Keychain with the session. At each launch it asks Apple for the credential state, and it signs out when the state is revoked or not found. It also signs out when Apple posts `credentialRevokedNotification` while the app runs.
 
-The Xcode project has no entitlements file. An Xcode build that runs Sign in with Apple on a device or in Simulator needs one with the same entitlement.
+`ios/AgentSplit.entitlements` grants the same entitlement to Xcode builds. A device build needs a profile that grants the capability.
 
 ## Release
 
