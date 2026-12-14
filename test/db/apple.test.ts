@@ -250,6 +250,7 @@ beforeAll(async () => {
 })
 afterEach(() => {
   appleCalls.length = 0
+  tokenAnswer = () => Response.json({ error: 'invalid_grant' }, { status: 400 })
 })
 afterAll(async () => {
   vi.restoreAllMocks()
@@ -287,12 +288,21 @@ describe('linking', () => {
   })
 
   it('links a verified Google email to the Apple account with that email, so either provider opens one account', async () => {
-    const first = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-first', email: 'apple-first@example.com' }) })
+    const first = await signInWith({
+      provider: 'apple',
+      token: await appleIdToken({ sub: 'apple-first', email: 'apple-first@example.com' }),
+      name: { firstName: 'Ari', lastName: 'Apple' },
+    })
     expect(first.status).toBe(200)
     const second = await signInWith({ provider: 'google', token: await googleIdToken({ sub: 'g-second', email: 'apple-first@example.com' }) })
     expect(second).toMatchObject({ status: 200, userId: first.userId })
+    // The link keeps the account's own name, not the "Google Name" of the token.
+    expect(await principalOf(second.cookie ?? '')).toMatchObject({ userId: first.userId, name: 'Ari Apple', email: 'apple-first@example.com' })
     expect(await usersWithEmail('apple-first@example.com')).toHaveLength(1)
-    expect((await accountRows(first.userId ?? '')).map((row) => row.accountId)).toEqual(['apple-first', 'g-second'])
+    expect((await accountRows(first.userId ?? '')).map((row) => [row.providerId, row.accountId])).toEqual([
+      ['apple', 'apple-first'],
+      ['google', 'g-second'],
+    ])
   })
 
   it("links Apple's web form POST with a verified email to the Google account with that email", async () => {
@@ -302,15 +312,18 @@ describe('linking', () => {
     expect(signedIn).toMatchObject({ status: 302, location: '/' })
     expect(await principalOf(signedIn.cookie ?? '')).toMatchObject({ userId, name: 'Wes Google' })
     expect(await usersWithEmail('web-link@example.com')).toHaveLength(1)
-    expect((await appleRows(userId)).map((row) => row.accountId)).toEqual(['apple-web-link'])
+    const [row] = (await accountRows(userId)).filter((account) => account.providerId === 'apple')
+    expect(row).toMatchObject({ accountId: 'apple-web-link', accessToken: null, idToken: null, appleTokenClient: 'web' })
+    expect(await openToken({ secret: SECRET, stored: row?.refreshToken ?? '' })).toEqual({ state: 'sealed', token: 'refresh-of-web-link' })
   })
 
   it("never links Apple's web form POST with an unverified email to an existing account", async () => {
     const userId = await googleUser({ sub: 'g-web-victim', email: 'web-victim@example.com', name: 'Victim' })
     tokenAnswer = await webTokens({ sub: 'apple-web-attacker', email: 'web-victim@example.com', refreshToken: 'refresh-of-attacker', verified: false })
     const signedIn = await webApple({})
-    expect(signedIn.cookie).toBeNull()
-    expect(signedIn.location).toContain('error=')
+    expect(signedIn).toMatchObject({ status: 302, cookie: null })
+    expect(new URL(signedIn.location ?? '', BASE).searchParams.get('error')).toBe('account_not_linked')
+    expect(await sessionCount(userId)).toBe(0)
     expect(await appleRows(userId)).toEqual([])
     expect(await usersWithEmail('web-victim@example.com')).toHaveLength(1)
   })
