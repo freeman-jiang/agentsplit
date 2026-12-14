@@ -76,8 +76,12 @@ type Env = Readonly<Record<string, string | undefined>>
  * break as the two characters \ and n. systemd keeps them only inside double
  * quotes, so the key must parse here, or the first Apple sign-in would fail.
  */
-/** True for a PKCS #8 P-256 key, the kind that signs Apple's ES256 client secrets. */
+/**
+ * True for a PKCS #8 P-256 key, the kind that signs Apple's ES256 client secrets. The PEM label
+ * matters too: Node parses a SEC1 "EC PRIVATE KEY", but jose's importPKCS8 (apple.ts) refuses it.
+ */
 function isAppleKey(pem: string): boolean {
+  if (!pem.startsWith('-----BEGIN PRIVATE KEY-----')) return false
   try {
     const key = createPrivateKey({ key: pem, format: 'pem' })
     return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1'

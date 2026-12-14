@@ -126,6 +126,9 @@ describe('settings', () => {
       expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: written.replaceAll('\\n', 'n') })).toThrow('APPLE_PRIVATE_KEY')
       const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
       expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: rsa.replaceAll('\n', '\\n') })).toThrow('APPLE_PRIVATE_KEY')
+      // A P-256 key in SEC1 form parses, but the client secret's signer takes PKCS #8 only.
+      const sec1 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'sec1', format: 'pem' }).toString()
+      expect(() => read({ ...env, ...apple, APPLE_PRIVATE_KEY: sec1.replaceAll('\n', '\\n') })).toThrow('APPLE_PRIVATE_KEY')
     }
   })
 
