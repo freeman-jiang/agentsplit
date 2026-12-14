@@ -134,7 +134,8 @@ export const currentPrincipal = Effect.map(CurrentCall, (current) => current.pri
  * The signed-in caller of a read or a write. An app build below the minimum gets
  * Invalid with reason `update`, which every read and write declares and every
  * build words with its message. Public reads and session.me still answer, so
- * such a build can read the reference data and show its update screen.
+ * such a build can read the reference data and show its update screen. The gate
+ * comes before the session check, so a build that must update is not sent to sign in.
  */
 const signedIn = Effect.gen(function* () {
   const current = yield* CurrentCall

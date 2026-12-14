@@ -38,6 +38,12 @@ it('refuses the signed-in calls of a build below the minimum', async () => {
   expect((await call({ tag: 'account.revokeApiKey', payload: '{"keyId":"no-such-key"}', headers: app('1.261130.2359') })).exit).toEqual(refusal)
 })
 
+// The gate comes before the session check: a build that must update gets the update screen,
+// not a sign-in that it would only finish to be refused.
+it('refuses a build below the minimum also without a session', async () => {
+  expect((await call({ tag: 'groups.list', payload: 'null', headers: app('1.261130.2359'), signedIn: false })).exit).toEqual(refusal)
+})
+
 it('still answers session.me and the reference data for a build below the minimum', async () => {
   expect((await call({ tag: 'session.me', payload: 'null', headers: app('1.261130.2359') })).exit._tag).toBe('Success')
   expect((await call({ tag: 'reference.get', payload: 'null', headers: app('1.261130.2359') })).exit._tag).toBe('Success')

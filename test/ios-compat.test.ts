@@ -34,7 +34,8 @@ describe('the frozen builds', () => {
       'minimum 1.261299.0000 is not a frozen build in ios/contracts',
       'recommended 1.261201.1000 is below minimum 1.261299.0000',
     ])
-    for (const storeUrl of [null, 'http://apps.apple.com/app/id0000000000', 'https:', 'apps.apple.com']) {
+    // Foundation's URL(string:) finds no host in the last two, so the app would show no store button.
+    for (const storeUrl of [null, 'http://apps.apple.com/app/id0000000000', 'https:', 'apps.apple.com', 'https:///app', ' https://apps.apple.com/app/id0000000000']) {
       expect(buildsProblems({ builds: { minimum: null, recommended: '1.261210.1000', storeUrl }, frozen: frozenBuilds })).toEqual([
         `storeUrl must be the https address of the App Store page while a build is gated, not ${String(storeUrl)}`,
       ])
@@ -144,6 +145,12 @@ describe('the schema reader', () => {
     expect(() => shapeOf({ not: { type: 'string' } } as Node, {})).toThrow('Cannot read the schema')
     // Only Schema.Number's own form is a number; a number or any string is a union without a discriminator.
     expect(() => shapeOf({ anyOf: [{ type: 'number' }, { type: 'string' }] } as Node, {})).toThrow('without a discriminator')
+    // A tuple names its items one by one; reading them as any value would skip their checks.
+    expect(() => shapeOf({ type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }] } as Node, {})).toThrow('Cannot read the schema')
+  })
+
+  it('reads Schema.Never with a description as a union without kinds', () => {
+    expect(shapeOf({ not: {}, description: 'no errors' } as Node, {})).toEqual({ kind: 'union', key: '_tag', branches: {} })
   })
 
   it('keeps the keywords next to a reference', () => {
