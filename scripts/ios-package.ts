@@ -12,6 +12,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
 import { BUILD_NUMBER } from '../src/shared/clients'
+import { staleCatalogProblem } from './ios-assets'
 
 const [buildNumber, output] = process.argv.slice(2)
 if (!buildNumber || !output) throw new Error('Usage: bun scripts/ios-package.ts <build number> <output folder>')
@@ -20,6 +21,8 @@ const clientId = process.env['GOOGLE_IOS_CLIENT_ID'] ?? ''
 if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('Set GOOGLE_IOS_CLIENT_ID to the iOS client ID.')
 
 const repository = process.cwd()
+/** The outputs of compile-assets that only this script reads. */
+const NOT_IN_APP = new Set(['partial.plist', 'catalog.sha256'])
 // nix/xtool.nix keeps xtool's state here.
 const xtoolHome = process.env['AGENTSPLIT_XTOOL_HOME'] ?? join(homedir(), '.local/state/agentsplit-xtool')
 const xcode = join(xtoolHome, '.config/xtool/darwin.xtoolsdk/Xcode.app/Contents/version.plist')
@@ -40,6 +43,8 @@ const readPlist = async (file: string) => Schema.decodeUnknownSync(Schema.JsonOb
 if ((await run({ command: ['git', 'status', '--porcelain', '--', 'ios'], stdout: 'pipe' })).trim()) {
   throw new Error('ios/ has uncommitted changes. Commit them first.')
 }
+const staleCatalog = staleCatalogProblem(repository)
+if (staleCatalog) throw new Error(staleCatalog)
 
 const xtool = (await run({ command: ['nix', 'build', '--no-link', '--print-out-paths', `${repository}#xtool`], stdout: 'pipe' })).trim()
 const work = mkdtempSync(join(tmpdir(), 'agentsplit-package-'))
@@ -58,7 +63,7 @@ try {
   const app = join(resolve(output), 'AgentSplit.app')
   rmSync(app, { recursive: true, force: true })
   cpSync(join(work, 'ios/xtool/AgentSplit.app'), app, { recursive: true })
-  for (const file of readdirSync(assets)) if (file !== 'partial.plist') cpSync(join(assets, file), join(app, file))
+  for (const file of readdirSync(assets)) if (!NOT_IN_APP.has(file)) cpSync(join(assets, file), join(app, file))
 
   const XcodeVersion = Schema.Struct({ CFBundleShortVersionString: Schema.String, ProductBuildVersion: Schema.String })
   if (!existsSync(xcode)) throw new Error(`xtool's Darwin SDK has no ${xcode}.`)
