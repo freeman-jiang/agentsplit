@@ -44,7 +44,7 @@ async function offerApple(page: Page) {
 /**
  * Opens the landing page on a held clock, so the check sees the demo as it first
  * paints. The RPC client sends each batch on a timer, so the clock moves 10 ms
- * at a time, with a real wait for the server between steps, until the Apple
+ * at a time, with a short real wait for the server between steps, until the Apple
  * button shows. A slow server only adds steps; it cannot leave a batch unsent.
  */
 async function openAtFirstPaint(data: { page: Page; apple: Locator }) {
@@ -55,8 +55,8 @@ async function openAtFirstPaint(data: { page: Page; apple: Locator }) {
   // Both providers, as production has them: Google alone would hide the layout of two.
   await expect(async () => {
     await data.page.clock.runFor(10)
-    await expect(data.apple).toBeVisible({ timeout: 250 })
-  }).toPass()
+    await expect(data.apple).toBeVisible({ timeout: 50 })
+  }).toPass({ intervals: [50] })
 }
 
 /** The two sign-in buttons: equal widths, stacked below sm (640 px) and side by side from it, inside the viewport, labels on one line. */
@@ -71,12 +71,27 @@ async function expectButtonPair(data: { page: Page; google: Locator; apple: Loca
   expect.soft(Math.abs(g.width - a.width)).toBeLessThanOrEqual(1)
   if (data.width < 640) {
     expect.soft(Math.abs(g.x - a.x)).toBeLessThanOrEqual(1)
-    expect.soft(a.y).toBeGreaterThan(g.y)
-  } else expect.soft(Math.abs(g.y - a.y)).toBeLessThanOrEqual(1)
+    expect.soft(a.y).toBeGreaterThanOrEqual(g.y + g.height)
+  } else {
+    expect.soft(Math.abs(g.y - a.y)).toBeLessThanOrEqual(1)
+    expect.soft(a.x).toBeGreaterThanOrEqual(g.x + g.width)
+  }
   for (const button of [data.google, data.apple]) {
-    const label = await button.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth, height: element.getBoundingClientRect().height }))
+    const label = await button.evaluate((element) => {
+      // The label's text nodes, measured as rendered: one line has one top.
+      const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)
+      const range = document.createRange()
+      const [first, last] = [texts[0], texts.at(-1)]
+      if (first && last) {
+        range.setStartBefore(first)
+        range.setEndAfter(last)
+      }
+      const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+      return { scroll: element.scrollWidth, client: element.clientWidth, height: element.getBoundingClientRect().height, lines }
+    })
     expect.soft(label.scroll).toBeLessThanOrEqual(label.client)
     expect.soft(label.height).toBe(48)
+    expect.soft(label.lines).toBe(1)
   }
   return { g, a, viewport }
 }
