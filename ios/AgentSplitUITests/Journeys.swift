@@ -195,7 +195,8 @@ final class Journeys: Journey {
 
         // Edit an expense from its detail page.
         app.segmentedControls.buttons["Expenses"].tap()
-        tap(text("Groceries"))
+        // The list builds only the rows on screen, and on a phone Groceries can sit below the edge.
+        tap(reveal(text("Groceries")))
         wait(app.staticTexts["entryAmount"])
         capture("12 Expense detail")
         tap(app.buttons["editEntry"])
