@@ -11,6 +11,17 @@ import XCTest
         XCTAssertNil(AppleName.pending(nil, for: "apple-user-a"))
     }
 
+    /// A blank part of Apple's name is no name, so it never replaces a saved one.
+    func testABlankNamePartCountsAsMissing() {
+        var components = PersonNameComponents()
+        components.givenName = "  "
+        components.familyName = " Example "
+        XCTAssertEqual(AppleName.of(components), AppleName(firstName: nil, lastName: "Example"))
+        components.familyName = ""
+        XCTAssertEqual(AppleName.of(components), AppleName(firstName: nil, lastName: nil))
+        XCTAssertEqual(AppleName.of(nil), AppleName(firstName: nil, lastName: nil))
+    }
+
     /// The code exchange tries again after no answer or a server error, never after a refusal.
     func testTheCodeExchangeRetriesOnlyWhatCanSucceedLater() {
         XCTAssertTrue(Session.retriesAppleCode(status: nil))

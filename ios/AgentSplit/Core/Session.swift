@@ -235,7 +235,8 @@ import SwiftUI
 
     /// Apple posts this notification when the user stops using Sign in with Apple for the app while it runs.
     func watchAppleRevocation() async {
-        for await _ in NotificationCenter.default.notifications(named: ASAuthorizationAppleIDProvider.credentialRevokedNotification) {
+        // Notification is not Sendable, so only the fact that one came crosses to the main actor.
+        for await _ in NotificationCenter.default.notifications(named: ASAuthorizationAppleIDProvider.credentialRevokedNotification).map({ _ in () }) {
             guard let client, (try? Keychain.read(.appleUser)) != nil else { continue }
             await appleEnded(client)
         }
@@ -376,13 +377,22 @@ struct AppleName: Codable, Equatable {
     /// The name of this sign-in, saved for a retry, or the name that a failed try of the
     /// same Apple user saved before. A name saved for another Apple user is never sent.
     static func keep(_ components: PersonNameComponents?, user: String) throws -> AppleName? {
-        let name = AppleName(firstName: components?.givenName, lastName: components?.familyName)
+        let name = of(components)
         if name.firstName != nil || name.lastName != nil {
             try Keychain.store(String(decoding: try JSONEncoder().encode(Pending(user: user, name: name)), as: UTF8.self), as: .appleName)
             return name
         }
         let saved = try Keychain.read(.appleName).flatMap { try? JSONDecoder().decode(Pending.self, from: Data($0.utf8)) }
         return pending(saved, for: user)
+    }
+
+    /// The parts of Apple's name, trimmed. An empty or blank part counts as missing.
+    static func of(_ components: PersonNameComponents?) -> AppleName {
+        func part(_ text: String?) -> String? {
+            guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+            return trimmed
+        }
+        return AppleName(firstName: part(components?.givenName), lastName: part(components?.familyName))
     }
 
     /// The saved name, only when it came with this Apple user.

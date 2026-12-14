@@ -116,7 +116,7 @@ struct GroupSettings: View {
             Button("Cancel", role: .cancel) {}
         }
         .alert("Email for \(inviting?.name ?? "")", isPresented: Binding(get: { inviting != nil }, set: { if !$0 { inviting = nil } }), presenting: inviting) { person in
-            TextField("name@gmail.com", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("name@example.com", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Create invitation") { Task { await invite(person, details) } }
             Button("Cancel", role: .cancel) {}
         } message: { person in
