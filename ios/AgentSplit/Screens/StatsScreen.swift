@@ -50,13 +50,14 @@ struct StatsScreen: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Total spent").eyebrow()
-                Text(Words.money(stats.total, code)).font(.display(34)).monospacedDigit().accessibilityIdentifier("statsTotal")
-                Text("\(stats.summary.count.whole) expenses · average \(Words.money(stats.summary.average, code))").foregroundStyle(Color.muted)
+                Text(Words.money(stats.total, code)).figure(.hero).accessibilityIdentifier("statsTotal")
+                // Only the amount is a figure: the count is part of the sentence.
+                Text("\(stats.summary.count.whole) expenses · average \(Text(Words.money(stats.summary.average, code)).figure())").foregroundStyle(Color.muted)
                 if let paid = stats.yourPaid, let share = stats.yourShare {
-                    Text("You paid \(Words.money(paid, code)) · your share \(Words.money(share, code))").font(.subheadline)
+                    Text("You paid \(Words.money(paid, code)) · your share \(Words.money(share, code))").font(.subheadline).figure()
                 }
                 if let largest = stats.summary.largest {
-                    Text("Largest: \(largest.title), \(Words.money(largest.amount, code))").font(.subheadline).foregroundStyle(Color.muted)
+                    Text("Largest: \(largest.title), \(Text(Words.money(largest.amount, code)).figure())").font(.subheadline).foregroundStyle(Color.muted)
                 }
             }.panel()
             if !stats.months.isEmpty {
@@ -82,8 +83,8 @@ struct StatsScreen: View {
                         HStack {
                             Text(category.name)
                             Spacer()
-                            Text("\(Int(category.percent.rounded()))%").foregroundStyle(Color.muted).monospacedDigit()
-                            Text(Words.money(category.total, code)).monospacedDigit().frame(minWidth: 90, alignment: .trailing)
+                            Text("\(Int(category.percent.rounded()))%").figure().foregroundStyle(Color.muted)
+                            Text(Words.money(category.total, code)).figure().frame(minWidth: 90, alignment: .trailing)
                         }.font(.subheadline).accessibilityElement(children: .combine)
                     }
                 }.panel()
@@ -96,8 +97,8 @@ struct StatsScreen: View {
                             Text(person.deletedAt == nil ? person.name : "\(person.name) (deleted)")
                             Spacer()
                             VStack(alignment: .trailing) {
-                                Text("Paid \(Words.money(person.paid, code))").monospacedDigit()
-                                Text("Share \(Words.money(person.share, code))").font(.caption).foregroundStyle(Color.muted).monospacedDigit()
+                                Text("Paid \(Words.money(person.paid, code))").figure()
+                                Text("Share \(Words.money(person.share, code))").font(.caption).figure().foregroundStyle(Color.muted)
                             }
                         }.font(.subheadline).accessibilityElement(children: .combine)
                     }

@@ -30,7 +30,7 @@ export function StorageLimits() {
       <div className="space-y-2">
         <div className="flex items-baseline justify-between gap-3 text-sm">
           <span className="font-medium">Receipt storage</span>
-          <span className="tabular-nums">
+          <span className="num">
             {megabytes(usedBytes)} of {megabytes(limitBytes)}
           </span>
         </div>
@@ -74,7 +74,7 @@ function Limit(props: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3 border-b py-1.5">
       <dt className="text-muted-foreground">{props.label}</dt>
-      <dd className="tabular-nums">{props.value}</dd>
+      <dd className="num">{props.value}</dd>
     </div>
   )
 }
@@ -115,7 +115,7 @@ function Receipts() {
                   {receipt.expense ? `${receipt.expense.deleted ? 'Deleted expense: ' : ''}${receipt.expense.title}` : 'Not on an expense'}
                 </p>
                 <p className="text-muted-foreground">
-                  {receipt.groupName ?? 'No group'} · <span className="tabular-nums">{megabytes(receipt.bytes)}</span> · {formatMoment.date(receipt.createdAt)}
+                  {receipt.groupName ?? 'No group'} · {megabytes(receipt.bytes)} · {formatMoment.date(receipt.createdAt)}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">

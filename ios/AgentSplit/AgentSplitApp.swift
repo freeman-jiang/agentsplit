@@ -147,7 +147,7 @@ private struct SignIn: View {
     let message: String?
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var colorScheme
-    @State private var working = false
+    @State private var progress = SignInProgress()
     /// The raw nonce of the Apple request in flight; Apple gets its SHA-256.
     @State private var appleNonce = ""
 
@@ -162,17 +162,22 @@ private struct SignIn: View {
             // Only a server with Apple sign-in lists Apple, so the button can always work.
             if session.signInProviders.contains(.apple) { apple }
             Button {
-                Task {
-                    working = true
-                    defer { working = false }
-                    await session.signIn(browser: browser)
-                }
+                Task { await progress.run(.google) { await session.signIn(browser: browser) } }
             } label: {
-                HStack {
-                    if working { ProgressView().tint(.paper) }
+                HStack(spacing: 8) {
+                    // Google's four-color "G", unchanged, on a white disc: the branding guidelines allow
+                    // the app's own button around it. Progress takes its place while Google signs in.
+                    ZStack {
+                        Circle().fill(.white)
+                        if progress.pending == .google {
+                            ProgressView().controlSize(.small).tint(.black)
+                        } else {
+                            Image("Google").resizable().scaledToFit().padding(3).accessibilityHidden(true)
+                        }
+                    }.frame(width: 22, height: 22)
                     Text("Continue with Google")
                 }.frame(maxWidth: .infinity, minHeight: 12).padding(.vertical, 9)
-            }.buttonStyle(Pill()).disabled(working).accessibilityIdentifier("signIn")
+            }.buttonStyle(Pill()).disabled(progress.pending != nil).accessibilityIdentifier("signIn")
             Text("Use the account that you use for AgentSplit.")
                 .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
@@ -187,13 +192,19 @@ private struct SignIn: View {
             request.requestedScopes = [.fullName, .email]
             request.nonce = nonce.sha256Hex
         } onCompletion: { result in
-            Task {
-                working = true
-                defer { working = false }
-                await session.signIn(apple: result, nonce: appleNonce)
-            }
+            let nonce = appleNonce
+            Task { await progress.run(.apple) { await session.signIn(apple: result, nonce: nonce) } }
         }
         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-        .frame(height: 44).clipShape(Capsule()).disabled(working).accessibilityIdentifier("signInApple")
+        .frame(height: 44).clipShape(Capsule())
+        // Apple's button draws itself, so progress covers it while Apple signs in.
+        .overlay {
+            if progress.pending == .apple {
+                Capsule().fill(colorScheme == .dark ? Color.white : .black)
+                    .overlay { ProgressView().tint(colorScheme == .dark ? .black : .white) }
+                    .accessibilityIdentifier("signInAppleProgress")
+            }
+        }
+        .disabled(progress.pending != nil).accessibilityIdentifier("signInApple")
     }
 }

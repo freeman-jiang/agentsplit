@@ -17,7 +17,7 @@ export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency:
             <p className="text-xs text-muted-foreground max-sm:text-sm">
               {tone === 'zero' ? 'Net balance' : netLabel(net, 'you')} · {currency}
             </p>
-            <p className={cn('text-3xl font-semibold tabular-nums sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
+            <p className={cn('text-3xl font-semibold num sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
               {money(magnitude(net), currency)}
             </p>
           </li>

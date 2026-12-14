@@ -37,7 +37,51 @@ extension Font {
     }
 }
 
+/// A figure's place in the type hierarchy (docs/NUMBERS.md). Each role is a text style
+/// of the system font, so figures follow Dynamic Type and keep the system's
+/// size-specific tracking; no figure sets its own tracking.
+enum Figure {
+    /// The one amount a screen is about: the balance on Home and in a group, the Stats total.
+    case hero
+    /// An entry's amount under its title.
+    case title
+    /// An amount being typed.
+    case field
+    /// The figure that leads a row or a line: the viewer's share, a suggested payment, a net line.
+    case lead
+    /// A figure in the style of the text around it: lists, columns and secondary lines.
+    case inline
+
+    var font: Font? {
+        switch self {
+        case .hero: .title.weight(.semibold)
+        case .title: .title2.weight(.semibold)
+        case .field: .title3.weight(.semibold)
+        case .lead: .headline
+        case .inline: nil
+        }
+    }
+}
+
+extension Text {
+    /// Sets a figure in tabular digits, so figures line up in columns and hold still as
+    /// they change. Text's own modifiers, so a font set on the text keeps the digits.
+    func figure(_ role: Figure = .inline) -> Text {
+        if let font = role.font { return self.font(font.monospacedDigit()) }
+        return monospacedDigit()
+    }
+}
+
 extension View {
+    /// The same for a view that holds figures, such as a text field for an amount. The font
+    /// carries the tabular digits itself, because a text field reads only the font; an
+    /// inline figure takes the font around it.
+    func figure(_ role: Figure = .inline) -> some View {
+        transformEnvironment(\.font) { font in
+            font = (role.font ?? font ?? .body).monospacedDigit()
+        }
+    }
+
     func panel(_ inset: CGFloat = 16) -> some View {
         padding(inset)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -112,7 +156,7 @@ struct NetLine: View {
             Text(words.label + " · " + currency.rawValue).font(.subheadline).foregroundStyle(Color.muted)
             if !size.isAccessibilitySize { Spacer(minLength: 0) }
             Text(Words.money(words.magnitude, currency))
-                .font(large ? .title.bold() : .headline).monospacedDigit().foregroundStyle(Color.tone(words.tone))
+                .figure(large ? .hero : .lead).foregroundStyle(Color.tone(words.tone))
                 .lineLimit(1).minimumScaleFactor(0.65)
         }.accessibilityElement(children: .combine)
     }

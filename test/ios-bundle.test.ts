@@ -29,6 +29,8 @@ it('shows money in a currency that only the server knows, once sign-in registers
   expect(call('money', { amount: '1234.500', currency: 'XTS' })).toBe('T$1,234.500')
   // A currency the bundle knows keeps its own details.
   expect(call('money', { amount: '1.50', currency: 'USD' })).toBe('$1.50')
+  // The app shows the web's money text, minus sign (U+2212) included.
+  expect(call('money', { amount: '-1.50', currency: 'USD' })).toBe('−$1.50')
   const row = call('row', {
     expense: { kind: 'expense', currency: 'XTS', amount: '3.000', payers: [{ participantId: 'a', amount: '3.000' }], shares: [{ participantId: 'a', amount: '1.500' }, { participantId: 'b', amount: '1.500' }] },
     people,

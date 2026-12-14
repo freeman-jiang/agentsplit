@@ -39,7 +39,7 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
                     <span className="font-medium">{nameOf(s.to, props)}</span>
                   </span>
                   <span className="flex w-full items-center justify-between gap-3 sm:w-auto">
-                    <span className={cn('text-lg font-semibold tabular-nums', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
+                    <span className={cn('text-lg font-semibold num', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
                     <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36" asChild>
                       <Link to="/$group/payments/create" params={{ group: props.group }} search={{ from: s.from, to: s.to, amount: s.amount, currencyCode: c.currency }}>
                         <Plus className="h-4 w-4" aria-hidden="true" />
@@ -69,7 +69,7 @@ export function RailSettlements(props: People & { currency: CurrencyCode; settle
             <span className="block break-words">
               {nameOf(s.from, props)} → {nameOf(s.to, props)}
             </span>
-            <strong className="tabular-nums">{money(s.amount, props.currency)}</strong>
+            <strong className="num">{money(s.amount, props.currency)}</strong>
           </li>
         ))}
       </ul>
@@ -88,7 +88,7 @@ export function RepaymentSettlements(props: { names: ReadonlyMap<string, string>
         transfers.map((t) => (
           <div key={`${t.from}-${t.to}`} className="flex flex-wrap justify-between gap-2 border-b py-3 text-sm">
             <span>
-              {nameOf(t.from, people)} owes {nameOf(t.to, people)} <strong>{money(t.amount, currency)}</strong>
+              {nameOf(t.from, people)} owes {nameOf(t.to, people)} <strong className="num">{money(t.amount, currency)}</strong>
             </span>
             <Link className="underline" to="/expenses/$expenseId/payments/create" params={{ expenseId: props.expenseId }} search={{ from: t.from, to: t.to, amount: t.amount, currencyCode: currency }}>
               Record payment

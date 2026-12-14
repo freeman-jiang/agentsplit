@@ -66,7 +66,7 @@ export default function ExpensesDialog(props: Props) {
                       <div className="text-xs text-muted-foreground">{formatDay(e.expenseDate)}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <span className="font-bold tabular-nums">{money(e.amount, e.currency)}</span>
+                      <span className="font-bold num">{money(e.amount, e.currency)}</span>
                       <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     </div>
                   </Link>

@@ -54,13 +54,13 @@ export function BalancesCard(props: { currencies: Currencies; names: Names }) {
                         <span className="grid grid-cols-2">
                           <span className="relative flex h-8 items-center justify-end px-2">
                             {tone === 'owe' && <span aria-hidden="true" className="absolute inset-y-1 right-0 rounded-s-md bg-owe/15 dark:bg-owe/20" style={{ width }} />}
-                            {tone !== 'owed' && <span className="relative text-owe tabular-nums">{money(b.net, c.currency)}</span>}
+                            {tone !== 'owed' && <span className="relative text-owe num">{money(b.net, c.currency)}</span>}
                           </span>
                           <span className="relative flex h-8 items-center px-2">
                             {tone === 'owed' && (
                               <>
                                 <span aria-hidden="true" className="absolute inset-y-1 left-0 rounded-e-md bg-owed/15 dark:bg-owed/20" style={{ width }} />
-                                <span className="relative text-owed tabular-nums">{money(b.net, c.currency)}</span>
+                                <span className="relative text-owed num">{money(b.net, c.currency)}</span>
                               </>
                             )}
                           </span>
