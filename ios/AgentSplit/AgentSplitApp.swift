@@ -11,6 +11,7 @@ struct AgentSplitApp: App {
         WindowGroup {
             // Text without a font of its own, and the controls, take Geist Sans at the Body style.
             Root(session: session).tint(.ink).font(.sans(.body))
+                .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in adoptGeistInUIKit() }
         }
     }
 }
@@ -150,7 +151,7 @@ private struct UpdateRequired: View {
 /// same contrast as Apple's beside it, which is black in light mode and white in dark mode.
 /// The iOS padding is 16 pt at each end and 12 pt from the G to the text, and the
 /// height is 44 pt, as Apple's button has. Google Sans is not in the app, so the
-/// title uses the system font at Google's medium weight.
+/// title uses the app's Geist Sans at Google's medium weight, as the web's button does.
 private struct GoogleButton: ButtonStyle {
     /// One of Google's button themes: the fill, the 1 pt inside stroke and the text.
     private struct Theme {

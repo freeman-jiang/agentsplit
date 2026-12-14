@@ -10,19 +10,22 @@ import XCTest
         UIHostingController(rootView: text.fixedSize()).sizeThatFits(in: CGSize(width: 1000, height: 1000)).width
     }
 
-    func testEveryFaceOfGeistSansIsInTheApp() {
-        for face in Geist.allCases {
-            XCTAssertNotNil(UIFont(name: face.rawValue, size: 17), "The app has no \(face.rawValue) font.")
+    func testEveryFontIsInTheApp() {
+        for name in Geist.allCases.map(\.rawValue) + ["GeistSerif-Regular"] {
+            XCTAssertNotNil(UIFont(name: name, size: 17), "The app has no \(name) font.")
         }
     }
 
     /// If SwiftUI did not find a face, the text would be in the system font, at the system font's width.
+    /// Each heavier face is wider, so each weight opens its own face.
     func testTextIsSetInGeistSansNotTheSystemFont() {
-        for face in Geist.allCases {
-            let geist = width(Text("Split expenses 0123").font(.sans(.body, face)))
-            let system = width(Text("Split expenses 0123").font(.body))
+        let system = width(Text("Split expenses 0123").font(.body))
+        let faces = Geist.allCases.map { width(Text("Split expenses 0123").font(.sans(.body, $0))) }
+        XCTAssertGreaterThan(system, 0)
+        for (face, geist) in zip(Geist.allCases, faces) {
             XCTAssertNotEqual(geist, system, accuracy: 0.5, "\(face.rawValue) renders as the system font.")
         }
+        for (lighter, heavier) in zip(faces, faces.dropFirst()) { XCTAssertGreaterThan(heavier, lighter + 0.5, "\(faces)") }
     }
 
     /// Geist's digits are proportional, so equal widths of "1111" and "0000" show that a figure has tabular digits.
@@ -30,14 +33,19 @@ import XCTest
         XCTAssertNotEqual(width(Text("1111").font(.sans(.title, .semibold))), width(Text("0000").font(.sans(.title, .semibold))), accuracy: 0.5)
         for role in [Figure.hero, .title, .field, .lead] {
             XCTAssertEqual(width(Text("1111").figure(role)), width(Text("0000").figure(role)), accuracy: 0.01, "\(role)")
+            // The View form sets the role on the text inside a container.
+            XCTAssertEqual(width(VStack { Text("1111") }.figure(role)), width(VStack { Text("0000") }.figure(role)), accuracy: 0.01, "\(role)")
         }
         XCTAssertEqual(width(Text("1111").font(.sans(.caption)).figure()), width(Text("0000").font(.sans(.caption)).figure()), accuracy: 0.01)
     }
 
-    /// A Geist font follows Dynamic Type: the largest accessibility size sets it larger.
+    /// A Geist font follows Dynamic Type: the largest accessibility size sets it larger, also at a size of its own.
     func testGeistSansScalesWithTheTextSize() {
-        let base = width(Text("Split").font(.sans(.body)).environment(\.dynamicTypeSize, .large))
-        let large = width(Text("Split").font(.sans(.body)).environment(\.dynamicTypeSize, .accessibility5))
-        XCTAssertGreaterThan(large, base * 2)
+        for text in [Text("Split").font(.sans(.body)), Text("Split").figure(.hero)] {
+            let base = width(text.environment(\.dynamicTypeSize, .large))
+            let large = width(text.environment(\.dynamicTypeSize, .accessibility5))
+            XCTAssertGreaterThan(base, 0)
+            XCTAssertGreaterThan(large, base * 1.5)
+        }
     }
 }

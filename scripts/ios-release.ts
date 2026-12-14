@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { Schema } from 'effect'
 import { calledProcedures, CONTRACTS_FOLDER, contractText, currentContract, releaseProblem } from './ios-compat'
+import { fontProblem } from './ios-fonts'
 
 const BUNDLE_ID = 'net.agentsplit.ios'
 const BASE_URL = 'https://agentsplit.net'
@@ -83,6 +84,8 @@ if (baseUrl !== BASE_URL) throw new Error(`The app talks to ${baseUrl}, not ${BA
 if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(plistString({ xml: info, key: 'GoogleIOSClientID' }))) {
   throw new Error('GoogleIOSClientID is not an iOS client ID. Build with GOOGLE_IOS_CLIENT_ID=<the iOS client ID>.')
 }
+const fonts = fontProblem(built)
+if (fonts) throw new Error(fonts)
 const version = plistString({ xml: info, key: 'CFBundleShortVersionString' })
 const build = plistString({ xml: info, key: 'CFBundleVersion' })
 

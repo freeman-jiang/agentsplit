@@ -68,8 +68,12 @@ extension Font.TextStyle {
 extension UIFont.TextStyle {
     /// The style's size at the default text size (Large), as the system font has it. A Geist
     /// font of this size scales with Dynamic Type as the style does.
-    var defaultSize: CGFloat {
-        UIFont.preferredFont(forTextStyle: self, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+    var defaultSize: CGFloat { Self.defaultSizes[self] ?? Self.size(of: self) }
+
+    private static let defaultSizes = Dictionary(uniqueKeysWithValues: Font.TextStyle.allCases.map { ($0.uiKit, size(of: $0.uiKit)) })
+
+    private static func size(of style: UIFont.TextStyle) -> CGFloat {
+        UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
     }
 }
 
@@ -87,23 +91,42 @@ extension Font {
 }
 
 extension UIFont {
-    /// The same for the text that UIKit draws: a text style in a face of Geist Sans, scaled to the text size.
+    /// The same for the text that UIKit draws: a text style in a face of Geist Sans, scaled to the
+    /// text size, and at most `maximum` points where the control has a fixed height.
     /// The tests and the packager check that every face is in the app, so a missing face is a broken build.
-    static func sans(_ style: UIFont.TextStyle, _ face: Geist) -> UIFont {
+    static func sans(_ style: UIFont.TextStyle, _ face: Geist, maximum: CGFloat? = nil) -> UIFont {
         guard let font = UIFont(name: face.rawValue, size: style.defaultSize) else { fatalError("The app has no \(face.rawValue) font.") }
-        return UIFontMetrics(forTextStyle: style).scaledFont(for: font)
+        let metrics = UIFontMetrics(forTextStyle: style)
+        return maximum.map { metrics.scaledFont(for: font, maximumPointSize: $0) } ?? metrics.scaledFont(for: font)
     }
 }
 
-/// Sets Geist Sans on the text that UIKit draws for SwiftUI: navigation bar titles, segmented
-/// pickers and the search field. Alerts, dialogs, menus, the keyboard and Apple's sign-in button
-/// keep the system font, because the system draws them.
+/// Sets Geist Sans on the text that UIKit draws for SwiftUI: navigation bar titles and buttons,
+/// segmented pickers and the search field. Alerts, dialogs, menus, the keyboard and Apple's sign-in
+/// button keep the system font, because the system draws them. The bars and the pickers have a
+/// fixed height, so their text grows with the text size only up to a cap.
+/// UIKit applies these to the controls that it makes after the call, so the app calls it again
+/// when the text size changes.
 @MainActor func adoptGeistInUIKit() {
-    UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.sans(.headline, .semibold)]
-    UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont.sans(.largeTitle, .bold)]
-    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .medium)], for: .normal)
-    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .semibold)], for: .selected)
+    let bar = UINavigationBarAppearance()
+    bar.titleTextAttributes = [.font: UIFont.sans(.headline, .semibold, maximum: 22)]
+    bar.largeTitleTextAttributes = [.font: UIFont.sans(.largeTitle, .bold, maximum: 44)]
+    for (style, face, keyPath) in [
+        (UIBarButtonItem.Style.plain, Geist.regular, \UINavigationBarAppearance.buttonAppearance),
+        (.plain, .regular, \.backButtonAppearance),
+        (.done, .semibold, \.doneButtonAppearance),
+    ] {
+        let button = UIBarButtonItemAppearance(style: style)
+        button.normal.titleTextAttributes = [.font: UIFont.sans(.body, face, maximum: 22)]
+        bar[keyPath: keyPath] = button
+    }
+    // Without a scroll edge appearance, UIKit uses this one with a clear background, as by default.
+    UINavigationBar.appearance().standardAppearance = bar
+    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .medium, maximum: 17)], for: .normal)
+    UISegmentedControl.appearance().setTitleTextAttributes([.font: UIFont.sans(.footnote, .semibold, maximum: 17)], for: .selected)
     UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = UIFont.sans(.body, .regular)
+    UIBarButtonItem.appearance(whenContainedInInstancesOf: [UISearchBar.self])
+        .setTitleTextAttributes([.font: UIFont.sans(.body, .regular, maximum: 22)], for: .normal)
 }
 
 /// A figure's place in the type hierarchy (docs/NUMBERS.md). Each role is a text style
