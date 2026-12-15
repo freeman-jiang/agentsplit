@@ -184,20 +184,30 @@ final class RecordedServer: URLProtocol {
     /// each window itself.
     func testTheCallAfterACancelledOneGetsAFullWindow() async throws {
         var windows: [@MainActor () -> Void] = []
+        // The client holds the windows, and each window holds the client.
+        defer { windows.removeAll() }
         let held = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self], schedule: { windows.append($0) })
-        let cancelled = Task { try await held.call(Api.Rpc.SessionMe.self) }
+        let cancelled = Task { @MainActor in try await held.call(Api.Rpc.SessionMe.self) }
         for _ in 0..<300 where windows.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        guard windows.count == 1 else {
+            cancelled.cancel()
+            return XCTFail("The first call started no window")
+        }
         cancelled.cancel()
         // The call ends only when the client stops waiting for it.
         _ = await cancelled.result
-        let first = Task { try await held.call(Api.Rpc.SessionMe.self) }
+        let first = Task { @MainActor in try await held.call(Api.Rpc.SessionMe.self) }
         for _ in 0..<300 where windows.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        guard windows.count == 2 else {
+            first.cancel()
+            return XCTFail("The call after the cancelled one started no window")
+        }
         // The cancelled call's window ends; it must not send the first call.
         windows[0]()
-        let second = Task { try await held.call(Api.Rpc.ReferenceGet.self) }
-        // Tasks of the main actor start in order, and a call joins the queue before its first wait,
-        // so the second call is queued when this empty task ends.
-        await Task {}.value
+        let second = Task { @MainActor in try await held.call(Api.Rpc.ReferenceGet.self) }
+        // Main-actor tasks start in the order they were made (SE-0431), and a call joins the queue
+        // before its first wait, so the second call is queued when this empty task ends.
+        await Task { @MainActor in }.value
         XCTAssertEqual(windows.count, 2, "The second call started a window of its own")
         // End every window, so that both calls end also when the test fails.
         for end in windows.dropFirst() { end() }
