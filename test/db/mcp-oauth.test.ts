@@ -7,7 +7,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GROUP_DENIED } from '~/shared/errors'
 import { expenses, memberships } from '../../db/schema/app'
-import { oauthConsent } from '../../db/schema/auth'
+import { oauthConsent, user as accounts } from '../../db/schema/auth'
 import { OAUTH_CONNECTION_CLAIM } from '~/server/auth/constants'
 import { assertOAuthWrite, revokeOAuthConnection } from '~/server/auth/oauth-connections'
 import { removeExpiredDpopProofs } from '~/server/auth/oauth'
@@ -395,12 +395,32 @@ describe('dynamic client registration', () => {
 })
 
 describe('write recheck', () => {
-  it('refuses a write whose connection was revoked after authentication', async () => {
-    const user = await member()
+  async function connectedAgent(user: Member) {
     const t = await connect({ user })
     const claims = JSON.parse(atob(t.access_token.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/') ?? '')) as Record<string, string>
     const connectionId = claims[OAUTH_CONNECTION_CLAIM] ?? ''
-    const agent = { ...principal(user.id, { source: 'agent', agentKeyId: `oauth:${connectionId}` }), scopes: ['agentsplit:read', 'agentsplit:write'], oauthConnectionId: connectionId }
+    return { ...principal(user.id, { source: 'agent', agentKeyId: `oauth:${connectionId}` }), scopes: ['agentsplit:read', 'agentsplit:write'], oauthConnectionId: connectionId }
+  }
+
+  it('tracks verification and consent changes between authentication and a write', async () => {
+    const user = await member()
+    const agent = await connectedAgent(user)
+    const check = () => h.withDb((db) => assertOAuthWrite(db, agent))
+    const verify = (emailVerified: boolean) => h.withDb((db) => db.update(accounts).set({ emailVerified }).where(eq(accounts.id, user.id)))
+    await check()
+    await verify(false)
+    await expect(check()).rejects.toMatchObject({ _tag: 'Forbidden' })
+    await verify(true)
+    await check()
+    await setConsent(user, ['agentsplit:read'])
+    await expect(check()).rejects.toMatchObject({ _tag: 'Forbidden' })
+    await setConsent(user, agent.scopes)
+    await check()
+  })
+
+  it('refuses a write whose connection was revoked after authentication', async () => {
+    const user = await member()
+    const agent = await connectedAgent(user)
     await h.withDb((db) => assertOAuthWrite(db, agent))
     await h.withDb((db) => revokeOAuthConnection(db, { userId: user.id, clientId: CLAUDE_CODE }))
     await expect(h.withDb((db) => assertOAuthWrite(db, agent))).rejects.toThrow('no longer has write permission')

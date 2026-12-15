@@ -77,76 +77,63 @@ export const clientStillGranted = (data: { userId: SQL; clientId: SQL }) =>
     AND EXISTS (SELECT 1 FROM oauth_consent s WHERE s.user_id = ${data.userId} AND s.client_id = ${data.clientId}))`
 
 type GrantRow = {
-  connection_user: string | null
-  connection_client: string | null
-  connection_scopes: string[] | null
-  revoked: boolean | null
-  user_id: string | null
-  user_name: string | null
-  user_email: string | null
-  verified: boolean | null
+  connection_client: string
+  connection_scopes: string[]
+  revoked: boolean
+  user_id: string
+  user_name: string
+  user_email: string
+  verified: boolean
   granted: boolean
   consent_scopes: string[] | null
 }
 
-/**
- * The live check of a verified access token: its connection is unrevoked and
- * belongs to the token's account and client, the account is verified, the
- * client exists and is enabled, and a consent is current. The granted scopes
- * are the token's, within the consent and the connection.
- */
-export async function verifyConnection(db: Db, data: { connectionId: string; userId: string; clientId: string; scope: string }): Promise<OAuthResult> {
+async function readGrant(db: Db, connectionId: string) {
   // One round trip: the connection, the account, the client and the current consent.
   const result = await db.execute<GrantRow>(sql`
     SELECT
-      c.user_id AS connection_user, c.client_id AS connection_client, c.scopes AS connection_scopes, c.revoked_at IS NOT NULL AS revoked,
+      c.client_id AS connection_client, c.scopes AS connection_scopes, c.revoked_at IS NOT NULL AS revoked,
       u.id AS user_id, u.name AS user_name, u.email AS user_email, u.email_verified AS verified,
-      ${clientStillGranted({ userId: sql`${data.userId}`, clientId: sql`${data.clientId}` })} AS granted,
-      (SELECT scopes FROM oauth_consent WHERE user_id = ${data.userId} AND client_id = ${data.clientId} LIMIT 1) AS consent_scopes
-    FROM (SELECT 1) one
-    LEFT JOIN oauth_connections c ON c.id = ${data.connectionId}
-    LEFT JOIN "user" u ON u.id = ${data.userId}
+      ${clientStillGranted({ userId: sql`c.user_id`, clientId: sql`c.client_id` })} AS granted,
+      (SELECT scopes FROM oauth_consent WHERE user_id = c.user_id AND client_id = c.client_id LIMIT 1) AS consent_scopes
+    FROM oauth_connections c JOIN "user" u ON u.id = c.user_id
+    WHERE c.id = ${connectionId}
   `)
-  const row = result.rows[0]
-  if (
-    !row ||
-    row.connection_user === null ||
-    row.revoked ||
-    row.connection_user !== data.userId ||
-    row.connection_client !== data.clientId ||
-    !row.verified ||
-    !row.user_id ||
-    !row.granted ||
-    !row.consent_scopes
-  )
+  return result.rows[0]
+}
+
+/** Decide access from one snapshot, both at authentication and on each write attempt. */
+function grantAccess(row: GrantRow | undefined, data: { connectionId: string; userId: string; scopes: readonly string[] }): OAuthResult {
+  if (!row || row.revoked || row.user_id !== data.userId || !row.verified || !row.granted || !row.consent_scopes)
     return { kind: 'invalid' }
   const consent = row.consent_scopes
-  const scopes = data.scope.split(' ').filter((s) => s && consent.includes(s))
+  const scopes = data.scopes.filter((s) => s && consent.includes(s))
   // The current app's requireMcpAuth demanded read scope in the token itself; with
   // the consent intersection this is one check, answered 403 as both did.
   if (!scopes.includes(OAUTH_READ_SCOPE)) return { kind: 'no-read' }
-  const granted = row.connection_scopes ?? []
-  if (!scopes.every((s) => granted.includes(s))) return { kind: 'invalid' }
-  return { kind: 'ok', userId: row.user_id, name: row.user_name ?? '', email: row.user_email ?? '', connectionId: data.connectionId, scopes }
+  if (!scopes.every((s) => row.connection_scopes.includes(s))) return { kind: 'invalid' }
+  return { kind: 'ok', userId: row.user_id, name: row.user_name, email: row.user_email, connectionId: data.connectionId, scopes }
+}
+
+/** The verified token must also name the client that owns this connection. */
+export async function verifyConnection(db: Db, data: { connectionId: string; userId: string; clientId: string; scope: string }): Promise<OAuthResult> {
+  const row = await readGrant(db, data.connectionId)
+  if (row?.connection_client !== data.clientId) return { kind: 'invalid' }
+  return grantAccess(row, { ...data, scopes: data.scope.split(' ') })
 }
 
 /**
- * Rechecks, inside a write's transaction, that an OAuth connection is live and
- * its consent still allows changes, so a revocation that races the request
- * cannot let the write commit (the current app's assertOAuthWriteAccess).
+ * Recheck the original scopes against the grant visible to this transaction.
+ * A retry gets a fresh snapshot, including any intervening revocation.
  */
 export async function assertOAuthWrite(
   tx: Db,
   principal: { readonly userId: string; readonly scopes: readonly string[] | null; readonly oauthConnectionId: string | null },
 ) {
   if (!principal.oauthConnectionId) return
-  const result = await tx.execute<{ ok: boolean }>(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM oauth_connections c
-      JOIN oauth_consent o ON o.user_id = c.user_id AND o.client_id = c.client_id AND o.scopes @> ARRAY[${OAUTH_READ_SCOPE}, ${OAUTH_WRITE_SCOPE}]::text[]
-      WHERE c.id = ${principal.oauthConnectionId} AND c.revoked_at IS NULL AND c.user_id = ${principal.userId}
-    ) AS ok`)
-  if (!result.rows[0]?.ok || !principal.scopes?.includes(OAUTH_WRITE_SCOPE))
+  const connectionId = principal.oauthConnectionId
+  const grant = grantAccess(await readGrant(tx, connectionId), { connectionId, userId: principal.userId, scopes: principal.scopes ?? [] })
+  if (grant.kind !== 'ok' || !grant.scopes.includes(OAUTH_WRITE_SCOPE))
     throw new Forbidden({ message: 'This OAuth connection no longer has write permission' })
 }
 
