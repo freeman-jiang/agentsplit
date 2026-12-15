@@ -10,6 +10,8 @@ async function startPrivateExpense(page: Page) {
   await page.getByRole('button', { name: 'Add person' }).click()
   await page.getByRole('button', { name: 'Continue to expense' }).click()
   await expect(page.getByRole('heading', { name: 'Add expense' })).toBeVisible()
+  // The empty title names the field, as every other empty field does, and gives no example.
+  await expect(page.getByLabel('Description')).toHaveAttribute('placeholder', 'Expense title')
   await page.getByLabel('Description').fill('Concert tickets')
   await page.getByLabel('Amount', { exact: true }).fill('30.00')
 }
