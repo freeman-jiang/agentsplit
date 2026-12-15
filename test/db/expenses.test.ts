@@ -2,9 +2,9 @@
 // series, balances with settlements, and the edit screen's detail read. Tests
 // that only read their own expenses share one group; tests that read a whole
 // group (balances, series, links) each build their own.
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { activities, expenses, receipts, recurringLinks } from '../../db/schema/app'
+import { activities, expenses, memberships, receipts, recurringLinks } from '../../db/schema/app'
 import type { ExpenseDraft } from '~/shared/expense-rules'
 import { CATEGORY } from '~/shared/vocabulary'
 import { listBalances } from '~/server/balances'
@@ -89,6 +89,28 @@ const snapshotUrls = async (expenseId: string, revision: number) =>
   (await tx((db) => getSavedExpense(db, { principal: alice, groupId: home.groupId, expenseId, revision }))).expense.documents.map((d) => d.url)
 
 describe('expense writes', () => {
+  it.each(['replay', 'delete'] as const)('rechecks a stale snapshot on a concurrent %s', async (operation) => {
+    const h = await household()
+    const expenseId = nextExpense()
+    await h.create({ expenseId })
+    const target = { principal: alice, groupId: h.groupId, expenseId, expectedRevision: 1 }
+    const edit = { ...target, idempotencyKey: key(), expense: h.expense({ title: 'Committed' }) }
+    const remove = { ...target, idempotencyKey: key() }
+    let attempts = 0
+    const result = tx(async (db) => {
+      // Freeze the first snapshot. A second connection commits before the first tries to lock.
+      if (++attempts === 1) {
+        await db.execute(sql`SELECT pg_current_snapshot()`)
+        await tx((other) => updateExpense(other, edit))
+      }
+      return operation === 'replay' ? updateExpense(db, edit) : deleteExpense(db, remove)
+    })
+    if (operation === 'replay') await expect(result).resolves.toMatchObject({ revision: 2, title: 'Committed' })
+    else await expect(result).rejects.toMatchObject({ _tag: 'Conflict', currentRevision: 2 })
+    expect(attempts).toBe(2)
+    expect(await h.search('Committed')).toMatchObject([{ id: expenseId, revision: 2 }])
+  })
+
   it('lists the categories in ID order, with the two the code names', async () => {
     const list = await tx((db) => listCategories(db))
     expect(list.map((c) => c.id)).toEqual([...list.map((c) => c.id)].sort((a, b) => a - b))
@@ -200,6 +222,57 @@ describe('expense writes', () => {
 })
 
 describe('payments and balances', () => {
+  it('matches the settlement model through retries, lost access, stale edits and deletion', async () => {
+    const h = await household()
+    await h.create({ expenseId: nextExpense() })
+    const expenseId = nextExpense()
+    const target = { principal: bob, groupId: h.groupId, expenseId }
+    const payment = (amount: string) => h.expense({
+      kind: 'payment', title: 'Payment', vendor: null, categoryId: CATEGORY.payment, amount,
+      payers: [{ participantId: h.pb, amount }], shares: [{ participantId: h.pa, weight: '1' }],
+    })
+    const create = { ...target, expense: payment('10.00'), idempotencyKey: key() }
+    const edit = { ...target, expense: payment('30.00'), expectedRevision: 1, idempotencyKey: key() }
+    const remove = { ...target, expectedRevision: 2, idempotencyKey: key() }
+    const access = (active: boolean) => tx((db) => db.update(memberships).set({ active })
+      .where(and(eq(memberships.groupId, h.groupId), eq(memberships.userId, bob.userId))))
+    const actions = {
+      create: () => tx((db) => createExpense(db, create)),
+      reuse: () => tx((db) => createExpense(db, { ...create, expense: payment('20.00') })),
+      edit: () => tx((db) => updateExpense(db, edit)),
+      stale: () => tx((db) => updateExpense(db, { ...edit, idempotencyKey: key(), expense: payment('20.00') })),
+      unchanged: () => tx((db) => updateExpense(db, { ...edit, idempotencyKey: key(), expectedRevision: 2 })),
+      staleDelete: () => tx((db) => deleteExpense(db, { ...remove, idempotencyKey: key(), expectedRevision: 1 })),
+      remove: () => tx((db) => deleteExpense(db, remove)),
+      revoke: () => access(false),
+      restore: () => access(true),
+    }
+    // A replay returns its original answer even when the ledger has moved on.
+    const states = {
+      partial: { revision: 1, net: ['50.00', '-20.00', '-30.00'] },
+      settled: { revision: 2, net: ['30.00', '0.00', '-30.00'] },
+      deleted: { revision: 3, net: ['60.00', '-30.00', '-30.00'] },
+    }
+    const steps: readonly [keyof typeof actions, number | 'Invalid' | 'Forbidden' | 'Conflict' | 'NotFound' | null, keyof typeof states][] = [
+      ['create', 1, 'partial'], ['create', 1, 'partial'], ['reuse', 'Invalid', 'partial'],
+      ['revoke', null, 'partial'], ['create', 'Forbidden', 'partial'], ['edit', 'Forbidden', 'partial'],
+      ['restore', null, 'partial'], ['edit', 2, 'settled'], ['create', 1, 'settled'],
+      ['unchanged', 2, 'settled'], ['stale', 'Conflict', 'settled'], ['staleDelete', 'Conflict', 'settled'],
+      ['remove', 3, 'deleted'], ['remove', 3, 'deleted'], ['edit', 2, 'deleted'], ['stale', 'NotFound', 'deleted'],
+    ]
+    for (const [action, answer, state] of steps) {
+      const result = actions[action]()
+      if (typeof answer === 'string') await expect(result, action).rejects.toMatchObject({ _tag: answer })
+      else if (answer !== null) await expect(result, action).resolves.toMatchObject({ revision: answer })
+      else await result
+      const [row] = await tx((db) => db.select({ revision: expenses.revision, deleted: expenses.deletedAt }).from(expenses).where(eq(expenses.id, expenseId)))
+      expect(row?.revision, action).toBe(states[state].revision)
+      expect(row?.deleted !== null, action).toBe(state === 'deleted')
+      const balances = (await h.balances()).currencies[0]?.balances
+      expect([h.pa, h.pb, h.pc].map((id) => balances?.find((b) => b.participantId === id)?.net), action).toEqual(states[state].net)
+    }
+  })
+
   it('suggests settlements per currency, lists every participant, and settles to zero', async () => {
     const h = await household()
     await h.create({ expenseId: nextExpense() })
@@ -241,6 +314,38 @@ describe('payments and balances', () => {
 })
 
 describe('recurring expenses', () => {
+  it('matches the month-end model across edits, stale stops, reruns and deletion', async () => {
+    const h = await household()
+    const january = nextExpense()
+    const rent = h.expense({ title: 'Rent', expenseDate: '2026-01-31', recurrence: 'monthly' })
+    const series = async (next: string | null) => {
+      const rows = await tx((db) => listRecurring(db, { principal: alice, groupId: h.groupId }))
+      expect(rows.map((r) => r.nextDate)).toEqual(next ? [next] : [])
+    }
+    await h.create({ expenseId: january, expense: rent })
+    await series('2026-02-28')
+    expect(await h.run('2026-02-27')).toEqual([])
+    const [february] = await h.run('2026-02-28')
+    if (!february) throw new Error('missing February')
+    const corrected = { ...rent, expenseDate: '2026-02-28', notes: 'Corrected' }
+    await h.update({ expenseId: february, expectedRevision: 1, expense: corrected })
+    await series('2026-03-31')
+    await expect(h.remove({ expenseId: february, expectedRevision: 1 })).rejects.toMatchObject({ _tag: 'Conflict' })
+    await h.update({ expenseId: january, expectedRevision: 1, expense: { ...rent, recurrence: 'daily' } })
+    await series('2026-03-31')
+    expect(await h.run('2026-03-30')).toEqual([])
+    const [march] = await h.run('2026-03-31')
+    if (!march) throw new Error('missing March')
+    expect(await h.run('2026-03-31')).toEqual([])
+    await series('2026-04-30')
+    await h.remove({ expenseId: february, expectedRevision: 2 })
+    await series('2026-04-30')
+    await h.remove({ expenseId: march, expectedRevision: 1 })
+    await series(null)
+    expect(await h.run('2026-05-31')).toEqual([])
+    expect((await h.search('Rent')).map((e) => e.id)).toEqual([january])
+  })
+
   it('creates every missed month on the anchor day, once, with copies of the receipts', async () => {
     const h = await household({ receipts: [doc1.url] })
     await h.create({ expenseId: nextExpense(), expense: h.expense({ title: 'Rent', expenseDate: '2026-01-31', recurrence: 'monthly' }), documents: [doc1] })
