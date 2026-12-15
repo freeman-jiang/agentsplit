@@ -431,9 +431,8 @@ final class AccountJourney: Journey {
         tap(app.buttons["account"])
         wait(app.textFields["displayName"])
         for (id, title) in [("terms", "Terms of use"), ("privacy", "Privacy page")] {
-            let link = app.descendants(matching: .any)[id]
-            wait(link)
-            XCTAssertEqual(link.label, title)
+            // The links sit below the profile, so at a large text size they start below the fold.
+            XCTAssertEqual(reveal(app.descendants(matching: .any)[id]).label, title)
         }
         tap(app.buttons["Done"])
     }

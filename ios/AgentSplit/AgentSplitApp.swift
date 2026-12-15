@@ -201,6 +201,15 @@ private struct SignIn: View {
     @State private var appleNonce = ""
 
     var body: some View {
+        // The screen as designed when it fits; at the largest text sizes it scrolls, so the agreement stays reachable.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+        .task { await session.loadSignInProviders() }
+    }
+
+    private var content: some View {
         VStack(spacing: 24) {
             Spacer()
             Image("Mark").resizable().scaledToFit().frame(width: 82, height: 82).accessibilityHidden(true)
@@ -236,21 +245,10 @@ private struct SignIn: View {
             Text("Use the account that you use for AgentSplit.")
                 .font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             // Sign-in creates the account, so the agreement sits next to the only way in, as on the web.
-            Text(agreement).font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center).accessibilityIdentifier("agreement")
+            Text(Config.PublicPage.agreement).font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                .accessibilityIdentifier("agreement")
         }
         .padding(30)
-        .task { await session.loadSignInProviders() }
-    }
-
-    /// "By continuing, you agree to the Terms of use and the Privacy page.", with both pages as links.
-    private var agreement: AttributedString {
-        func link(_ page: Config.PublicPage) -> AttributedString {
-            var text = AttributedString(page.title)
-            text.link = page.url
-            text.underlineStyle = .single
-            return text
-        }
-        return AttributedString("By continuing, you agree to the ") + link(.terms) + AttributedString(" and the ") + link(.privacy) + AttributedString(".")
     }
 
     private var apple: some View {
