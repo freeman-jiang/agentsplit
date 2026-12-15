@@ -431,6 +431,22 @@ final class SettingsJourney: Journey {
     }
 }
 
+/// The Account screen links to the Terms of use and the Privacy page, which App Review asks to find in the app.
+final class AccountJourney: Journey {
+    func testAccountLinksToTheTermsAndThePrivacyPage() {
+        start()
+        tap(app.buttons["account"])
+        wait(app.textFields["displayName"])
+        for (id, title) in [("terms", "Terms of use"), ("privacy", "Privacy page")] {
+            // The links sit below the profile, so at a large text size they start below the fold.
+            XCTAssertEqual(reveal(app.descendants(matching: .any)[id]).label, title)
+        }
+        let notice = reveal(text("Some records can still contain your name or email address."))
+        XCTAssertTrue(notice.label.contains("You leave every group and your agents lose access."))
+        tap(app.buttons["Done"])
+    }
+}
+
 /// Signing out ends the test session, so it runs on its own, after the journeys.
 final class SignOutJourney: Journey {
     func testSignOut() {
@@ -438,8 +454,12 @@ final class SignOutJourney: Journey {
         tap(app.buttons["account"])
         wait(app.textFields["displayName"])
         capture("17 Account")
-        tap(app.buttons["signOut"])
+        // At a large text size the Account screen scrolls, and Sign out is its last row.
+        tap(reveal(app.buttons["signOut"]))
         wait(app.buttons["signIn"])
+        // The sign-in screen names both pages next to the only way in, as the web does. At the largest
+        // text sizes the screen scrolls, so the agreement must still come on screen.
+        XCTAssertEqual(reveal(app.descendants(matching: .any)["agreement"]).label, "By continuing, you agree to the Terms of use and the Privacy page.")
         capture("18 Signed out")
     }
 }
