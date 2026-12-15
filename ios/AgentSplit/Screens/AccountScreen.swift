@@ -32,13 +32,18 @@ struct AccountScreen: View {
                 }
                 if let problem { Section { Problem(message: problem) } }
                 Section {
+                    ForEach(Config.PublicPage.allCases, id: \.self) { page in
+                        Link(page.title, destination: page.url).accessibilityIdentifier(page.rawValue)
+                    }
+                }
+                Section {
                     Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await signOut() } }
                         .disabled(busy).accessibilityIdentifier("signOut")
                 }
                 Section {
                     Button("Delete account", role: .destructive) { confirmDelete = true }.disabled(busy).accessibilityIdentifier("deleteAccount")
                 } footer: {
-                    Text("Your name, email, sign-in, API keys and agent connections are deleted, and you leave every group. Expenses stay, because the other members’ balances depend on them: they show you as “Deleted person”, with the same amounts. You cannot undo this.")
+                    Text("You leave every group and your agents lose access. Expenses, receipts and history stay. Balances show you as “Deleted person”. Some records can still contain your name or email address. You cannot undo this.")
                 }
             }
             .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
@@ -46,7 +51,7 @@ struct AccountScreen: View {
             .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             } message: {
-                Text("You leave every group, and every agent loses access. Expenses show you as “Deleted person”. You cannot undo this.")
+                Text("You leave every group and your agents lose access. Shared records stay. You cannot undo this.")
             }
             .task { await load() }
         }

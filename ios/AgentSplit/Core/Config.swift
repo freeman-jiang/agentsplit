@@ -28,6 +28,29 @@ enum Config {
 #endif
     }()
 
+    /// A public page of the web app, which a person reads without signing in.
+    enum PublicPage: String, CaseIterable {
+        case terms, privacy
+        var url: URL { Config.baseURL.appending(path: rawValue) }
+        var title: String {
+            switch self {
+            case .terms: "Terms of use"
+            case .privacy: "Privacy page"
+            }
+        }
+
+        /// "By continuing, you agree to the Terms of use and the Privacy page.", with both pages as links.
+        static var agreement: AttributedString {
+            func link(_ page: PublicPage) -> AttributedString {
+                var text = AttributedString(page.title)
+                text.link = page.url
+                text.underlineStyle = .single
+                return text
+            }
+            return AttributedString("By continuing, you agree to the ") + link(.terms) + AttributedString(" and the ") + link(.privacy) + AttributedString(".")
+        }
+    }
+
     /// The Origin header of every request. The server refuses a cookie-authorized
     /// write from any other origin (src/server/auth/origin.ts).
     static var origin: String { origin(of: baseURL) }
