@@ -195,7 +195,7 @@ function ApiKeys(props: { keys: ReadonlyArray<typeof ApiKeySummary.Type> }) {
           <span className="sr-only">Key name</span>
           <Input
             aria-label="Key name"
-            placeholder="My Codex"
+            placeholder="Key name"
             maxLength={LIMITS.apiKeyNameMax}
             required
             value={label}

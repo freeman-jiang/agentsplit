@@ -111,7 +111,6 @@ export function GroupForm(props: {
             <Input
               id="group-name"
               className="h-11"
-              placeholder="Summer vacations"
               maxLength={LIMITS.nameMax}
               value={values.name}
               aria-invalid={touched && !!issues.name}
