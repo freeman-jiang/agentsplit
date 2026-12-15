@@ -35,4 +35,16 @@ import XCTest
         let afterwards = await progress.run(.google) {}
         XCTAssertTrue(afterwards)
     }
+
+    /// Each started sign-in counts once for its provider, also one that ends at once; one that
+    /// cannot start counts nothing. The sign-in haptic plays on this count, so it plays once per attempt.
+    func testEachStartedSignInCountsOnceForItsProvider() async {
+        let progress = SignInProgress()
+        await progress.run(.google) {}
+        await progress.run(.google) {
+            await progress.run(.apple) { XCTFail("Apple started during the Google sign-in") }
+        }
+        XCTAssertEqual(progress.attempts[.google], 2)
+        XCTAssertNil(progress.attempts[.apple])
+    }
 }

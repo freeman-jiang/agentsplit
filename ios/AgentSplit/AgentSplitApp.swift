@@ -245,8 +245,8 @@ private struct SignIn: View {
         }
         .padding(30)
         // One light impact when a sign-in starts. Apple's starts on its request, before Apple's sheet;
-        // its pending state follows only after Apple answers. The outcome shows as text, without a haptic.
-        .haptic(.start, trigger: progress.pending) { old, new in old == nil && new == .google }
+        // its sign-in runs only after Apple answers. The outcome shows as text, without a haptic.
+        .haptic(.start, trigger: progress.attempts[.google, default: 0])
         .haptic(.start, trigger: appleNonce)
         .task { await session.loadSignInProviders() }
     }

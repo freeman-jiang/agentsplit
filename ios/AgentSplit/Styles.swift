@@ -281,6 +281,8 @@ struct CurrencyChoice: View {
     @Binding var code: Api.CurrencyCode
     @State private var showing = false
     @State private var query = ""
+    /// The person's own choices of another currency. A currency that a read sets plays nothing.
+    @State private var chosen = 0
 
     var body: some View {
         Button {
@@ -292,14 +294,15 @@ struct CurrencyChoice: View {
                 Image(systemName: "chevron.down").font(.sans(.caption2, .bold))
             }.padding(.horizontal, 14).frame(minHeight: 44).background(Color.wash, in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("Currency").accessibilityValue(code.rawValue).accessibilityIdentifier("currency")
-        // Outside the sheet, so the choice plays as the sheet closes; the same currency again plays nothing.
-        .haptic(.choice, trigger: code)
+        // Outside the sheet, so the choice plays as the sheet closes.
+        .haptic(.choice, trigger: chosen)
         .sheet(isPresented: $showing) {
             NavigationStack {
                 List(currencies.filter {
                     query.isEmpty || "\($0.code.rawValue) \($0.name)".localizedCaseInsensitiveContains(query)
                 }, id: \.code) { item in
                     Button {
+                        if item.code != code { chosen += 1 }
                         code = item.code
                         showing = false
                     } label: {

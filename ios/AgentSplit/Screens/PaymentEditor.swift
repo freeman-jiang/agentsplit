@@ -74,7 +74,8 @@ struct PaymentEditor: View {
                             amount = suggestion.amount
                             app.feel(.choice)
                         }
-                            .figure().accessibilityIdentifier("useSuggestion")
+                            // Not during a save: its outcome and this choice would report in one update, and only one plays.
+                            .figure().disabled(write.busy).accessibilityIdentifier("useSuggestion")
                     }
                 } footer: {
                     Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")
