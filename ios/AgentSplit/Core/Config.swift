@@ -28,6 +28,18 @@ enum Config {
 #endif
     }()
 
+    /// A public page of the web app, which a person reads without signing in.
+    enum PublicPage: String, CaseIterable {
+        case terms, privacy
+        var url: URL { Config.baseURL.appending(path: rawValue) }
+        var title: String {
+            switch self {
+            case .terms: "Terms of use"
+            case .privacy: "Privacy page"
+            }
+        }
+    }
+
     /// The Origin header of every request. The server refuses a cookie-authorized
     /// write from any other origin (src/server/auth/origin.ts).
     static var origin: String { origin(of: baseURL) }

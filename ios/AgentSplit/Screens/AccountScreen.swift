@@ -32,6 +32,11 @@ struct AccountScreen: View {
                 }
                 if let problem { Section { Problem(message: problem) } }
                 Section {
+                    ForEach(Config.PublicPage.allCases, id: \.self) { page in
+                        Link(page.title, destination: page.url).accessibilityIdentifier(page.rawValue)
+                    }
+                }
+                Section {
                     Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await signOut() } }
                         .disabled(busy).accessibilityIdentifier("signOut")
                 }

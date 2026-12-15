@@ -235,9 +235,22 @@ private struct SignIn: View {
             }
             Text("Use the account that you use for AgentSplit.")
                 .font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+            // Sign-in creates the account, so the agreement sits next to the only way in, as on the web.
+            Text(agreement).font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center).accessibilityIdentifier("agreement")
         }
         .padding(30)
         .task { await session.loadSignInProviders() }
+    }
+
+    /// "By continuing, you agree to the Terms of use and the Privacy page.", with both pages as links.
+    private var agreement: AttributedString {
+        func link(_ page: Config.PublicPage) -> AttributedString {
+            var text = AttributedString(page.title)
+            text.link = page.url
+            text.underlineStyle = .single
+            return text
+        }
+        return AttributedString("By continuing, you agree to the ") + link(.terms) + AttributedString(" and the ") + link(.privacy) + AttributedString(".")
     }
 
     private var apple: some View {
