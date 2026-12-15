@@ -1,7 +1,7 @@
 // The RPC side of a call: the session check once per call, then the domain
 // work through src/server/calls.ts. The handlers in src/server/handlers/ use
 // `read`, `write` and `publicRead`.
-import { Cause, Context, Effect, Layer, Option } from 'effect'
+import { Cause, Context, Effect, Layer, Option, Semaphore } from 'effect'
 import { RpcMiddleware } from 'effect/rpc'
 import { AgentSplitApi, Invalid, Unauthorized, Unavailable } from '../shared/api'
 import { UPDATE_REQUIRED, type Builds } from '../shared/clients'
@@ -95,6 +95,27 @@ function requestPrincipal(data: { request: RpcRequest['Service']; cookie: string
   return principal
 }
 
+/** The permit of each HTTP request, by its RpcRequest service (serially). */
+const permits = new WeakMap<object, Semaphore.Semaphore>()
+
+/**
+ * Runs `effect` in its turn among the calls of `request`. The calls of one HTTP
+ * request share one database connection, so they run one after another: two
+ * writes at once on one connection would share one transaction, and a failing
+ * write would roll back the other. A call that holds the turn finishes even when
+ * its client interrupts it, because the database cannot stop a statement
+ * halfway; waiting for the turn stays interruptible. Other requests keep their
+ * own connections and run in parallel.
+ */
+export function serially<A, E, R>(request: object, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+  let permit = permits.get(request)
+  if (!permit) {
+    permit = Semaphore.makeUnsafe(1)
+    permits.set(request, permit)
+  }
+  return Semaphore.withPermit(permit, Effect.uninterruptible(effect))
+}
+
 export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
   Effect.gen(function* () {
     const config = yield* AppConfig
@@ -108,21 +129,30 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
           return yield* Effect.fail(new Unavailable({ message: UNAVAILABLE }))
         }
         const { db, defer } = request.value
-        const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
-        // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
-        const client = clientOf(headers as Record<string, string | undefined>)
-        const principal = yield* Effect.tryPromise({
-          try: () => requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
-          catch: (error) => {
-            console.error(`${call.name}: the session check failed`, { requestId: call.requestId }, error)
-            return new Unavailable({ message: UNAVAILABLE })
-          },
-        })
-        // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
-        if (client && principal) clients.census.count(client)
-        return yield* effect.pipe(
-          Effect.provideService(CurrentCall, { db, call, principal, client, ...(defer ? { defer } : {}) }),
-          Effect.tapCause((cause) => logFailure({ call, cause })),
+        // The session check and the call take the request's turn: both use its connection.
+        return yield* serially(
+          request.value,
+          Effect.gen(function* () {
+            const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
+            // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
+            const client = clientOf(headers as Record<string, string | undefined>)
+            const principal = yield* Effect.tryPromise({
+              try: () =>
+                requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
+              catch: (error) => {
+                console.error(`${call.name}: the session check failed`, { requestId: call.requestId }, error)
+                return new Unavailable({ message: UNAVAILABLE })
+              },
+            })
+            // The turn holds off interrupts, so a call that its client interrupted during the session check stops here, before its own SQL.
+            yield* Effect.interruptible(Effect.void)
+            // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
+            if (client && principal) clients.census.count(client)
+            return yield* effect.pipe(
+              Effect.provideService(CurrentCall, { db, call, principal, client, ...(defer ? { defer } : {}) }),
+              Effect.tapCause((cause) => logFailure({ call, cause })),
+            )
+          }),
         )
       })
   }),
