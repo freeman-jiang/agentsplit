@@ -9,7 +9,7 @@ import { idOfBytes, randomId } from '../shared/ids'
 import type { Recurrence } from '../shared/vocabulary'
 import { requireMember, type Principal } from './core/access'
 import { recordExpenseEvent } from './activity'
-import { serializable, type Db } from './core/db'
+import { serializableAttempts, type Db } from './core/db'
 import { documentRows, EXPENSE_FIELDS, fieldColumn, isActiveSeries, loadExpenses, openLink } from './expense-read'
 import { displayNames } from './people'
 import { textList } from './sql'
@@ -35,35 +35,39 @@ const dayOf = (date: string) => Number(date.slice(8, 10))
 /** The recurring link of an expense, as the expense write context (ledger.ts) reads it. */
 export type LinkState = { readonly id: string; readonly actedOn: boolean }
 
-/**
- * Keeps an expense's open link in step with its rule and date. Called in the
- * same transaction as the expense write, with the link that the write read
- * before it changed anything. An older occurrence (its link already acted on)
- * never restarts the series (P-RECUR-23).
- */
-export async function syncRecurrence(
-  tx: Db,
-  data: { groupId: string; expenseId: string; rule: Recurrence; expenseDate: string; previous: { rule: Recurrence; expenseDate: string } | null; link: LinkState | null },
-) {
-  const { link } = data
-  if (link?.actedOn) return
-  if (data.rule === 'none') {
-    if (link) await tx.delete(recurringLinks).where(eq(recurringLinks.id, link.id))
-    return
-  }
-  const next = { nextExpenseDate: nextDate({ from: data.expenseDate, rule: data.rule, anchorDay: dayOf(data.expenseDate) }), anchorDay: dayOf(data.expenseDate) }
-  if (!link) {
-    await tx.insert(recurringLinks).values({ id: randomId(), groupId: data.groupId, currentFrameExpenseId: data.expenseId, ...next })
-    return
-  }
-  // A new rule or date counts from the date being saved, not the old one (P-RECUR-20).
-  if (data.previous && (data.previous.rule !== data.rule || data.previous.expenseDate !== data.expenseDate))
-    await tx.update(recurringLinks).set(next).where(eq(recurringLinks.id, link.id))
+type Frame = { readonly recurrence: Recurrence; readonly expenseDate: string }
+type SeriesEvent = { kind: 'delete' } | { kind: 'save'; previous: Frame | null; current: Frame }
+type Due = { nextExpenseDate: string; anchorDay: number }
+type SeriesChange = { kind: 'keep' } | { kind: 'stop'; id: string } | { kind: 'open'; due: Due } | { kind: 'move'; id: string; due: Due }
+
+/** A historical occurrence can never restart or stop a series (P-RECUR-23). */
+function planSeries(link: LinkState | null, event: SeriesEvent): SeriesChange {
+  if (link?.actedOn) return { kind: 'keep' }
+  if (event.kind === 'delete' || event.current.recurrence === 'none') return link ? { kind: 'stop', id: link.id } : { kind: 'keep' }
+  const { previous, current } = event
+  // Preserve the anchor through a short month unless the date or rule changed (P-RECUR-20).
+  if (link && (!previous || (previous.recurrence === current.recurrence && previous.expenseDate === current.expenseDate))) return { kind: 'keep' }
+  const anchorDay = dayOf(current.expenseDate)
+  const due = { anchorDay, nextExpenseDate: nextDate({ from: current.expenseDate, rule: event.current.recurrence, anchorDay }) }
+  return link ? { kind: 'move', id: link.id, due } : { kind: 'open', due }
 }
 
-/** Deleting the newest occurrence stops the series (P-RECUR-19). */
-export async function stopRecurrence(tx: Db, data: { expenseId: string }) {
-  await tx.delete(recurringLinks).where(and(eq(recurringLinks.currentFrameExpenseId, data.expenseId), isNull(recurringLinks.nextExpenseCreatedAt)))
+/** Apply the decision in the transaction that locked the expense. */
+export async function syncRecurrence(tx: Db, data: { groupId: string; expenseId: string; link: LinkState | null; event: SeriesEvent }) {
+  const change = planSeries(data.link, data.event)
+  switch (change.kind) {
+    case 'keep':
+      return
+    case 'stop':
+      await tx.delete(recurringLinks).where(and(eq(recurringLinks.id, change.id), isNull(recurringLinks.nextExpenseCreatedAt)))
+      return
+    case 'open':
+      await tx.insert(recurringLinks).values({ id: randomId(), groupId: data.groupId, currentFrameExpenseId: data.expenseId, ...change.due })
+      return
+    case 'move':
+      await tx.update(recurringLinks).set(change.due).where(eq(recurringLinks.id, change.id))
+      return
+  }
 }
 
 /**
@@ -165,7 +169,7 @@ async function createDue(data: {
   today: string
   groupId?: string
   principal: Principal | null
-  step: <A>(work: (tx: Db) => Promise<A>) => Promise<A>
+  step: <A>(begin: () => (tx: Db) => Promise<A>) => Promise<A>
   onError?: (error: unknown, linkId: string) => void
 }): Promise<string[]> {
   const created: string[] = []
@@ -174,11 +178,15 @@ async function createDue(data: {
     const attempt: { linkId: string | null } = { linkId: null }
     let step: { done: true } | { done: false; id: string | null }
     try {
-      step = await data.step(async (tx) => {
-        const link = await nextDueLink(tx, { today: data.today, groupId: data.groupId, skip })
-        if (!link) return { done: true as const }
-        attempt.linkId = link.id
-        return { done: false as const, id: await materialize(tx, { link, principal: data.principal }) }
+      step = await data.step(() => {
+        // A retry can fail before it selects a link. Only skip one it actually selected.
+        attempt.linkId = null
+        return async (tx) => {
+          const link = await nextDueLink(tx, { today: data.today, groupId: data.groupId, skip })
+          if (!link) return { done: true as const }
+          attempt.linkId = link.id
+          return { done: false as const, id: await materialize(tx, { link, principal: data.principal }) }
+        }
       })
     } catch (error) {
       if (!data.onError || attempt.linkId === null) throw error
@@ -198,7 +206,7 @@ async function createDue(data: {
  * `onError` and is skipped; the next run tries it again.
  */
 export const materializeDue = (db: Db, data: { today: string; groupId?: string; onError: (error: unknown, linkId: string) => void }) =>
-  createDue({ ...data, principal: null, step: (work) => serializable(db, work) })
+  createDue({ ...data, principal: null, step: (begin) => serializableAttempts(db, begin) })
 
 /**
  * A member's explicit request to create the due occurrences of one group
@@ -206,7 +214,7 @@ export const materializeDue = (db: Db, data: { today: string; groupId?: string; 
  */
 export async function processGroup(tx: Db, data: { principal: Principal; groupId: string; today: string }) {
   const { groupId } = await requireMember(tx, data)
-  return { createdExpenseIds: await createDue({ today: data.today, groupId, principal: data.principal, step: (work) => work(tx) }) }
+  return { createdExpenseIds: await createDue({ today: data.today, groupId, principal: data.principal, step: (begin) => begin()(tx) }) }
 }
 
 /** Active series in a group: expenses with an open link, largest first (P-RECUR-25). */

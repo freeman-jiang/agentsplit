@@ -7,7 +7,8 @@
 // answered as an outage tells an agent to retry it.
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { runRead, runWrite } from '~/server/calls'
+import { runRead, runWrite, type AfterCommit } from '~/server/calls'
+import { Forbidden } from '~/shared/api'
 import { BUSY, ERROR_ANSWERS, GROUP_DENIED, UNAVAILABLE } from '~/shared/errors'
 import { draft } from '../kit/drafts'
 import { counter, id21Counter } from '../kit/ids'
@@ -27,6 +28,52 @@ const call = { name: 'calls.test' }
 const alice = principal('alice')
 
 describe('work after the commit', () => {
+  it('isolates late work from an attempt that rolled back', async () => {
+    const ran: string[] = []
+    let previous: AfterCommit | undefined
+    await h.withDb((db) =>
+      runWrite({
+        db,
+        principal: alice,
+        call,
+        work: async (tx, afterCommit) => {
+          if (!previous) {
+            previous = afterCommit
+            await tx.execute(sql`DO $$ BEGIN RAISE serialization_failure; END $$`)
+            return
+          }
+          // A callback from the first attempt finishes during the second.
+          previous(async () => void ran.push('rolled back'))
+          afterCommit(async () => void ran.push('committed'))
+        },
+      }),
+    )
+    expect(ran).toEqual(['committed'])
+  })
+
+  it('checks permission again before a retry and drops all work on refusal', async () => {
+    const steps: string[] = []
+    const write = h.withDb((db) =>
+      runWrite({
+        db,
+        principal: alice,
+        call,
+        check: async () => {
+          const revoked = steps.length > 0
+          steps.push('check')
+          if (revoked) throw new Forbidden({ message: 'Access revoked' })
+        },
+        work: async (tx, afterCommit) => {
+          steps.push('work')
+          afterCommit(async () => void steps.push('committed'))
+          await tx.execute(sql`DO $$ BEGIN RAISE serialization_failure; END $$`)
+        },
+      }),
+    )
+    await expect(write).rejects.toMatchObject({ _tag: 'Forbidden' })
+    expect(steps).toEqual(['check', 'work', 'check'])
+  })
+
   it('runs once after a write that was retried, with only the last attempt’s work', async () => {
     const ran: number[] = []
     let attempts = 0

@@ -18,7 +18,7 @@ import { idempotent, storedRequestJson, type StoredRequest } from './idempotency
 import { participantsJson } from './people'
 import { deletedForGood } from './receipt-quota'
 import { assertPrivateWrite, privateContextOf, type PrivateContext } from './private-context'
-import { stopRecurrence, syncRecurrence, type LinkState } from './recurring'
+import { syncRecurrence, type LinkState } from './recurring'
 import { textList } from './sql'
 
 // ---------- reads ----------
@@ -380,26 +380,7 @@ export async function createExpense(
   const context = await loadWriteContext(tx, { principal: data.principal, groupId: data.groupId, expenseId: data.expenseId, op: 'create', idempotencyKey: data.idempotencyKey })
   const { groupId } = context.membership
   const documents = data.documents ?? []
-  const request = { op: 'create', groupId, expenseId: data.expenseId, expense: data.expense, documents }
-  return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request, previous: context.previous }, async () => {
-    const { existing } = context
-    // Another group's expense does not reveal its revision.
-    if (existing) throw new Conflict({ entity: 'expense', id: data.expenseId, currentRevision: existing.groupId === groupId ? existing.revision : 0 })
-    assertPrivateWrite(context.privateContext, { expenseId: data.expenseId, op: 'create', draft: data.expense })
-    const expense = resolve(data.expense, allowedPeople({ people: context.people, draft: data.expense, saved: null }))
-    requireCategory(context, expense.categoryId)
-    await writeExpense(tx, {
-      expenseId: data.expenseId,
-      groupId,
-      expense,
-      row: tx.insert(expenses).values({ id: data.expenseId, groupId, revision: 1, ...columns(expense) }).getSQL(),
-    })
-    if (documents.length) await writeDocuments(tx, { groupId, expenseId: data.expenseId, documents, saved: [] })
-    await syncRecurrence(tx, { groupId, expenseId: data.expenseId, rule: expense.recurrence, expenseDate: expense.expenseDate, previous: null, link: null })
-    const stored = await storedExpense(tx, data.expenseId)
-    await record(tx, { context, principal: data.principal, type: 'create_expense', expense: stored, revision: 1 })
-    return stored
-  })
+  return save(tx, { context, principal: data.principal, request: { op: 'create', groupId, expenseId: data.expenseId, expense: data.expense, documents } })
 }
 
 /** The expense to change: NotFound when it is missing or deleted, Conflict on a stale revision. */
@@ -441,43 +422,73 @@ export async function updateExpense(
   return update(tx, { ...data, documents: data.documents, context })
 }
 
-/** Rewrites the expense of a loaded context: the revision check, the rules, the rows, the recurrence and the activity. */
-async function update(tx: Db, data: UpdateInput & { context: WriteContext }): Promise<ReadExpense> {
+/** A full edit and a patch both use the same update request. */
+function update(tx: Db, data: Omit<UpdateInput, 'idempotencyKey'> & { context: WriteContext }): Promise<ReadExpense> {
   const { context } = data
   const { groupId } = context.membership
-  const request = { op: 'update', groupId, expenseId: data.expenseId, expectedRevision: data.expectedRevision, expense: data.expense, documents: data.documents ?? null }
-  return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request, previous: context.previous }, async () => {
-    const before = currentExpense(context, data.expectedRevision)
-    const revision = before.revision
-    assertPrivateWrite(context.privateContext, { expenseId: data.expenseId, op: 'update', draft: data.expense })
-    const expense = resolve(data.expense, allowedPeople({ people: context.people, draft: data.expense, saved: before }))
-    requireCategory(context, expense.categoryId)
-    // An edit that changes nothing adds no revision, as in the current app.
-    if (unchanged({ before, after: expense, documentsBefore: documentsOf(before), documentsAfter: data.documents })) return before
-    await ensureBaseline(tx, { context, principal: data.principal })
-    // A new amount or currency drops a legacy conversion, which no longer describes it (P-EXP-135).
-    const moneyChanged = before.currency !== expense.currency || before.amount !== formatMinor({ amount: expense.amount, currency: expense.currency })
-    await writeExpense(tx, {
-      expenseId: data.expenseId,
-      groupId,
-      expense,
-      row: tx
-        .update(expenses)
-        .set({ ...columns(expense), revision: revision + 1, ...(moneyChanged ? { originalAmount: null, originalCurrency: null, conversionRate: null } : {}) })
-        .where(eq(expenses.id, data.expenseId))
-        .getSQL(),
-    })
-    if (data.documents) await writeDocuments(tx, { groupId, expenseId: data.expenseId, documents: data.documents, saved: documentsOf(before) })
-    await syncRecurrence(tx, {
-      groupId,
-      expenseId: data.expenseId,
-      rule: expense.recurrence,
-      expenseDate: expense.expenseDate,
-      previous: { rule: before.recurrence, expenseDate: before.expenseDate },
-      link: context.link,
-    })
-    const stored = await storedExpense(tx, data.expenseId)
-    await record(tx, { context, principal: data.principal, type: 'update_expense', expense: stored, revision: revision + 1 })
+  return save(tx, {
+    context,
+    principal: data.principal,
+    request: { op: 'update', groupId, expenseId: data.expenseId, expectedRevision: data.expectedRevision, expense: data.expense, documents: data.documents ?? null },
+  })
+}
+
+// These are also the hashed requests. Keep their field order and omitted-receipt semantics.
+type Target = { groupId: string; expenseId: string }
+type Save = Target & (
+  | { op: 'create'; expense: ExpenseDraft; documents: readonly StoredDocument[] }
+  | { op: 'update'; expectedRevision: number; expense: ExpenseDraft; documents: readonly StoredDocument[] | null }
+)
+type Remove = Target & { op: 'delete'; expectedRevision: number }
+type SavePlan =
+  | { kind: 'unchanged'; before: ReadExpense }
+  | { kind: 'create_expense'; before: null; expense: ResolvedExpense; revision: 1 }
+  | { kind: 'update_expense'; before: ReadExpense; expense: ResolvedExpense; revision: number; moneyChanged: boolean }
+type DeletePlan = { kind: 'delete_expense'; before: ReadExpense; revision: number }
+
+/** Decide from the locked snapshot after access and replay checks, before any writes. */
+function planExpense(context: WriteContext, event: Save): SavePlan
+function planExpense(context: WriteContext, event: Remove): DeletePlan
+function planExpense(context: WriteContext, event: Save | Remove): SavePlan | DeletePlan {
+  const { expenseId, existing, privateContext, people } = context
+  // Another group's expense does not reveal its revision.
+  if (event.op === 'create' && existing)
+    throw new Conflict({ entity: 'expense', id: expenseId, currentRevision: existing.groupId === event.groupId ? existing.revision : 0 })
+  if (event.op === 'delete') {
+    const before = currentExpense(context, event.expectedRevision)
+    assertPrivateWrite(privateContext, { expenseId, op: event.op })
+    return { kind: 'delete_expense', before, revision: before.revision + 1 }
+  }
+  const before = event.op === 'create' ? null : currentExpense(context, event.expectedRevision)
+  assertPrivateWrite(privateContext, { expenseId, op: event.op, draft: event.expense })
+  const expense = resolve(event.expense, allowedPeople({ people, draft: event.expense, saved: before }))
+  requireCategory(context, expense.categoryId)
+  if (!before) return { kind: 'create_expense', before, expense, revision: 1 }
+  if (unchanged({ before, after: expense, documentsBefore: documentsOf(before), documentsAfter: event.documents ?? undefined }))
+    return { kind: 'unchanged', before }
+  // A new amount or currency drops a legacy conversion (P-EXP-135).
+  const moneyChanged = before.currency !== expense.currency || before.amount !== formatMinor({ amount: expense.amount, currency: expense.currency })
+  return { kind: 'update_expense', before, expense, revision: before.revision + 1, moneyChanged }
+}
+
+async function save(tx: Db, data: { context: WriteContext; principal: Principal; request: Save }): Promise<ReadExpense> {
+  const { context, principal, request } = data
+  const { groupId, expenseId, documents } = request
+  return idempotent(tx, { principal, key: context.idempotencyKey, request, previous: context.previous }, async () => {
+    const plan = planExpense(context, request)
+    if (plan.kind === 'unchanged') return plan.before
+    const { before, expense, revision } = plan
+    if (before) await ensureBaseline(tx, { context, principal })
+    const row = plan.kind === 'create_expense'
+      ? tx.insert(expenses).values({ id: expenseId, groupId, revision, ...columns(expense) })
+      : tx.update(expenses)
+          .set({ ...columns(expense), revision, ...(plan.moneyChanged ? { originalAmount: null, originalCurrency: null, conversionRate: null } : {}) })
+          .where(eq(expenses.id, expenseId))
+    await writeExpense(tx, { expenseId, groupId, expense, row: row.getSQL() })
+    if (documents && (before || documents.length)) await writeDocuments(tx, { groupId, expenseId, documents, saved: before ? documentsOf(before) : [] })
+    await syncRecurrence(tx, { groupId, expenseId, link: context.link, event: { kind: 'save', previous: before, current: expense } })
+    const stored = await storedExpense(tx, expenseId)
+    await record(tx, { context, principal, type: plan.kind, expense: stored, revision })
     return stored
   })
 }
@@ -547,7 +558,6 @@ export async function patchExpense(
     principal: data.principal,
     expenseId: data.expenseId,
     expectedRevision: data.expectedRevision,
-    idempotencyKey: null,
     expense: patched(current, fields),
     documents: attached.length ? [...(listed ?? documentsOf(current)), ...attached] : listed,
     context,
@@ -589,15 +599,13 @@ export async function deleteExpense(
 ): Promise<{ revision: number }> {
   const context = await loadWriteContext(tx, { principal: data.principal, groupId: data.groupId, expenseId: data.expenseId, op: 'change', idempotencyKey: data.idempotencyKey })
   const { groupId } = context.membership
-  const request = { op: 'delete', groupId, expenseId: data.expenseId, expectedRevision: data.expectedRevision }
+  const request: Remove = { op: 'delete', groupId, expenseId: data.expenseId, expectedRevision: data.expectedRevision }
   return idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request, previous: context.previous }, async () => {
-    const current = currentExpense(context, data.expectedRevision)
-    const revision = current.revision + 1
-    assertPrivateWrite(context.privateContext, { expenseId: data.expenseId, op: 'delete' })
+    const { kind, before, revision } = planExpense(context, request)
     await ensureBaseline(tx, { context, principal: data.principal })
     await tx.update(expenses).set({ deletedAt: new Date(), revision }).where(eq(expenses.id, data.expenseId))
-    if (context.link && !context.link.actedOn) await stopRecurrence(tx, { expenseId: data.expenseId })
-    await recordExpenseEvent(tx, { type: 'delete_expense', expense: current, revision, principal: data.principal, snapshot: null })
+    await syncRecurrence(tx, { groupId, expenseId: data.expenseId, link: context.link, event: { kind: 'delete' } })
+    await recordExpenseEvent(tx, { type: kind, expense: before, revision, principal: data.principal, snapshot: null })
     return { revision }
   })
 }

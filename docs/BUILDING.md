@@ -83,6 +83,14 @@ The platform around them:
 - `mcp/`: the MCP endpoint (`endpoint.ts`, `server.ts`) and the tools in `mcp/tools/`: `defineTool` and the error body (`registry.ts`), the server instructions (`instructions.ts`), and the tools, listed once in `index.ts`. A tool is a thin adapter: it decodes v1's argument names with schemas from the contract and the limits (`tools/inputs.ts`), calls the same service as the RPC handler, and maps the result with `tools/wire.ts`, the one module of output schemas and wire mappers. When an agent needs a filter or a field, add it to the service; a tool has no SQL of its own, and a tool file imports no other tool file.
 - The plain HTTP routes that `main/app.ts` serves: `receipt-routes.ts` and `export-routes.ts`. Their paths, and every link to them, come from `src/shared/paths.ts`, which builds and matches each path outside the SPA's routes (the RPC and auth endpoints, receipts, upload targets, group downloads, invitation links, robots.txt and the sitemap). Its `SERVER_PATHS` is the list that Vite's dev proxy sends to the server, so a new server path outside `/api/` goes there too. `headers.ts`, `public-pages.ts`, `perf.ts` and `maintenance.ts` hold the response headers, robots.txt, the sitemap and health checks, the performance headers and the maintenance answer.
 
+### Write cancellation
+
+An Effect interruption can stop an RPC call while it waits for the shared connection. After the session check, the middleware checks for a pending interruption before it starts the handler. Once the handler starts, it keeps its turn until the work finishes.
+
+In `core/db.ts`, `retryTransaction` lets an active attempt finish before it delivers an interruption. An interruption during backoff prevents the next attempt. The tests in `test/transaction-retry.test.ts` interrupt this Effect directly with a simulated clock.
+
+After the server buffers a request, a client disconnect does not cancel the write. The server rebuilds buffered RPC and MCP requests without forwarding the original abort signal. The transaction runner also calls `Effect.runPromise` without a signal. A write can retry and commit after the client disconnects. Treat a missing response as an unknown outcome. For a request with an idempotency key, retry the same payload with the same key.
+
 ## Client modules
 
 The client reaches the server only through `rpc()` (`src/client/rpc.ts`), which rejects with an `RpcError`: a declared error of the contract, or an `RpcFailure` when no declared answer came back. Use these modules instead of writing their logic again:
