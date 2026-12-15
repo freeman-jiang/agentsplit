@@ -3,7 +3,7 @@
 // belongs to a deleted account; a text that keeps the name shows it to every
 // member, which nothing in development would notice.
 import { describe, expect, it } from 'vitest'
-import { accessText, activityText, type ActivityTextRow } from '~/server/activity'
+import { AMBIGUOUS_DELETED_SUBJECT, accessText, activityText, type ActivityTextRow } from '~/server/activity'
 import { DELETED_PERSON } from '~/shared/account'
 import type { ActivityType } from '~/shared/vocabulary'
 
@@ -48,6 +48,21 @@ describe('activityText', () => {
     expect(shown(row({ type: 'update_group', text: invited }))).toBe(accessText.invitation({ action: 'created', participantName: DELETED_PERSON }))
     const role = accessText.role({ name: 'Ann removed', role: 'member' })
     expect(shown(row({ type: 'update_group', text: role }))).toBe(accessText.role({ name: DELETED_PERSON, role: 'member' }))
+  })
+
+  it('names no action when two access texts could have written the text', () => {
+    // An invitation for "Joe made an admin" and the promotion of "Invitation created for Joe" store the same text.
+    const text = accessText.invitation({ action: 'created', participantName: 'Joe made an admin' })
+    expect(text).toBe(accessText.role({ name: 'Invitation created for Joe', role: 'admin' }))
+    expect(shown(row({ type: 'update_group', text }))).toBe(AMBIGUOUS_DELETED_SUBJECT)
+  })
+
+  it('drops the name of an invitation text without a participant once the group has a deleted account', () => {
+    const text = accessText.invitation({ action: 'revoked', participantName: NAME })
+    expect(shown(row({ type: 'update_group', text, participantId: null }))).toBe('Invitation revoked')
+    expect(activityText({ row: row({ type: 'update_group', text, participantId: null }), deleted: new Set() })).toBe(text)
+    const role = accessText.role({ name: NAME, role: 'admin' })
+    expect(shown(row({ type: 'update_group', text: role, participantId: null }))).toBe(role)
   })
 
   it('renames a text that an earlier writer made with an empty name', () => {
