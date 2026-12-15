@@ -588,7 +588,7 @@ async function applyAccess(
   if (input.action === 'revoke_invitation') {
     const [row] = await revokeInvitations(tx, { groupId, invitationId: input.invitationId })
     if (!row) throw new NotFound({ entity: 'pendingInvitation', id: input.invitationId })
-    await log({ type: 'update_group', data: accessText.invitation({ action: 'revoked', participantName: row.participantName }) })
+    await log({ type: 'update_group', data: accessText.invitation({ action: 'revoked', participantName: row.participantName }), participantId: row.participantId })
     return done()
   }
 

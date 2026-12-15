@@ -29,12 +29,20 @@ const actorColumns = (principal: Principal | null) =>
     : { source: 'system' as const, actorName: null, actorUserId: null, agentKeyId: null }
 
 /**
- * The author name of activity row `alias` as recorded, or "Deleted person" when
- * that account was deleted since. Rows are append-only, so the readers replace
- * the name; every read of `actor_name` goes through here.
+ * Is the author of activity row `alias` a deleted account? A row that names
+ * its author without a user ID (history imported from the current app) names
+ * them by its participant, so that participant's account counts.
  */
-export const recordedActorName = (alias: SQL) =>
-  sql`CASE WHEN EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id) THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
+export const actorDeleted = (alias: SQL) => sql`(EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id)
+  OR (${alias}.actor_user_id IS NULL AND ${alias}.actor_name IS NOT NULL AND EXISTS (SELECT 1 FROM memberships dm JOIN deleted_accounts da ON da.user_id = dm.user_id
+    WHERE dm.group_id = ${alias}.group_id AND dm.participant_id = ${alias}.participant_id)))`
+
+/**
+ * The author name of activity row `alias` as recorded, or "Deleted person" when
+ * that account was deleted since (actorDeleted). Rows are append-only, so the
+ * readers replace the name; every read of `actor_name` goes through here.
+ */
+export const recordedActorName = (alias: SQL) => sql`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
 
 /** The name to show for the author of activity row `a`, as recorded. */
 export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
@@ -174,55 +182,77 @@ export const savedTitle = (alias: SQL) => {
 }
 
 /**
- * How a reader finds each access text that names its participant, and the same
- * text with "Deleted person" in place of the names. Rows are append-only, so a
- * text keeps the name of its time; activityText renames the participant of a
- * deleted account, as readSnapshot renames them in snapshots. One entry per
- * accessText builder, so a new text cannot skip the rename.
+ * How a reader finds each access text that names its participant, the
+ * activity type that writes it, and the same text with "Deleted person" in
+ * place of the names. Rows are append-only, so a text keeps the name of its
+ * time; activityText renames the participant of a deleted account, as
+ * readSnapshot renames them in snapshots. One entry per accessText builder, so
+ * a new text cannot skip the rename. The texts that start with a fixed phrase
+ * come first, so a name such as "Jake joined" inside them cannot pass for
+ * another text. A name can be empty in rows that an earlier writer made.
  */
-const DELETED_SUBJECT: { readonly [K in keyof typeof accessText]: { readonly pattern: RegExp; readonly renamed: (match: RegExpExecArray) => string } } = {
-  joined: { pattern: /^.+ joined$/s, renamed: () => accessText.joined(DELETED_PERSON) },
-  left: { pattern: /^.+ left$/s, renamed: () => accessText.left(DELETED_PERSON) },
-  removed: { pattern: /^.+ removed$/s, renamed: () => accessText.removed(DELETED_PERSON) },
-  deleted: { pattern: /^.+ deleted from the group$/s, renamed: () => accessText.deleted(DELETED_PERSON) },
-  role: {
-    pattern: /^.+ made (an admin|a member)$/s,
-    renamed: (match) => accessText.role({ name: DELETED_PERSON, role: match[1] === 'an admin' ? 'admin' : 'member' }),
-  },
-  // The participant is the row's: once it is bound, the member and the participant are one person.
-  bound: { pattern: /^Member identity of .+ bound to .+$/s, renamed: () => accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }) },
+const DELETED_SUBJECT: {
+  readonly [K in keyof typeof accessText]: { readonly type: ActivityType; readonly pattern: RegExp; readonly renamed: (match: RegExpExecArray) => string }
+} = {
   invitation: {
-    pattern: /^Invitation (created|revoked) for .+$/s,
+    type: 'update_group',
+    pattern: /^Invitation (created|revoked) for .*$/s,
     renamed: (match) => accessText.invitation({ action: match[1] === 'created' ? 'created' : 'revoked', participantName: DELETED_PERSON }),
   },
+  // The participant is the row's: once it is bound, the member and the participant are one person.
+  bound: {
+    type: 'update_group',
+    pattern: /^Member identity of .* bound to .*$/s,
+    renamed: () => accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }),
+  },
+  role: {
+    type: 'update_group',
+    pattern: /^.* made (an admin|a member)$/s,
+    renamed: (match) => accessText.role({ name: DELETED_PERSON, role: match[1] === 'an admin' ? 'admin' : 'member' }),
+  },
+  deleted: { type: 'update_group', pattern: /^.* deleted from the group$/s, renamed: () => accessText.deleted(DELETED_PERSON) },
+  removed: { type: 'update_group', pattern: /^.* removed$/s, renamed: () => accessText.removed(DELETED_PERSON) },
+  joined: { type: 'join_group', pattern: /^.* joined$/s, renamed: () => accessText.joined(DELETED_PERSON) },
+  left: { type: 'leave_group', pattern: /^.* left$/s, renamed: () => accessText.left(DELETED_PERSON) },
 }
 
-/** Access text `text` with "Deleted person" for the names of its participant, or the text unchanged when no access text matches. */
-function withDeletedSubject(text: string): string {
-  for (const { pattern, renamed } of Object.values(DELETED_SUBJECT)) {
-    const match = pattern.exec(text)
+/** Access text `text` of a row of `type` with "Deleted person" for the names of its participant, or the text unchanged when no access text matches. */
+function withDeletedSubject(data: { type: ActivityType; text: string }): string {
+  for (const { type, pattern, renamed } of Object.values(DELETED_SUBJECT)) {
+    if (type !== data.type) continue
+    const match = pattern.exec(data.text)
     if (match) return renamed(match)
   }
-  return text
+  return data.text
+}
+
+/** An activity row as activityText reads it. `actorDeleted`: the row's actor is a deleted account (recordedActorName). */
+export type ActivityTextRow = {
+  type: ActivityType
+  data: string | null
+  saved: { title: string; vendor: string | null } | null
+  participantId: string | null
+  actorDeleted: boolean
 }
 
 /**
  * The text of an activity as it is shown and exported: an expense event's
  * "<vendor> — <title>" (stored, or from savedTitle), the current app's access
- * change without its target, an access change whose participant is in
- * `deleted` (the participants of deleted accounts) with "Deleted person" for
- * its names, and any other text unchanged.
+ * change without its target, an access change about a deleted account with
+ * "Deleted person" for its names, and any other text unchanged. The change is
+ * about a deleted account when its participant is in `deleted` (the
+ * participants of deleted accounts), or when it is a leave by a deleted
+ * actor: a member without a participant leaves as the row's actor.
  */
-export function activityText(
-  data: { type: ActivityType; data: string | null; saved: { title: string; vendor: string | null } | null; participantId: string | null },
-  deleted: ReadonlySet<string>,
-): string | null {
-  if (data.data === null) return data.saved ? titleWithVendor(data.saved) : null
-  if (!ACCESS_TYPES.has(data.type)) return data.data
-  const at = data.data.indexOf(': ')
-  const action = at === -1 ? null : data.data.slice(0, at)
+export function activityText(data: { row: ActivityTextRow; deleted: ReadonlySet<string> }): string | null {
+  const { row } = data
+  if (row.data === null) return row.saved ? titleWithVendor(row.saved) : null
+  if (!ACCESS_TYPES.has(row.type)) return row.data
+  const at = row.data.indexOf(': ')
+  const action = at === -1 ? null : row.data.slice(0, at)
   if (action !== null && V1_ACCESS_ACTIONS.has(action)) return action
-  return data.participantId !== null && deleted.has(data.participantId) ? withDeletedSubject(data.data) : data.data
+  const deletedSubject = (row.participantId !== null && data.deleted.has(row.participantId)) || (row.type === 'leave_group' && row.actorDeleted)
+  return deletedSubject ? withDeletedSubject({ type: row.type, text: row.data }) : row.data
 }
 
 // ---------- snapshots ----------

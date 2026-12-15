@@ -3,40 +3,66 @@
 // belongs to a deleted account; a text that keeps the name shows it to every
 // member, which nothing in development would notice.
 import { describe, expect, it } from 'vitest'
-import { accessText, activityText } from '~/server/activity'
+import { accessText, activityText, type ActivityTextRow } from '~/server/activity'
 import { DELETED_PERSON } from '~/shared/account'
+import type { ActivityType } from '~/shared/vocabulary'
 
 const NAME = 'Bob Builder'
-const TEXTS: Record<keyof typeof accessText, { written: string; renamed: string }> = {
-  joined: { written: accessText.joined(NAME), renamed: accessText.joined(DELETED_PERSON) },
-  left: { written: accessText.left(NAME), renamed: accessText.left(DELETED_PERSON) },
-  removed: { written: accessText.removed(NAME), renamed: accessText.removed(DELETED_PERSON) },
-  deleted: { written: accessText.deleted(NAME), renamed: accessText.deleted(DELETED_PERSON) },
-  role: { written: accessText.role({ name: NAME, role: 'admin' }), renamed: accessText.role({ name: DELETED_PERSON, role: 'admin' }) },
+const DELETED = new Set(['p-bob'])
+const row = (data: { type: ActivityType; text: string; participantId?: string | null; actorDeleted?: boolean }): ActivityTextRow => ({
+  type: data.type,
+  data: data.text,
+  saved: null,
+  participantId: data.participantId === undefined ? 'p-bob' : data.participantId,
+  actorDeleted: data.actorDeleted ?? false,
+})
+const shown = (r: ActivityTextRow) => activityText({ row: r, deleted: DELETED })
+
+/** Each access text as its activity type writes it, and as a reader shows it once its participant's account is deleted. */
+const TEXTS: Record<keyof typeof accessText, { type: ActivityType; written: string; renamed: string }> = {
+  joined: { type: 'join_group', written: accessText.joined(NAME), renamed: accessText.joined(DELETED_PERSON) },
+  left: { type: 'leave_group', written: accessText.left(NAME), renamed: accessText.left(DELETED_PERSON) },
+  removed: { type: 'update_group', written: accessText.removed(NAME), renamed: accessText.removed(DELETED_PERSON) },
+  deleted: { type: 'update_group', written: accessText.deleted(NAME), renamed: accessText.deleted(DELETED_PERSON) },
+  role: { type: 'update_group', written: accessText.role({ name: NAME, role: 'admin' }), renamed: accessText.role({ name: DELETED_PERSON, role: 'admin' }) },
   bound: {
+    type: 'update_group',
     written: accessText.bound({ member: NAME, participant: 'Bob' }),
     renamed: accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }),
   },
   invitation: {
-    written: accessText.invitation({ action: 'created', participantName: NAME }),
-    renamed: accessText.invitation({ action: 'created', participantName: DELETED_PERSON }),
+    type: 'update_group',
+    written: accessText.invitation({ action: 'revoked', participantName: NAME }),
+    renamed: accessText.invitation({ action: 'revoked', participantName: DELETED_PERSON }),
   },
 }
 
 describe('activityText', () => {
-  it.each(Object.entries(TEXTS))('renames the participant of a deleted account in the %s text', (_, { written, renamed }) => {
-    const row = { type: 'update_group' as const, data: written, saved: null, participantId: 'p-bob' }
-    expect(activityText(row, new Set(['p-bob']))).toBe(renamed)
-    expect(activityText(row, new Set(['p-other']))).toBe(written)
+  it.each(Object.entries(TEXTS))('renames the participant of a deleted account in the %s text', (_, { type, written, renamed }) => {
+    expect(shown(row({ type, text: written }))).toBe(renamed)
+    expect(shown(row({ type, text: written, participantId: 'p-other' }))).toBe(written)
   })
 
-  it('keeps the role that the text recorded', () => {
-    const row = { type: 'update_group' as const, data: accessText.role({ name: NAME, role: 'member' }), saved: null, participantId: 'p-bob' }
-    expect(activityText(row, new Set(['p-bob']))).toBe(accessText.role({ name: DELETED_PERSON, role: 'member' }))
+  it('keeps the action when the name looks like another text', () => {
+    const invited = accessText.invitation({ action: 'created', participantName: 'Jake joined' })
+    expect(shown(row({ type: 'update_group', text: invited }))).toBe(accessText.invitation({ action: 'created', participantName: DELETED_PERSON }))
+    const role = accessText.role({ name: 'Ann removed', role: 'member' })
+    expect(shown(row({ type: 'update_group', text: role }))).toBe(accessText.role({ name: DELETED_PERSON, role: 'member' }))
+  })
+
+  it('renames a text that an earlier writer made with an empty name', () => {
+    expect(shown(row({ type: 'update_group', text: 'Member identity of  bound to Beth' }))).toBe(
+      accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }),
+    )
+  })
+
+  it('renames the leave of a deleted actor who had no participant', () => {
+    const text = accessText.left(NAME)
+    expect(shown(row({ type: 'leave_group', text, participantId: null, actorDeleted: true }))).toBe(accessText.left(DELETED_PERSON))
+    expect(shown(row({ type: 'leave_group', text, participantId: null, actorDeleted: false }))).toBe(text)
   })
 
   it('leaves the text of an expense event alone', () => {
-    const row = { type: 'create_expense' as const, data: `${NAME} joined`, saved: null, participantId: 'p-bob' }
-    expect(activityText(row, new Set(['p-bob']))).toBe(`${NAME} joined`)
+    expect(shown(row({ type: 'create_expense', text: `${NAME} joined` }))).toBe(`${NAME} joined`)
   })
 })

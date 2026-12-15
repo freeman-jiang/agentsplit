@@ -107,6 +107,34 @@ beforeAll(async () => {
             recurrenceRule: 'NONE',
           },
         },
+        // The v1 importer kept the actor's participant and name, without a user ID.
+        {
+          type: 'update_expense',
+          time: '2025-03-05T10:00:00.000Z',
+          actorName: BOB.name,
+          participantId: 'del-pb',
+          snapshot: {
+            id: 'del-imported-00000001',
+            groupId: 'del',
+            revision: 2,
+            title: 'Old rent',
+            amount: '20.00',
+            currencyCode: 'USD',
+            expenseDate: '2025-03-04',
+            createdAt: '2025-03-04T10:00:00.000Z',
+            categoryId: 0,
+            category: null,
+            paidBy: { id: 'del-pb', name: 'Name del-pb' },
+            paidFor: [
+              { participantId: 'del-pa', name: 'Name del-pa', shares: '1' },
+              { participantId: 'del-pb', name: 'Name del-pb', shares: '1' },
+            ],
+            splitMode: 'EVENLY',
+            isReimbursement: false,
+            notes: null,
+            recurrenceRule: 'NONE',
+          },
+        },
       ],
       current: {
         kind: 'expense',
@@ -212,6 +240,29 @@ describe('deleting an account', () => {
 
   it('refuses to delete the same account twice', async () => {
     await expect(h.tx((db) => deleteAccount(db, { userId: BOB.id }))).rejects.toMatchObject({ _tag: 'Invalid', reason: 'state' })
+  })
+})
+
+describe('deleting an account that joined after a revoked invitation', () => {
+  it('shows "Deleted person" in both invitation texts and the join', async () => {
+    for (const id of ['rev-ann', 'rev-gina']) cookies[id] = (await h.account(id, { name: id === 'rev-ann' ? 'Ann' : 'Gina Gale' })).cookie
+    await h.group({ id: 'rev', people: ['rev-pa', 'rev-pg'], members: [['rev-ann', 'rev-pa', 'admin']] })
+    const invite = (key: string) =>
+      rpc('rev-ann', 'groups.access', { idempotencyKey: key, request: { action: 'invite', groupId: 'rev', email: 'rev-gina@example.com', participantId: 'rev-pg' } })
+    const first = (await invite('rev-key-0001-0000'))['invitation'] as { id: string }
+    await rpc('rev-ann', 'groups.access', { idempotencyKey: 'rev-key-0002-0000', request: { action: 'revoke_invitation', groupId: 'rev', invitationId: first.id } })
+    const second = (await invite('rev-key-0003-0000'))['invitation'] as { url: string }
+    await rpc('rev-gina', 'groups.access', { idempotencyKey: 'rev-key-0004-0000', request: { action: 'join', shareUrl: second.url } })
+    const texts = async () =>
+      ((await rpc('rev-ann', 'history.activities', { groupId: 'rev', limit: 50 }))['activities'] as { type: string; data: string }[])
+        .filter((a) => a.type !== 'create_group')
+        .map((a) => a.data)
+    expect(await texts()).toEqual(expect.arrayContaining(['Invitation revoked for Name rev-pg', 'Gina Gale joined']))
+
+    await rpc('rev-gina', 'account.delete', null)
+    const after = await texts()
+    expect(after.filter((t) => t.includes('Name rev-pg') || t.includes('Gina'))).toEqual([])
+    expect(after).toEqual(expect.arrayContaining([`Invitation revoked for ${DELETED_PERSON}`, `Invitation created for ${DELETED_PERSON}`, `${DELETED_PERSON} joined`]))
   })
 })
 
