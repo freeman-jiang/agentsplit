@@ -31,6 +31,8 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
   await expect(page.getByText('We never sell your data or use it for ads.')).toBeVisible()
   for (const disclosure of [
+    'We encrypt the Google and Apple sign-in tokens that we store.',
+    'Members of your groups see your name, email address and what you add to those groups.',
     'Google Cloud runs the server and its database.',
     'Cloudflare carries every request and stores the receipt images.',
     'Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and improve its service.',

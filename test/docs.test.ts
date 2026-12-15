@@ -146,12 +146,26 @@ describe('the Privacy page', () => {
       heading: 'Retention',
       inProfile: [
         'After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token,',
-        'Expenses, payers, shares, receipts and the history stay',
-        'balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
+        'Expenses, payers, shares, receipts and the history stay, so the other members\' balances do not change, and balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
       ],
       onPage: [
         'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
       ],
+    },
+    {
+      what: 'that the stored sign-in tokens are encrypted',
+      heading: 'What is stored',
+      inProfile: [
+        'for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`',
+        'a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used;',
+      ],
+      onPage: ['We encrypt the Google and Apple sign-in tokens that we store.'],
+    },
+    {
+      what: 'what the other members see',
+      heading: 'Who can see what',
+      inProfile: ["Members can see the group's ledger, receipts, activity history, and the other members' names and email addresses."],
+      onPage: ['Members of your groups see your name, email address and what you add to those groups.'],
     },
     {
       what: 'the network details of sessions and sign-in counters',
