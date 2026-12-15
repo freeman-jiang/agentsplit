@@ -65,7 +65,7 @@ struct ExpenseEditor: View {
                     }
                     if opened != nil {
                         Button("Delete \(noun)", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                            .accessibilityIdentifier("deleteEntry")
+                            .disabled(write.busy).accessibilityIdentifier("deleteEntry")
                     }
                 }
             }
@@ -73,7 +73,7 @@ struct ExpenseEditor: View {
             .navigationTitle("\(opened == nil ? "Add" : "Edit") \(noun)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(write.busy) }
                 ConfirmItem {
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
                         .disabled(write.busy).accessibilityIdentifier("saveEntry")

@@ -91,7 +91,7 @@ struct PaymentEditor: View {
                         .disabled(host.reloading)
                     if let line = summary { Text(line).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
                     if opened != nil {
-                        Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
+                        Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.disabled(write.busy).accessibilityIdentifier("deleteEntry")
                     }
                 }
             }
@@ -99,7 +99,7 @@ struct PaymentEditor: View {
             .navigationTitle(opened == nil ? "Record payment" : "Edit payment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(write.busy) }
                 ConfirmItem {
                     Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(write.busy).accessibilityIdentifier("saveEntry")
                 }

@@ -7,13 +7,13 @@ import SwiftUI
 enum Haptic: Equatable {
     /// A sign-in starts, or a sheet for a main task opens.
     case start
-    /// A discrete choice changes: a tab, a payer mode, a person in or out of a split.
+    /// A discrete choice changes: a currency, a payer mode, a person in or out of a split.
     case choice
     /// A save, a delete or a new group went through.
     case success
     /// A save met a newer version of the entry.
     case warning
-    /// A save, a delete or a sign-in failed, or the form has fields to fix.
+    /// A save or a delete failed, or the form has fields to fix.
     case failure
 
     var feedback: SensoryFeedback {

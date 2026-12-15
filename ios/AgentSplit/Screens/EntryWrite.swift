@@ -16,7 +16,8 @@ enum Entry: Equatable {
 /// Saves and deletes one entry of a group, as the web's useEntryWrite does
 /// (src/client/components/entry-write.ts). Each distinct draft gets one
 /// idempotency key, so a retry after a lost answer cannot save twice. A create
-/// that fails but whose entry exists now was saved by an earlier attempt.
+/// that fails but whose entry exists now was saved by an earlier attempt. A save
+/// and a delete both keep it busy, so its editor stays open until either ends.
 @MainActor @Observable final class EntryWrite {
     /// `alreadySaved`: an earlier attempt saved this new entry, which reads as the server keeps it now.
     enum Outcome { case saved, alreadySaved(Api.ExpenseDetail) }
@@ -67,6 +68,8 @@ enum Entry: Equatable {
     /// Deletes the saved entry; throws a Failure, which the delete confirmation shows.
     func remove(client: Client) async throws {
         guard case .edit(let expenseId, let revision) = entry else { return }
+        busy = true
+        defer { busy = false }
         _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: groupId, expenseId: expenseId, expectedRevision: revision, idempotencyKey: newIdempotencyKey()))
     }
 

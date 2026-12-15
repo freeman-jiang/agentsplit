@@ -42,7 +42,7 @@ struct AccountScreen: View {
                 }
             }
             .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
             .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             } message: {
@@ -50,6 +50,8 @@ struct AccountScreen: View {
             }
             .task { await load() }
         }
+        // A write that runs finishes on this sheet, so its outcome and its haptic have a screen.
+        .interactiveDismissDisabled(busy)
     }
 
     private func load() async {

@@ -65,9 +65,11 @@ struct GroupSettings: View {
                 }
             }
             .navigationTitle("Group settings").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
             .task { await load() }
         }
+        // A write that runs finishes on this sheet, so its outcome and its haptic have a screen.
+        .interactiveDismissDisabled(busy)
     }
 
     private func form(_ details: Api.GroupDetails, draft: Binding<SettingsDraft>) -> some View {
