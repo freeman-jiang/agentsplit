@@ -66,16 +66,18 @@ struct Failure: LocalizedError, Equatable {
     private var waiting: [String: CheckedContinuation<Data, any Error>] = [:]
     /// The number of the current batch window, so a window's timer sends only its own batch.
     private var window = 0
+    /// Runs its action when a batch window ends; a test runs each one when it chooses.
+    private let schedule: @MainActor (@escaping @MainActor () -> Void) -> Void
     /// How long the first call of a batch waits for others: BATCH_WINDOW_MS in src/client/rpc.ts.
-    private let batchWindow: Duration
+    private static let batchWindow: Duration = .milliseconds(5)
     /// MAX_RPC_BATCH in src/server/main/app.ts: the server refuses a POST with more calls.
     private static let batchLimit = 32
 
-    /// `protocols`: URL protocols that answer before the network, and `batchWindow`: a longer window, for tests.
-    init(base: URL, cookie: String, protocols: [AnyClass] = [], batchWindow: Duration = .milliseconds(5)) {
+    /// `protocols`: URL protocols that answer before the network, and `schedule`: the end of each batch window, for tests.
+    init(base: URL, cookie: String, protocols: [AnyClass] = [], schedule: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = Client.afterBatchWindow) {
         self.base = base
         self.cookie = cookie
-        self.batchWindow = batchWindow
+        self.schedule = schedule
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = protocols + (configuration.protocolClasses ?? [])
         // The app sends its one cookie itself and keeps no cookie jar.
@@ -216,14 +218,19 @@ struct Failure: LocalizedError, Equatable {
                     flush()
                 } else if queue.count == 1 {
                     let mine = window
-                    Task {
-                        try? await Task.sleep(for: batchWindow)
-                        if window == mine { flush() }
-                    }
+                    schedule { if self.window == mine { self.flush() } }
                 }
             }
         } onCancel: {
             Task { @MainActor in self.stopWaiting(id) }
+        }
+    }
+
+    /// Runs `send` when the batch window ends.
+    static func afterBatchWindow(_ send: @escaping @MainActor () -> Void) {
+        Task {
+            try? await Task.sleep(for: batchWindow)
+            send()
         }
     }
 
