@@ -341,6 +341,9 @@ describe('recurring expenses', () => {
     await h.remove({ expenseId: february, expectedRevision: 2 })
     await series('2026-04-30')
     await h.remove({ expenseId: march, expectedRevision: 1 })
+    // The list hides deleted expenses and the next run cleans up stale links.
+    const links = await tx((db) => db.select({ id: recurringLinks.id }).from(recurringLinks).where(eq(recurringLinks.currentFrameExpenseId, march)))
+    expect(links).toEqual([])
     await series(null)
     expect(await h.run('2026-05-31')).toEqual([])
     expect((await h.search('Rent')).map((e) => e.id)).toEqual([january])
