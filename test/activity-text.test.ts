@@ -3,7 +3,7 @@
 // belongs to a deleted account; a text that keeps the name shows it to every
 // member, which nothing in development would notice.
 import { describe, expect, it } from 'vitest'
-import { AMBIGUOUS_DELETED_SUBJECT, accessText, activityText, type ActivityTextRow } from '~/server/activity'
+import { accessText, activityText, type ActivityTextRow } from '~/server/activity'
 import { DELETED_PERSON } from '~/shared/account'
 import type { ActivityType } from '~/shared/vocabulary'
 
@@ -54,7 +54,7 @@ describe('activityText', () => {
     // An invitation for "Joe made an admin" and the promotion of "Invitation created for Joe" store the same text.
     const text = accessText.invitation({ action: 'created', participantName: 'Joe made an admin' })
     expect(text).toBe(accessText.role({ name: 'Invitation created for Joe', role: 'admin' }))
-    expect(shown(row({ type: 'update_group', text }))).toBe(AMBIGUOUS_DELETED_SUBJECT)
+    expect(shown(row({ type: 'update_group', text }))).toBe(`Access changed for ${DELETED_PERSON}`)
   })
 
   it('drops the name of an invitation text without a participant once the group has a deleted account', () => {
@@ -63,6 +63,9 @@ describe('activityText', () => {
     expect(activityText({ row: row({ type: 'update_group', text, participantId: null }), deleted: new Set() })).toBe(text)
     const role = accessText.role({ name: NAME, role: 'admin' })
     expect(shown(row({ type: 'update_group', text: role, participantId: null }))).toBe(role)
+    // A revoke for "Bob Builder made an admin" is also the promotion of "Invitation revoked for Bob Builder".
+    const either = accessText.invitation({ action: 'revoked', participantName: `${NAME} made an admin` })
+    expect(shown(row({ type: 'update_group', text: either, participantId: null }))).toBe('Access changed')
   })
 
   it('renames a text that an earlier writer made with an empty name', () => {

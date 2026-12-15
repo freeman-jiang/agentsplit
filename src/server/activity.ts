@@ -235,15 +235,20 @@ function withDeletedSubject(data: { type: ActivityType; text: string }): string 
   return others.length ? AMBIGUOUS_DELETED_SUBJECT : first
 }
 
+/** The text of an access change without a participant that two access texts could have written: neither its action nor its subject is known. */
+export const AMBIGUOUS_UNLINKED = 'Access changed'
+
 /**
  * An invitation text that an earlier writer stored without its participant, in
  * a group with a deleted account: the row cannot say whether its name is the
- * deleted person's, so it shows only the action, as the current app's texts do.
- * Null for any other text, also one that another access text could have written.
+ * deleted person's, so it shows only the action, as the current app's texts do,
+ * or AMBIGUOUS_UNLINKED when another access text could have written it. Null for
+ * any other text.
  */
 function unlinkedInvitation(text: string): string | null {
   const match = DELETED_SUBJECT.invitation.pattern.exec(text)
-  if (!match || deletedSubjectReadings({ type: 'update_group', text }).size > 1) return null
+  if (!match) return null
+  if (deletedSubjectReadings({ type: 'update_group', text }).size > 1) return AMBIGUOUS_UNLINKED
   return `Invitation ${match[1] === 'created' ? 'created' : 'revoked'}`
 }
 
