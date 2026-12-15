@@ -140,7 +140,9 @@ if [ -z "$healthy" ]; then
 fi
 
 # The outbound dependencies must answer from the host, as its network and settings allow (nix/check-egress.sh).
-if ! sh nix/check-egress.sh "$target"; then
+# The flake puts in the check of this script's own commit. The checkout can be on any branch,
+# also on one without the file: the weekly update runs deploy-host from main in such a checkout.
+if ! sh '@checkEgress@' "$target"; then
   echo "deploy-host: the new system runs, but the outbound dependency check failed on $target. It is not the boot default." >&2
   echo "deploy-host: go back now with: ssh $target /nix/var/nix/profiles/system/bin/switch-to-configuration switch" >&2
   exit 1
