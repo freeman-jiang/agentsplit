@@ -39,6 +39,10 @@ struct ExpenseEditor: View {
 
     private var documents: [Bridge.FormDocument] { state.documents }
 
+    /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
+    /// a change or a second action would race the one that runs, and its outcome needs this screen.
+    private var locked: Bool { write.busy || host.reloading }
+
     var body: some View {
         let people = people
         let result = Ledger.must(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: group.participantId, documents: documents))
@@ -65,18 +69,19 @@ struct ExpenseEditor: View {
                     }
                     if opened != nil {
                         Button("Delete \(noun)", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                            .disabled(write.busy).accessibilityIdentifier("deleteEntry")
+                            .accessibilityIdentifier("deleteEntry")
                     }
                 }
             }
+            .disabled(locked)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("\(opened == nil ? "Add" : "Edit") \(noun)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(write.busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(locked) }
                 ConfirmItem {
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
-                        .disabled(write.busy).accessibilityIdentifier("saveEntry")
+                        .disabled(locked).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this expense?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -89,7 +94,7 @@ struct ExpenseEditor: View {
             }
             .task { labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload()) }
         }
-        .interactiveDismissDisabled(write.busy)
+        .interactiveDismissDisabled(locked)
         .haptic(.choice, trigger: state.payerMode)
         .haptic(.choice, trigger: state.selected)
     }

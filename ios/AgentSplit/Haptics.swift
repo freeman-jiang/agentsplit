@@ -47,10 +47,22 @@ struct HapticEvent: Equatable {
 
 /// The haptics that screens report, for the root view to play. Root owns it above the
 /// signed-in screens, so an outcome that ends the session (an account deletion) still plays.
+/// Each sign-in starts a new session of outcomes: a write of an earlier session that ends
+/// later plays nothing on the new session's screens.
 @MainActor @Observable final class Feedback {
     private(set) var event: HapticEvent?
+    private var session = 0
 
-    func feel(_ haptic: Haptic) { event = .after(event, haptic) }
+    /// Starts the outcomes of a new sign-in, and returns its number.
+    func begin() -> Int {
+        session += 1
+        return session
+    }
+
+    func feel(_ haptic: Haptic, session: Int) {
+        guard session == self.session else { return }
+        event = .after(event, haptic)
+    }
 }
 
 extension View {

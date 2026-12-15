@@ -27,12 +27,15 @@ struct AgentSplitApp: App {
     private(set) var changes = 0
     /// Where screens report haptics; Root plays them (Haptics.swift).
     let feedback: Feedback
+    /// This sign-in's number in `feedback`.
+    private let session: Int
     /// The one reference read that learn waits for, shared by answers that arrive together.
     private var learning: Task<Api.Reference, any Error>?
 
     init(client: Client, me: Api.Me, reference: Api.Reference, feedback: Feedback) {
         self.client = client
         self.feedback = feedback
+        session = feedback.begin()
         self.me = me
         self.reference = reference
         client.unknownCurrencies = { [weak self] codes in
@@ -44,7 +47,7 @@ struct AgentSplitApp: App {
 
     func changed() { changes += 1 }
     /// Reports an outcome for the root view to play, also when the reporting sheet closes.
-    func feel(_ haptic: Haptic) { feedback.feel(haptic) }
+    func feel(_ haptic: Haptic) { feedback.feel(haptic, session: session) }
 
     /// Registers currencies that the server added while the app runs: it reads the
     /// reference data again, before the answer that named them reaches a screen.
