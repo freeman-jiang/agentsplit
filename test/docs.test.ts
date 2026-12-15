@@ -131,6 +131,19 @@ describe('the Privacy page', () => {
   /** Each disclosure as PRIVACY.md states it in one section, and as the page states it, in full. */
   const DISCLOSURES: { what: string; heading: string; inProfile: string[]; onPage: string[] }[] = [
     {
+      what: 'where contact details can remain after deletion',
+      heading: 'Retention',
+      inProfile: [
+        'Invitations keep the name and email address supplied by the inviter.',
+        'Ungrouped expenses keep participant email addresses.',
+        'A saved response to another member’s request can still include these details.',
+      ],
+      onPage: [
+        'Invitations can keep your name and email address. Ungrouped expenses keep participant email addresses.',
+        'Another member who retries a request can get a saved response with your earlier details.',
+      ],
+    },
+    {
       what: 'what a member’s agent can read',
       heading: 'Limits',
       inProfile: [
@@ -184,6 +197,13 @@ describe('the Privacy page', () => {
   it.each(DISCLOSURES)('states $what, as PRIVACY.md does', ({ heading, inProfile, onPage }) => {
     for (const sentence of inProfile) expect(section(heading)).toContain(sentence)
     for (const sentence of onPage) expect(page).toContain(sentence)
+  })
+
+  it('explains the limits of account deletion before confirmation on the web', () => {
+    const settings = read('src/client/routes/settings.index.tsx').replace(/\s+/g, ' ')
+    expect(settings).toContain('You leave every group and your agents lose access.')
+    expect(settings).toContain('Some records can still contain your name or email address.')
+    expect(settings).not.toContain('agent connections are deleted')
   })
 
   it('states how long backups keep deleted data, as PRIVACY.md does', () => {

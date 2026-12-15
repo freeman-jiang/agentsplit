@@ -286,12 +286,12 @@ function DeleteAccount() {
     <section className="space-y-3 border-t pt-6">
       <h2 className="text-xl font-medium">Delete account</h2>
       <p className="text-sm text-muted-foreground">
-        Your name, email, sign-in, API keys and agent connections are deleted, and you leave every group. Expenses stay, because the other
-        members’ balances depend on them: they show you as “Deleted person”, with the same amounts. You cannot undo this.
+        You leave every group and your agents lose access. Expenses, receipts and history stay. Balances show you as “Deleted person”.
+        Some records can still contain your name or email address. You cannot undo this.
       </p>
       <DeleteDialog
         title="Delete your account?"
-        description="You leave every group, and every agent loses access. Expenses show you as “Deleted person”. You cannot undo this."
+        description="You leave every group and your agents lose access. Shared records stay. You cannot undo this."
         confirm="Delete account"
         pending="Deleting…"
         onConfirm={async () => {

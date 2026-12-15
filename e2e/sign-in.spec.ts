@@ -35,11 +35,13 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
     'Members of your groups see your name, email address and what you add to those groups.',
     'Google Cloud runs the server and its database.',
     'Cloudflare carries every request and stores the receipt images.',
-    'Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and improve its service.',
+    'Cloudflare also forwards messages sent to our contact address.',
     'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses.',
     'Each agent’s provider applies its own privacy terms.',
     'When it can, deletion also asks Apple to end Sign in with Apple.',
     'Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
+    'Invitations can keep your name and email address. Ungrouped expenses keep participant email addresses.',
+    'Another member who retries a request can get a saved response with your earlier details.',
     'Deleted data can stay in encrypted backups for up to about five months.',
   ])
     await expect(page.getByText(disclosure)).toBeVisible()

@@ -33,8 +33,8 @@ function Privacy() {
         </li>
         <li>
           <strong>Who processes it.</strong> Google Cloud runs the server and its database. Cloudflare carries every request and stores the
-          receipt images. Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and
-          improve its service. Group members can connect AI agents that read the group data available to them, including other members’
+          receipt images. Cloudflare also forwards messages sent to our contact address. It uses network data to secure and improve
+          its service. Group members can connect AI agents that read the group data available to them, including other members’
           names and email addresses. Each agent’s provider applies its own privacy terms.
         </li>
         <li>
@@ -42,7 +42,9 @@ function Privacy() {
           agent’s access on the Account page. Delete your account on the Account page, or write to {contact} if you cannot sign in.
           When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay
           correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records
-          and exports. Deleted data can stay in encrypted backups for up to about five months.
+          and exports. Invitations can keep your name and email address. Ungrouped expenses keep participant email addresses.
+          Another member who retries a request can get a saved response with your earlier details.
+          Deleted data can stay in encrypted backups for up to about five months.
         </li>
         <li>
           <strong>Contact.</strong> {contact}
