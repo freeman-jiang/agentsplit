@@ -8,6 +8,7 @@ struct ExpenseEditor: View {
     /// The saved entry this form edits, or nil for a new one. The sheet opens a new form for another revision.
     let opened: Api.ExpenseDetail?
     let host: EditorHost
+    let choice: ((Bridge.FormState?) -> ExpenseGroupChoice)?
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var state: Bridge.FormState
@@ -17,7 +18,9 @@ struct ExpenseEditor: View {
     @State private var problem: String?
     @State private var labels: Bridge.Calls.Labels.Output?
 
-    init(group: Api.Group, detail: Api.ExpenseDetail?, host: EditorHost) {
+    init(group: Api.Group, detail: Api.ExpenseDetail?, host: EditorHost, expenseId: String? = nil,
+         details: ExpenseDetails? = nil, choice: ((Bridge.FormState?) -> ExpenseGroupChoice)? = nil) {
+        self.choice = choice
         self.group = group
         self.opened = detail
         self.host = host
@@ -25,8 +28,10 @@ struct ExpenseEditor: View {
             _state = State(initialValue: Self.state(from: detail, people: group.participants))
             _write = State(initialValue: EntryWrite(groupId: group.id, entry: .edit(expenseId: detail.expense.id, revision: detail.expense.revision)))
         } else {
-            _state = State(initialValue: Ledger.must(Bridge.Calls.NewExpense.self, .init(groupId: group.id, people: group.participants, viewer: group.participantId, defaultCurrency: group.defaultCurrency)))
-            _write = State(initialValue: EntryWrite(groupId: group.id, entry: .create(expenseId: newRecordID())))
+            var initial = Ledger.must(Bridge.Calls.NewExpense.self, .init(groupId: group.id, people: group.participants, viewer: group.participantId, defaultCurrency: group.defaultCurrency))
+            details?.apply(to: &initial)
+            _state = State(initialValue: initial)
+            _write = State(initialValue: EntryWrite(groupId: group.id, entry: .create(expenseId: expenseId ?? newRecordID())))
         }
     }
 
@@ -49,6 +54,13 @@ struct ExpenseEditor: View {
         let noun = result.income ? "income" : "expense"
         NavigationStack {
             Form {
+                if let choice {
+                    choice(state).disabled(write.failure?.kind == .unknown)
+                    if people.count == 1, let person = people.first {
+                        Text("\(person.label) is the only person in this group. Add others in group settings to split the cost.")
+                            .font(.sans(.footnote)).foregroundStyle(Color.muted)
+                    }
+                }
                 if let opened { Section { EntryAttribution(attribution: opened.attribution, createdAt: opened.expense.createdAt) } }
                 details(result, people: people)
                 split(result, people: people)
@@ -276,8 +288,10 @@ struct ExpenseEditor: View {
         case nil:
             break
         case .alreadySaved(let saved):
+            app.recentGroup = group.id
             host.alreadySaved(saved)
         case .saved:
+            app.recentGroup = group.id
             if state.saveDefault {
                 _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))
             }

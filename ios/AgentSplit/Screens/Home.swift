@@ -27,6 +27,7 @@ struct Home: View {
     /// True while the first page reads again: a next page asked for then would use the older list's offset.
     @State private var refreshing = false
     @State private var creating = false
+    @State private var adding = false
     @State private var showAccount = false
     @State private var path = NavigationPath()
 
@@ -38,11 +39,16 @@ struct Home: View {
                         Text("Groups").font(.display()).accessibilityAddTraits(.isHeader)
                         Spacer()
                         Button("Create group", systemImage: "plus") { creating = true }
-                            .buttonStyle(Pill()).accessibilityIdentifier("createGroup")
+                            .buttonStyle(Pill(filled: directory?.groups.isEmpty != false)).accessibilityIdentifier("createGroup")
                     }
                     if let failure {
                         Retry(message: failure) { Task { await load() } }
                     } else if let directory {
+                        if !directory.groups.isEmpty {
+                            Button { adding = true } label: {
+                                Label("Add expense", systemImage: "plus").frame(maxWidth: .infinity)
+                            }.buttonStyle(Pill()).accessibilityIdentifier("homeExpense")
+                        }
                         totals(directory)
                         if directory.groups.isEmpty {
                             // The view sets the system font on its own texts, so these name their fonts.
@@ -79,6 +85,12 @@ struct Home: View {
                 }
             }
             .navigationDestination(for: String.self) { id in GroupScreen(groupId: id) }
+            .haptic(.start, trigger: adding) { _, new in new }
+            .sheet(isPresented: $adding) {
+                if let directory, let id = ExpenseSelection.initial(directory.groups, recent: app.recentGroup) {
+                    HomeExpense(directory: directory, loadingMore: loadingMore, more: more, selection: ExpenseSelection(id))
+                }
+            }
             .haptic(.start, trigger: creating) { _, new in new }
             .sheet(isPresented: $creating) {
                 CreateGroup { id in

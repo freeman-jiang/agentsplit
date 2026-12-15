@@ -327,6 +327,46 @@ final class ConflictJourney: Journey {
     }
 }
 
+final class HomeExpenseJourney: Journey {
+    func testAddExpenseSwitchGroupAndReturnHome() async throws {
+        let other = try writer()
+        func makeGroup(_ name: String, _ currency: String, _ person: String) async throws -> String {
+            let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+                "name": name, "slug": NSNull(), "information": "", "defaultCurrency": currency,
+                "participants": [["name": person]],
+            ]])
+            return try XCTUnwrap(created["id"] as? String)
+        }
+        let trip = try await makeGroup("Weekend", "EUR", "Robin")
+        _ = try await makeGroup("Household", "USD", "Ben")
+        start()
+        tap(app.buttons["homeExpense"])
+        wait(app.textFields["title"])
+        capture("Home expense")
+        enter(app.textFields["title"], "Museum")
+        enter(app.textFields["amount"], "24")
+        choose("expenseGroup", "Weekend")
+        wait(app.textFields["title"])
+        XCTAssertEqual(app.textFields["title"].value as? String, "Museum")
+        XCTAssertEqual(app.buttons["currency"].value as? String, "EUR")
+        capture("Changed group")
+        tap(app.buttons["saveEntry"])
+        gone(app.buttons["saveEntry"])
+        wait(app.buttons["homeExpense"])
+        let card = app.buttons["group-" + trip]
+        wait(card)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '12.00'"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 15), .completed, card.label)
+        capture("Home after expense")
+        tap(app.buttons["homeExpense"])
+        wait(app.textFields["title"])
+        XCTAssertEqual(app.buttons["currency"].value as? String, "EUR")
+        tap(app.buttons["Cancel"])
+        tap(card)
+        wait(text("Museum"))
+    }
+}
+
 /// A pull on the group page reads everything again: the active tab's list and the Log too.
 final class RefreshJourney: Journey {
     func testPullToRefreshShowsSomeoneElsesExpense() async throws {

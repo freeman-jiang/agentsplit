@@ -433,6 +433,33 @@ final class RecordedServer: URLProtocol {
         try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: "bridge-test-\(UUID().uuidString)", people: people, viewer: "c", defaultCurrency: .usd))
     }
 
+    func testChangingGroupsKeepsDetailsButUsesOnlyTheNewGroupsDefaults() throws {
+        var original = try newExpense()
+        original.title = "Museum"
+        original.amount = "24"
+        original.payerMode = .several
+        original.payerAmounts = ["a": "10", "b": "14"]
+        original.splitMode = .amount
+        original.weights = ["a": "24"]
+        original.saveDefault = true
+        let next = [Api.Participant(id: "d", name: "Dee"), Api.Participant(id: "e", name: "Eli")]
+        var state = try Ledger.run(Bridge.Calls.NewExpense.self, .init(groupId: "next-\(UUID().uuidString)", people: next, viewer: "e", defaultCurrency: .eur))
+        ExpenseDetails(original).apply(to: &state)
+        XCTAssertEqual(state.title, "Museum")
+        XCTAssertEqual(state.amount, "24")
+        XCTAssertEqual(state.currency, .eur)
+        XCTAssertEqual(state.payerMode, .one)
+        XCTAssertEqual(state.payer, "e")
+        XCTAssertTrue(state.payerAmounts.isEmpty)
+        XCTAssertEqual(state.splitMode, .evenly)
+        XCTAssertEqual(state.selected, ["d": true, "e": true])
+        XCTAssertFalse(state.saveDefault)
+        let result = try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: next, viewer: "e", documents: []))
+        let input = try XCTUnwrap(result.input)
+        XCTAssertEqual(input.payers.map(\.participantId), ["e"])
+        XCTAssertEqual(Set(input.shares.map(\.participantId)), ["d", "e"])
+    }
+
     /// Each split mode gives the shares the web form gives, and a payload the server accepts.
     func testEverySplitMode() throws {
         var state = try newExpense()

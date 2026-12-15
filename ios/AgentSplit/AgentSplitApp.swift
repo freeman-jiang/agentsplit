@@ -25,6 +25,8 @@ struct AgentSplitApp: App {
     /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start) and again by learn.
     private(set) var reference: Api.Reference
     private(set) var changes = 0
+    /// The most recent group in this session, if still in the directory.
+    var recentGroup: String?
     /// Where screens report haptics; Root plays them (Haptics.swift).
     let feedback: Feedback
     /// This sign-in's number in `feedback`.
