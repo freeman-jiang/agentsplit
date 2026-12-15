@@ -90,3 +90,26 @@ describe.each([
     for (const sentence of sentences) expect(text).toContain(sentence)
   })
 })
+
+// Apple's guideline 5.1.1(i) asks the privacy page to name who else handles the
+// data. The page is the short version of PRIVACY.md, so it names the same
+// processors and the same longest backup retention.
+describe('the Privacy page', () => {
+  const page = read('src/client/routes/privacy.tsx')
+  const profile = read('PRIVACY.md')
+
+  it.each([
+    { onPage: 'Google Cloud', inProfile: 'Google Cloud' },
+    { onPage: 'Cloudflare', inProfile: 'Cloudflare' },
+    { onPage: 'AI agent', inProfile: 'agent provider' },
+  ])('names $onPage, as PRIVACY.md does', ({ onPage, inProfile }) => {
+    expect(profile).toContain(inProfile)
+    expect(page).toContain(onPage)
+  })
+
+  it('states how long backups keep deleted data, as PRIVACY.md does', () => {
+    const retention = 'up to about five months'
+    expect(profile).toContain(retention)
+    expect(page).toContain(retention)
+  })
+})
