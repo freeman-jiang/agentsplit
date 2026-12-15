@@ -167,6 +167,8 @@ struct Failure: LocalizedError, Equatable {
         } catch {
             throw Failure.describe(nil, write: write)
         }
+        // The answer can come before the cancellation ends the wait; a caller that stopped waiting still gets no answer.
+        if Task.isCancelled { throw Failure.describe(nil, write: write) }
         let answer: Answer<P.Success>
         let seen = OpenValues()
         do {
@@ -205,7 +207,8 @@ struct Failure: LocalizedError, Equatable {
     /// of a batch starts the batch window; a full batch goes at once. A caller that stops waiting gets
     /// no answer at once, as with a POST of its own, so a stale answer cannot replace a newer one.
     private func send(id: String, request: Data) async throws -> Data {
-        try await withTaskCancellationHandler {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { answer in
                 waiting[id] = answer
                 queue.append((id: id, request: request))
@@ -225,8 +228,10 @@ struct Failure: LocalizedError, Equatable {
     }
 
     /// Ends call `id` without its answer. A call already in a POST stays in it; its answer is dropped.
+    /// A queue that it leaves empty ends its window, so the next call starts a full window of its own.
     private func stopWaiting(_ id: String) {
         queue.removeAll { $0.id == id }
+        if queue.isEmpty { window += 1 }
         waiting.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
