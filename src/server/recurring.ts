@@ -9,7 +9,7 @@ import { idOfBytes, randomId } from '../shared/ids'
 import type { Recurrence } from '../shared/vocabulary'
 import { requireMember, type Principal } from './core/access'
 import { recordExpenseEvent } from './activity'
-import { serializable, type Db } from './core/db'
+import { serializableAttempts, type Db } from './core/db'
 import { documentRows, EXPENSE_FIELDS, fieldColumn, isActiveSeries, loadExpenses, openLink } from './expense-read'
 import { displayNames } from './people'
 import { textList } from './sql'
@@ -165,7 +165,7 @@ async function createDue(data: {
   today: string
   groupId?: string
   principal: Principal | null
-  step: <A>(work: (tx: Db) => Promise<A>) => Promise<A>
+  step: <A>(begin: () => (tx: Db) => Promise<A>) => Promise<A>
   onError?: (error: unknown, linkId: string) => void
 }): Promise<string[]> {
   const created: string[] = []
@@ -174,11 +174,15 @@ async function createDue(data: {
     const attempt: { linkId: string | null } = { linkId: null }
     let step: { done: true } | { done: false; id: string | null }
     try {
-      step = await data.step(async (tx) => {
-        const link = await nextDueLink(tx, { today: data.today, groupId: data.groupId, skip })
-        if (!link) return { done: true as const }
-        attempt.linkId = link.id
-        return { done: false as const, id: await materialize(tx, { link, principal: data.principal }) }
+      step = await data.step(() => {
+        // A retry can fail before it selects a link. Only skip one it actually selected.
+        attempt.linkId = null
+        return async (tx) => {
+          const link = await nextDueLink(tx, { today: data.today, groupId: data.groupId, skip })
+          if (!link) return { done: true as const }
+          attempt.linkId = link.id
+          return { done: false as const, id: await materialize(tx, { link, principal: data.principal }) }
+        }
       })
     } catch (error) {
       if (!data.onError || attempt.linkId === null) throw error
@@ -198,7 +202,7 @@ async function createDue(data: {
  * `onError` and is skipped; the next run tries it again.
  */
 export const materializeDue = (db: Db, data: { today: string; groupId?: string; onError: (error: unknown, linkId: string) => void }) =>
-  createDue({ ...data, principal: null, step: (work) => serializable(db, work) })
+  createDue({ ...data, principal: null, step: (begin) => serializableAttempts(db, begin) })
 
 /**
  * A member's explicit request to create the due occurrences of one group
@@ -206,7 +210,7 @@ export const materializeDue = (db: Db, data: { today: string; groupId?: string; 
  */
 export async function processGroup(tx: Db, data: { principal: Principal; groupId: string; today: string }) {
   const { groupId } = await requireMember(tx, data)
-  return { createdExpenseIds: await createDue({ today: data.today, groupId, principal: data.principal, step: (work) => work(tx) }) }
+  return { createdExpenseIds: await createDue({ today: data.today, groupId, principal: data.principal, step: (begin) => begin()(tx) }) }
 }
 
 /** Active series in a group: expenses with an open link, largest first (P-RECUR-25). */

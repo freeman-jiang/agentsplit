@@ -3,7 +3,7 @@
 // that only read their own expenses share one group; tests that read a whole
 // group (balances, series, links) each build their own.
 import { eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { activities, expenses, receipts, recurringLinks } from '../../db/schema/app'
 import type { ExpenseDraft } from '~/shared/expense-rules'
 import { CATEGORY } from '~/shared/vocabulary'
@@ -316,6 +316,26 @@ describe('recurring expenses', () => {
     expect(row).toMatchObject({ actorName: 'Bob', source: 'web' })
     const [frame] = await tx((db) => db.select({ deleted: expenses.deletedAt }).from(expenses).where(eq(expenses.id, gym)))
     expect(frame?.deleted).toBeNull()
+  })
+
+  it('never blames a previous link for a failed retry before selection', async () => {
+    const h = await household()
+    await h.create({ expenseId: nextExpense(), expense: h.expense({ recurrence: 'daily', expenseDate: '2026-07-01' }) })
+    const db = makeDb(database.pool)
+    const transaction = db.transaction.bind(db)
+    const outage = new Error('No connection for retry')
+    // Roll back after materializing a link. The next attempt cannot even begin.
+    vi.spyOn(db, 'transaction')
+      .mockImplementationOnce((work, config) => transaction(async (conn) => {
+        await work(conn)
+        await conn.execute(sql`DO $$ BEGIN RAISE serialization_failure; END $$`)
+      }, config))
+      .mockRejectedValueOnce(outage)
+    const failed: string[] = []
+    const run = materializeDue(db, { today: '2026-07-02', groupId: h.groupId, onError: (_, id) => failed.push(id) })
+    await expect(run).rejects.toBe(outage)
+    expect(failed).toEqual([])
+    expect(await h.run('2026-07-02')).toHaveLength(1)
   })
 
   it('skips a link that always fails in the scheduled run, and creates the other links (P-RECUR-24)', async () => {
