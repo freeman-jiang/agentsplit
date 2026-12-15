@@ -13,7 +13,7 @@ import { renameStoredPeople } from '../shared/snapshots'
 import { mainPayer, weightText } from '../shared/split'
 import { RECURRENCE_NAMES, SPLIT_MODE_LABELS, SPLIT_MODE_NAMES, type ActivityType } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
-import { activitySource, activityText, recordedActorName, savedTitle } from './activity'
+import { activitySource, activityText, actorDeleted, recordedActorName, savedTitle } from './activity'
 import type { Db } from './core/db'
 import { expenseColumns, toExpense, type ExpenseRow } from './expense-read'
 import { deletedParticipantsJson, participantsJson } from './people'
@@ -31,6 +31,7 @@ type ActivityRow = {
   snapshot: unknown
   source: string
   actorName: string | null
+  actorDeleted: boolean
 }
 type Head = {
   active: boolean | null
@@ -60,7 +61,7 @@ async function load(db: Db, data: { principal: Principal; groupId: string; activ
           ? sql`coalesce((SELECT json_agg(json_build_object(
               'id', a.id, 'time', ${iso(sql`a.time`)}, 'type', a.type,
               'participantId', a.participant_id, 'expenseId', a.expense_id, 'data', a.data, 'saved', ${savedTitle(sql`a`)}, 'expenseRevision', a.expense_revision,
-              'snapshot', a.snapshot, 'source', ${activitySource(sql`a`)}, 'actorName', ${recordedActorName(sql`a`)}
+              'snapshot', a.snapshot, 'source', ${activitySource(sql`a`)}, 'actorName', ${recordedActorName(sql`a`)}, 'actorDeleted', ${actorDeleted(sql`a`)}
             ) ORDER BY a.sequence) FROM activities a WHERE a.group_id = g.id), '[]')`
           : sql`NULL`
       } AS activities
@@ -119,7 +120,7 @@ export async function exportJson(db: Db, data: { principal: Principal; groupId: 
       activityType: a.type.toUpperCase(),
       participantId: a.participantId,
       expenseId: a.expenseId,
-      data: activityText(a),
+      data: activityText({ row: a, deleted }),
       expenseRevision: a.expenseRevision,
       snapshot: renameStoredPeople({ raw: a.snapshot, deleted, name: DELETED_PERSON }),
       source: a.source,

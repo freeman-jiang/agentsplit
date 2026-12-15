@@ -82,7 +82,7 @@ export const v1GroupSnapshot = (g: { id: string; name: string; slug: string | nu
 export async function insertImportedExpense(
   tx: Db,
   data: {
-    revisions: { snapshot: V1Expense; type: 'create_expense' | 'update_expense'; time: string; actorName?: string; actorUserId?: string; source?: StoredActivitySource }[]
+    revisions: { snapshot: V1Expense; type: 'create_expense' | 'update_expense'; time: string; actorName?: string; actorUserId?: string; participantId?: string; source?: StoredActivitySource }[]
     current: {
       kind: 'expense' | 'payment'
       amount: bigint
@@ -122,6 +122,7 @@ export async function insertImportedExpense(
       source: r.source ?? 'web',
       actorName: r.actorName ?? null,
       actorUserId: r.actorUserId ?? null,
+      participantId: r.participantId ?? null,
     })
   await tx.insert(expensePayers).values(data.current.payers.map((p) => ({ expenseId: last.id, groupId: last.groupId, participantId: p.participantId, amount: minor(p.amount), currency: supported(last.currencyCode), live: true })))
   await tx.insert(expenseShares).values(data.current.shares.map((s) => ({ expenseId: last.id, groupId: last.groupId, participantId: s.participantId, amount: minor(s.amount), weight: s.weight, currency: supported(last.currencyCode), live: true })))

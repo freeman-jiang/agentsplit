@@ -29,12 +29,20 @@ const actorColumns = (principal: Principal | null) =>
     : { source: 'system' as const, actorName: null, actorUserId: null, agentKeyId: null }
 
 /**
- * The author name of activity row `alias` as recorded, or "Deleted person" when
- * that account was deleted since. Rows are append-only, so the readers replace
- * the name; every read of `actor_name` goes through here.
+ * Is the author of activity row `alias` a deleted account? A row that names
+ * its author without a user ID (history imported from the current app) names
+ * them by its participant, so that participant's account counts.
  */
-export const recordedActorName = (alias: SQL) =>
-  sql`CASE WHEN EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id) THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
+export const actorDeleted = (alias: SQL) => sql`(EXISTS (SELECT 1 FROM deleted_accounts da WHERE da.user_id = ${alias}.actor_user_id)
+  OR (${alias}.actor_user_id IS NULL AND ${alias}.actor_name IS NOT NULL AND EXISTS (SELECT 1 FROM memberships dm JOIN deleted_accounts da ON da.user_id = dm.user_id
+    WHERE dm.group_id = ${alias}.group_id AND dm.participant_id = ${alias}.participant_id)))`
+
+/**
+ * The author name of activity row `alias` as recorded, or "Deleted person" when
+ * that account was deleted since (actorDeleted). Rows are append-only, so the
+ * readers replace the name; every read of `actor_name` goes through here.
+ */
+export const recordedActorName = (alias: SQL) => sql`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
 
 /** The name to show for the author of activity row `a`, as recorded. */
 export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
@@ -174,16 +182,107 @@ export const savedTitle = (alias: SQL) => {
 }
 
 /**
+ * How a reader finds each access text that names its participant, the
+ * activity type that writes it, and the same text with "Deleted person" in
+ * place of the names. Rows are append-only, so a text keeps the name of its
+ * time; activityText renames the participant of a deleted account, as
+ * readSnapshot renames them in snapshots. One entry per accessText builder, so
+ * a new text cannot skip the rename. Each pattern matches a whole text of its
+ * type only, so "Jake joined" inside an invitation text is no join. A name can
+ * be empty in rows that an earlier writer made.
+ */
+const DELETED_SUBJECT: {
+  readonly [K in keyof typeof accessText]: { readonly type: ActivityType; readonly pattern: RegExp; readonly renamed: (match: RegExpExecArray) => string }
+} = {
+  invitation: {
+    type: 'update_group',
+    pattern: /^Invitation (created|revoked) for .*$/s,
+    renamed: (match) => accessText.invitation({ action: match[1] === 'created' ? 'created' : 'revoked', participantName: DELETED_PERSON }),
+  },
+  // The participant is the row's: once it is bound, the member and the participant are one person.
+  bound: {
+    type: 'update_group',
+    pattern: /^Member identity of .* bound to .*$/s,
+    renamed: () => accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }),
+  },
+  role: {
+    type: 'update_group',
+    pattern: /^.* made (an admin|a member)$/s,
+    renamed: (match) => accessText.role({ name: DELETED_PERSON, role: match[1] === 'an admin' ? 'admin' : 'member' }),
+  },
+  deleted: { type: 'update_group', pattern: /^.* deleted from the group$/s, renamed: () => accessText.deleted(DELETED_PERSON) },
+  removed: { type: 'update_group', pattern: /^.* removed$/s, renamed: () => accessText.removed(DELETED_PERSON) },
+  joined: { type: 'join_group', pattern: /^.* joined$/s, renamed: () => accessText.joined(DELETED_PERSON) },
+  left: { type: 'leave_group', pattern: /^.* left$/s, renamed: () => accessText.left(DELETED_PERSON) },
+}
+
+/** The text of an access change about a deleted account that two access texts could have written, such as an invitation for "Joe made an admin" and the promotion of "Invitation created for Joe". */
+export const AMBIGUOUS_DELETED_SUBJECT = `Access changed for ${DELETED_PERSON}`
+
+/** Each rename of access text `text` of a row of `type`, one per access text that matches it. */
+const deletedSubjectReadings = (data: { type: ActivityType; text: string }) =>
+  new Set(
+    Object.values(DELETED_SUBJECT).flatMap(({ type, pattern, renamed }) => {
+      const match = type === data.type ? pattern.exec(data.text) : null
+      return match ? [renamed(match)] : []
+    }),
+  )
+
+/** Access text `text` of a row of `type` with "Deleted person" for the names of its participant, or the text unchanged when no access text matches. */
+function withDeletedSubject(data: { type: ActivityType; text: string }): string {
+  const [first, ...others] = deletedSubjectReadings(data)
+  if (first === undefined) return data.text
+  return others.length ? AMBIGUOUS_DELETED_SUBJECT : first
+}
+
+/** The text of an access change without a participant that two access texts could have written: neither its action nor its subject is known. */
+export const AMBIGUOUS_UNLINKED = 'Access changed'
+
+/**
+ * An invitation text that an earlier writer stored without its participant, in
+ * a group with a deleted account: the row cannot say whether its name is the
+ * deleted person's, so it shows only the action, as the current app's texts do,
+ * or AMBIGUOUS_UNLINKED when another access text could have written it. Null for
+ * any other text.
+ */
+function unlinkedInvitation(text: string): string | null {
+  const match = DELETED_SUBJECT.invitation.pattern.exec(text)
+  if (!match) return null
+  if (deletedSubjectReadings({ type: 'update_group', text }).size > 1) return AMBIGUOUS_UNLINKED
+  return `Invitation ${match[1] === 'created' ? 'created' : 'revoked'}`
+}
+
+/** An activity row as activityText reads it. `actorDeleted`: the row's actor is a deleted account (recordedActorName). */
+export type ActivityTextRow = {
+  type: ActivityType
+  data: string | null
+  saved: { title: string; vendor: string | null } | null
+  participantId: string | null
+  actorDeleted: boolean
+}
+
+/**
  * The text of an activity as it is shown and exported: an expense event's
  * "<vendor> — <title>" (stored, or from savedTitle), the current app's access
- * change without its target, and any other text unchanged.
+ * change without its target, an access change about a deleted account with
+ * "Deleted person" for its names, and any other text unchanged. The change is
+ * about a deleted account when its participant is in `deleted` (the
+ * participants of deleted accounts), or when it is a leave by a deleted
+ * actor: a member without a participant leaves as the row's actor. An
+ * invitation text without a participant loses its name once the group has a
+ * deleted account (unlinkedInvitation).
  */
-export function activityText(data: { type: ActivityType; data: string | null; saved: { title: string; vendor: string | null } | null }): string | null {
-  if (data.data === null) return data.saved ? titleWithVendor(data.saved) : null
-  if (!ACCESS_TYPES.has(data.type)) return data.data
-  const at = data.data.indexOf(': ')
-  const action = at === -1 ? null : data.data.slice(0, at)
-  return action !== null && V1_ACCESS_ACTIONS.has(action) ? action : data.data
+export function activityText(data: { row: ActivityTextRow; deleted: ReadonlySet<string> }): string | null {
+  const { row } = data
+  if (row.data === null) return row.saved ? titleWithVendor(row.saved) : null
+  if (!ACCESS_TYPES.has(row.type)) return row.data
+  const at = row.data.indexOf(': ')
+  const action = at === -1 ? null : row.data.slice(0, at)
+  if (action !== null && V1_ACCESS_ACTIONS.has(action)) return action
+  const deletedSubject = (row.participantId !== null && data.deleted.has(row.participantId)) || (row.type === 'leave_group' && row.actorDeleted)
+  if (deletedSubject) return withDeletedSubject({ type: row.type, text: row.data })
+  if (row.participantId === null && row.type === 'update_group' && data.deleted.size > 0) return unlinkedInvitation(row.data) ?? row.data
+  return row.data
 }
 
 // ---------- snapshots ----------

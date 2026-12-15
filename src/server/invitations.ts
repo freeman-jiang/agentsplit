@@ -101,5 +101,5 @@ export async function revokeInvitations(tx: Db, data: { groupId: string } & ({ i
         isNull(invitations.revokedAt),
       ),
     )
-    .returning({ participantName: invitations.participantName })
+    .returning({ participantName: invitations.participantName, participantId: invitations.participantId })
 }

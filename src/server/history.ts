@@ -11,7 +11,7 @@ import { compareIds } from '../shared/ids'
 import { readSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
-import { activitySource, activityText, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
+import { activitySource, activityText, actorDeleted, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
 import { passesFilter, tombstonesJson, type ExpenseFilter, type Tombstone } from './expense-read'
 import { deletedParticipantsJson } from './people'
@@ -109,6 +109,7 @@ type ActivityRow = {
   saved: { title: string; vendor: string | null } | null
   source: string
   actorName: string | null
+  actorDeleted: boolean
   actorUserId: string | null
   agentKeyId: string | null
   verified: boolean
@@ -153,7 +154,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
         SELECT json_agg(json_build_object(
           'id', p.id, 'time', ${iso(sql`p.time`)}, 'type', p.type, 'participantId', p.participant_id,
           'expenseId', p.expense_id, 'expenseRevision', p.expense_revision, 'data', p.data, 'saved', ${savedTitle(sql`p`)}, 'source', ${activitySource(sql`p`)},
-          'actorName', coalesce(${recordedActorName(sql`p`)}, who.name), 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
+          'actorName', coalesce(${recordedActorName(sql`p`)}, who.name), 'actorDeleted', ${actorDeleted(sql`p`)}, 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
           'agent', p.agent_key_id IS NOT NULL OR ${activitySource(sql`p`)} = 'agent',
           'snapshot', p.snapshot, 'previous', prev.snapshot,
           'live', ${historical ? sql`NULL` : sql`(SELECT json_build_object('kind', e.kind) FROM expenses e WHERE e.id = p.expense_id AND e.group_id = p.group_id AND e.deleted_at IS NULL)`}
@@ -171,6 +172,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   requireBoundaryFound({ selection: data, head })
   const categories = categoryMap(head.categories)
   const rows = head.activities
+  const deletedPeople = new Set(head.deleted_people)
   return {
     groupId: head.group_id,
     atActivityId: head.boundary_id,
@@ -182,7 +184,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
       participantId: a.participantId,
       expenseId: a.expenseId,
       expenseRevision: a.expenseRevision,
-      data: activityText(a),
+      data: activityText({ row: a, deleted: deletedPeople }),
       source: a.source,
       actorName: a.actorName,
       verified: a.verified,
