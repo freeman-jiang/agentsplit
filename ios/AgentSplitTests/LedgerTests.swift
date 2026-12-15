@@ -3,6 +3,7 @@ import XCTest
 
 /// Answers each RPC request with an answer that a local server gave for that
 /// procedure (Fixtures/<tag>.json, recorded from synthetic data), and keeps the requests.
+/// A request can hold several calls, as the server's batches do; each gets its own answer.
 /// One recorded answer message: the success value of an Exit.
 struct Recorded<Value: Decodable>: Decodable {
     struct Exit: Decodable { let value: Value }
@@ -35,17 +36,20 @@ final class RecordedServer: URLProtocol {
         }
         Self.requests.append(request)
         do {
-            let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
-            guard let tag = calls?.first?["tag"] as? String, let id = calls?.first?["id"] as? String else { throw URLError(.badURL) }
-            let name = Self.answers[tag] ?? tag
-            guard let url = Bundle(for: Self.self).url(forResource: name, withExtension: "json") else { throw URLError(.fileDoesNotExist) }
-            // The server answers with the request's own ID, and the client reads only that answer.
-            guard let recorded = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
-            let data = try JSONSerialization.data(withJSONObject: recorded.map { message in
-                var answer = message
-                answer["requestId"] = id
-                return answer
-            })
+            guard let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]], !calls.isEmpty else { throw URLError(.badURL) }
+            let answers = try calls.flatMap { call -> [[String: Any]] in
+                guard let tag = call["tag"] as? String, let id = call["id"] as? String else { throw URLError(.badURL) }
+                let name = Self.answers[tag] ?? tag
+                guard let url = Bundle(for: Self.self).url(forResource: name, withExtension: "json") else { throw URLError(.fileDoesNotExist) }
+                // The server answers with each call's own ID, and the client reads only its own answer.
+                guard let recorded = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]] else { throw URLError(.cannotParseResponse) }
+                return recorded.map { message in
+                    var answer = message
+                    answer["requestId"] = id
+                    return answer
+                }
+            }
+            let data = try JSONSerialization.data(withJSONObject: answers)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: Self.headers.merging(["Content-Type": "application/json"]) { $1 })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
@@ -109,6 +113,36 @@ final class RecordedServer: URLProtocol {
         // The server needs the key of a nullable field, even when its value is null.
         XCTAssertTrue(payload.keys.contains("cursor"))
         XCTAssertTrue(payload["cursor"] is NSNull)
+    }
+
+    /// Reads that a screen starts together share one POST, so the screen waits for one round trip,
+    /// and each call still gets its own answer, decoded as its own type.
+    func testCallsStartedTogetherShareOnePost() async throws {
+        async let me = client.call(Api.Rpc.SessionMe.self)
+        async let reference = client.call(Api.Rpc.ReferenceGet.self)
+        async let directory = client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
+        let (signedIn, read, groups) = try await (me, reference, directory)
+        XCTAssertEqual(signedIn?.email, "alice@example.com")
+        XCTAssertTrue(read.currencies.contains { $0.code == .usd })
+        XCTAssertFalse(groups.groups.isEmpty)
+        XCTAssertEqual(RecordedServer.requests.count, 1)
+        let calls = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(RecordedServer.requests.first?.httpBody)) as? [[String: Any]])
+        XCTAssertEqual(Set(calls.compactMap { $0["tag"] as? String }), ["session.me", "reference.get", "groups.directory"])
+        // A call that starts after the answer goes in a POST of its own.
+        _ = try await client.call(Api.Rpc.SessionMe.self)
+        XCTAssertEqual(RecordedServer.requests.count, 2)
+    }
+
+    /// A call whose caller stopped waiting ends without its answer, as it did with a POST of its own,
+    /// so a stale page cannot replace a newer one; the other calls of its POST still get theirs.
+    func testACancelledCallGetsNoAnswer() async throws {
+        let cancelled = Task { try await client.call(Api.Rpc.SessionMe.self) }
+        async let reference = client.call(Api.Rpc.ReferenceGet.self)
+        cancelled.cancel()
+        let result = await cancelled.result
+        XCTAssertThrowsError(try result.get())
+        let read = try await reference
+        XCTAssertTrue(read.currencies.contains { $0.code == .usd })
     }
 
     /// Every request names this build, so the server can count it and refuse it once it is too old.
@@ -243,9 +277,9 @@ final class RecordedServer: URLProtocol {
         async let first = client.call(Api.Rpc.ExpensesDetail.self, payload)
         async let second = client.call(Api.Rpc.ExpensesDetail.self, payload)
         _ = try await (first, second)
-        let tags = try RecordedServer.requests.map { request in
+        let tags = try RecordedServer.requests.flatMap { request in
             let calls = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [[String: Any]]
-            return calls?.first?["tag"] as? String
+            return (calls ?? []).map { $0["tag"] as? String }
         }
         XCTAssertEqual(tags.filter { $0 == "reference.get" }.count, 1)
         XCTAssertTrue(app.reference.currencies.contains { $0.code.rawValue == "XTQ" })
