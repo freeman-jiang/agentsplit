@@ -445,11 +445,12 @@ final class SignOutJourney: Journey {
         tap(app.buttons["account"])
         wait(app.textFields["displayName"])
         capture("17 Account")
-        tap(app.buttons["signOut"])
+        // At a large text size the Account screen scrolls, and Sign out is its last row.
+        tap(reveal(app.buttons["signOut"]))
         wait(app.buttons["signIn"])
-        // The sign-in screen names both pages next to the only way in, as the web does.
-        wait(app.descendants(matching: .any)["agreement"])
-        XCTAssertEqual(app.descendants(matching: .any)["agreement"].label, "By continuing, you agree to the Terms of use and the Privacy page.")
+        // The sign-in screen names both pages next to the only way in, as the web does. At the largest
+        // text sizes the screen scrolls, so the agreement must still come on screen.
+        XCTAssertEqual(reveal(app.descendants(matching: .any)["agreement"]).label, "By continuing, you agree to the Terms of use and the Privacy page.")
         capture("18 Signed out")
     }
 }
