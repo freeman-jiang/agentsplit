@@ -1,6 +1,7 @@
 import { createTableRelationsHelpers, extractTablesRelationalConfig, type ExtractTablesWithRelations, type RelationalSchemaConfig } from 'drizzle-orm'
 import { NodePgDatabase, NodePgSession } from 'drizzle-orm/node-postgres'
 import { PgDialect } from 'drizzle-orm/pg-core'
+import { Duration, Effect, Random, Result, Schedule } from 'effect'
 import pg from 'pg'
 import * as app from '../../../db/schema/app'
 import * as auth from '../../../db/schema/auth'
@@ -50,20 +51,31 @@ const ATTEMPTS = 10
  * transactions that collided start again together and collide again. The
  * pauses of all 9 retries add up to at most 1.5 s.
  */
-const pause = (n: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.random() * Math.min(320, 8 * 2 ** n)))
+const backoff = Schedule.exponential('8 millis').pipe(
+  Schedule.modifyDelay(({ duration }) => Random.nextBetween(0, Math.min(320, Duration.toMillis(duration)))),
+)
+
+/** An interruption may cancel a pause, but must never detach an open transaction. */
+export const retryTransaction = <A, E, R>(attempt: Effect.Effect<A, E, R>) =>
+  Effect.retry(Effect.uninterruptible(attempt), { while: retryable, times: ATTEMPTS - 1, schedule: backoff })
 
 /**
  * Runs `work` in one SERIALIZABLE transaction on `db`, in up to 10 attempts on
  * serialization failures, with a random pause before each retry. After the
  * last attempt the error goes to the caller (calls.ts answers it as busy).
  */
-export async function serializable<A>(db: Db, work: (tx: Db) => Promise<A>): Promise<A> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await db.transaction(work, { isolationLevel: 'serializable' })
-    } catch (error) {
-      if (attempt >= ATTEMPTS || !retryable(error)) throw error
-      await pause(attempt - 1)
-    }
-  }
+export function serializable<A>(db: Db, work: (tx: Db) => Promise<A>): Promise<A> {
+  return serializableAttempts(db, () => work)
+}
+
+/** Start a fresh attempt before acquiring a connection. Even BEGIN can fail. */
+export async function serializableAttempts<A>(db: Db, begin: () => (tx: Db) => Promise<A>): Promise<A> {
+  const attempt = Effect.tryPromise({
+    try: () => db.transaction(begin(), { isolationLevel: 'serializable' }),
+    catch: (cause) => cause,
+  })
+  // Keep the original driver or domain error at the Promise boundary.
+  const result = await Effect.runPromise(Effect.result(retryTransaction(attempt)))
+  if (Result.isFailure(result)) throw result.failure
+  return result.success
 }
