@@ -18,7 +18,8 @@ export type CallError = DomainError | Unavailable
 export type WithDb = <A>(work: (db: Db) => Promise<A>) => Promise<A>
 
 /** Queues work for after the write commits, after the write's database connection is released. A failure is logged. */
-export type AfterCommit = (work: (withDb: WithDb) => Promise<unknown>) => void
+type DeferredWork = (withDb: WithDb) => Promise<unknown>
+export type AfterCommit = (work: DeferredWork) => void
 
 /** Names a call in the log: the procedure or tool, and the request ID when the transport has one. */
 export type CallName = { readonly name: string; readonly requestId?: string | undefined }
@@ -88,21 +89,22 @@ export async function runWrite<A>(data: {
   check?: (tx: Db) => Promise<void>
   work: (tx: Db, afterCommit: AfterCommit) => Promise<A>
   /** When given, after-commit work is deferred to run after the caller releases its DB connection. */
-  defer?: (work: (withDb: WithDb) => Promise<unknown>, call: CallName) => void
+  defer?: (work: DeferredWork, call: CallName) => void
 }): Promise<A> {
-  const after: ((withDb: WithDb) => Promise<unknown>)[] = []
-  let result: A
+  let committed: { result: A; after: readonly DeferredWork[] }
   try {
     const wait = await takeWrite(data.db, { userId: data.principal.userId })
     if (wait > 0) throw new Invalid({ message: tooManyWritesMessage(wait), reason: 'rate' })
-    result = await serializable(data.db, async (tx) => {
-      after.length = 0
+    committed = await serializable(data.db, async (tx) => {
       await data.check?.(tx)
-      return data.work(tx, (work) => void after.push(work))
+      const after: DeferredWork[] = []
+      const result = await data.work(tx, (work) => void after.push(work))
+      return { result, after: after.slice() }
     })
   } catch (error) {
     throw answerOf(error, data.call)
   }
+  const { result, after } = committed
   if (data.defer) {
     for (const work of after) data.defer(work, data.call)
   } else {
