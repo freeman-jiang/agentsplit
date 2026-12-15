@@ -43,7 +43,9 @@ struct Failure: LocalizedError, Equatable {
 }
 
 /// Calls the server's RPC endpoint, as the web client does (src/client/rpc.ts):
-/// the same JSON protocol, the session cookie, and the app's origin.
+/// the same JSON protocol, the session cookie, and the app's origin. Calls made
+/// within the same 5 ms share one POST, as the web's do: a screen that starts its
+/// reads together waits for one round trip.
 @MainActor final class Client {
     let base: URL
     let cookie: String
@@ -58,11 +60,24 @@ struct Failure: LocalizedError, Equatable {
     var published: ((PublishedBuilds) -> Void)?
     private let http: URLSession
     private var next = 0
+    /// The calls that the next POST sends: each one's ID and encoded request.
+    private var queue: [(id: String, request: Data)] = []
+    /// Where the answer body of each call goes, from its queueing until its POST answers or its caller stops waiting.
+    private var waiting: [String: CheckedContinuation<Data, any Error>] = [:]
+    /// The number of the current batch window, so a window's timer sends only its own batch.
+    private var window = 0
+    /// Runs its action when a batch window ends; a test runs each one when it chooses.
+    private let schedule: @MainActor (@escaping @MainActor () -> Void) -> Void
+    /// How long the first call of a batch waits for others: BATCH_WINDOW_MS in src/client/rpc.ts.
+    private static let batchWindow: Duration = .milliseconds(5)
+    /// MAX_RPC_BATCH in src/server/main/app.ts: the server refuses a POST with more calls.
+    private static let batchLimit = 32
 
-    /// `protocols`: URL protocols that answer before the network, for tests.
-    init(base: URL, cookie: String, protocols: [AnyClass] = []) {
+    /// `protocols`: URL protocols that answer before the network, and `schedule`: the end of each batch window, for tests.
+    init(base: URL, cookie: String, protocols: [AnyClass] = [], schedule: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = Client.afterBatchWindow) {
         self.base = base
         self.cookie = cookie
+        self.schedule = schedule
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = protocols + (configuration.protocolClasses ?? [])
         // The app sends its one cookie itself and keeps no cookie jar.
@@ -107,6 +122,32 @@ struct Failure: LocalizedError, Equatable {
         let exit: Exit<Success>?
     }
 
+    /// The tag and the request of a message, read without its exit.
+    private struct Header: Decodable {
+        let _tag: String
+        let requestId: String?
+    }
+
+    /// The exit of one call in the messages of its POST, or nil when none came. Only that call's
+    /// exit decodes as its success type, so another call's answer is no contract break, and only
+    /// its own currencies count.
+    private struct Answer<Success: Decodable>: Decodable {
+        static var request: CodingUserInfoKey { CodingUserInfoKey(rawValue: "agentsplit.request")! }
+        let exit: Exit<Success>?
+
+        init(from decoder: any Decoder) throws {
+            let id = decoder.userInfo[Self.request] as? String
+            var messages = try decoder.unkeyedContainer()
+            var found: Exit<Success>?
+            while !messages.isAtEnd {
+                let message = try messages.superDecoder()
+                let header = try Header(from: message)
+                if found == nil, header._tag == "Exit", header.requestId == id { found = try Message<Success>(from: message).exit }
+            }
+            exit = found
+        }
+    }
+
     /// Plain HTTP headers of every request to the server: the session, the origin, and
     /// this build, so the server can count the builds in use and refuse one it no longer supports.
     func authorize(_ request: inout URLRequest) {
@@ -122,44 +163,36 @@ struct Failure: LocalizedError, Equatable {
     func call<P: RpcProcedure>(_ procedure: P.Type, _ payload: P.Payload, write: Bool = false) async throws -> P.Success {
         next += 1
         let id = String(next)
-        var request = URLRequest(url: base.appending(path: "api/rpc"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        authorize(&request)
-        request.httpBody = try JSONEncoder().encode([Request(id: id, tag: P.tag, payload: payload)])
         let data: Data
         do {
-            let (body, response) = try await http.data(for: request)
-            guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
-                throw Failure.describe(nil, write: write)
-            }
-            // Only an answer of the RPC handler publishes the builds; a maintenance page or a proxy error says nothing about them.
-            published?(PublishedBuilds(response))
-            data = body
-        } catch let failure as Failure {
-            throw failure
+            data = try await send(id: id, request: JSONEncoder().encode(Request(id: id, tag: P.tag, payload: payload)))
         } catch {
             throw Failure.describe(nil, write: write)
         }
-        let messages: [Message<P.Success>]
+        // The answer can come before the cancellation ends the wait; a caller that stopped waiting still gets no answer.
+        if Task.isCancelled { throw Failure.describe(nil, write: write) }
+        let answer: Answer<P.Success>
         let seen = OpenValues()
         do {
             let decoder = JSONDecoder()
             decoder.userInfo[OpenValues.key] = seen
-            messages = try decoder.decode([Message<P.Success>].self, from: data)
+            decoder.userInfo[Answer<P.Success>.request] = id
+            answer = try decoder.decode(Answer<P.Success>.self, from: data)
         } catch {
             // A body this version cannot read is a contract break: say so loudly in debug builds.
             assertionFailure("Could not decode \(P.tag): \(error)")
             throw Failure.describe(nil, write: write)
         }
-        guard let exit = messages.first(where: { $0._tag == "Exit" && $0.requestId == id })?.exit else {
-            throw Failure.describe(nil, write: write)
-        }
+        guard let exit = answer.exit else { throw Failure.describe(nil, write: write) }
         switch exit {
         case .success(let value):
             let currencies = seen.values(of: Api.CurrencyCode.self)
             // reference.get is where the app learns currencies, so its own answer is not checked.
-            if !currencies.isEmpty, P.tag != Api.Rpc.ReferenceGet.tag { try await unknownCurrencies?(currencies) }
+            if !currencies.isEmpty, P.tag != Api.Rpc.ReferenceGet.tag {
+                try await unknownCurrencies?(currencies)
+                // Learning waits for another read; a caller that stopped waiting meanwhile gets no answer.
+                if Task.isCancelled { throw Failure.describe(nil, write: write) }
+            }
             return value
         case .failure(let declared):
             let failure = Failure.describe(declared, write: write)
@@ -170,6 +203,67 @@ struct Failure: LocalizedError, Equatable {
 
     func call<P: RpcProcedure>(_ procedure: P.Type, write: Bool = false) async throws -> P.Success where P.Payload == Api.NoPayload {
         try await call(procedure, Api.NoPayload(), write: write)
+    }
+
+    /// Queues one encoded call for the next POST and returns that POST's answer body. The first call
+    /// of a batch starts the batch window; a full batch goes at once. A caller that stops waiting gets
+    /// no answer at once, as with a POST of its own, so a stale answer cannot replace a newer one.
+    private func send(id: String, request: Data) async throws -> Data {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { answer in
+                waiting[id] = answer
+                queue.append((id: id, request: request))
+                if queue.count == Self.batchLimit {
+                    flush()
+                } else if queue.count == 1 {
+                    let mine = window
+                    schedule { if self.window == mine { self.flush() } }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.stopWaiting(id) }
+        }
+    }
+
+    /// Runs `send` when the batch window ends.
+    static func afterBatchWindow(_ send: @escaping @MainActor () -> Void) {
+        Task {
+            try? await Task.sleep(for: batchWindow)
+            send()
+        }
+    }
+
+    /// Ends call `id` without its answer. A call already in a POST stays in it; its answer is dropped.
+    /// A queue that it leaves empty ends its window, so the next call starts a full window of its own.
+    private func stopWaiting(_ id: String) {
+        queue.removeAll { $0.id == id }
+        if queue.isEmpty { window += 1 }
+        waiting.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    /// Sends the queued calls as one POST, and gives each call that still waits the answer body, or the error when no answer came.
+    private func flush() {
+        window += 1
+        let batch = queue
+        queue = []
+        guard !batch.isEmpty else { return }
+        Task {
+            var request = URLRequest(url: base.appending(path: "api/rpc"))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            authorize(&request)
+            request.httpBody = Data("[".utf8) + Data(batch.map(\.request).joined(separator: Data(",".utf8))) + Data("]".utf8)
+            do {
+                let (body, response) = try await http.data(for: request)
+                guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+                // Only an answer of the RPC handler publishes the builds; a maintenance page or a proxy error says nothing about them.
+                published?(PublishedBuilds(response))
+                for call in batch { waiting.removeValue(forKey: call.id)?.resume(returning: body) }
+            } catch {
+                for call in batch { waiting.removeValue(forKey: call.id)?.resume(throwing: error) }
+            }
+        }
     }
 
     /// A receipt image, read with the session like any other request.
