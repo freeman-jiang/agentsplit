@@ -10,7 +10,14 @@ struct Recorded<Value: Decodable>: Decodable {
 }
 
 final class RecordedServer: URLProtocol {
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// The requests in their order of arrival. The URL loading thread adds them while a test reads
+    /// them on the main actor, so a lock guards them.
+    static var requests: [URLRequest] {
+        get { lock.withLock { recorded } }
+        set { lock.withLock { recorded = newValue } }
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recorded: [URLRequest] = []
     /// The answer for a tag, when a test wants another one than the recorded success.
     nonisolated(unsafe) static var answers: [String: String] = [:]
     /// Extra headers of every answer, such as the builds that the server publishes.
@@ -35,7 +42,7 @@ final class RecordedServer: URLProtocol {
             stream.close()
             request.httpBody = body
         }
-        Self.requests.append(request)
+        Self.lock.withLock { Self.recorded.append(request) }
         Self.gate?.wait()
         do {
             let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
@@ -79,15 +86,17 @@ final class RecordedServer: URLProtocol {
     func testADeleteKeepsItsWriteBusyUntilItEnds() async throws {
         let gate = DispatchSemaphore(value: 0)
         RecordedServer.gate = gate
-        // Open the gate later in any case, so a failure cannot hold the test.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { gate.signal() }
+        // Open the gate later in any case, so a failure cannot hold the test for long.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { gate.signal() }
+        RecordedServer.answers["expenses.delete"] = "conflict"
         let write = EntryWrite(groupId: "group-1", entry: .edit(expenseId: "expense-1", revision: 1))
         let removal = Task { try await write.remove(client: client) }
         for _ in 0..<300 where RecordedServer.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(RecordedServer.requests.isEmpty, "The delete never reached the server")
         XCTAssertTrue(write.busy, "The write was not busy while the server held the delete")
         gate.signal()
-        _ = await removal.result
+        let result = await removal.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertEqual(($0 as? Failure)?.kind, .conflict) }
         XCTAssertFalse(write.busy)
     }
 
@@ -230,6 +239,20 @@ final class RecordedServer: URLProtocol {
         XCTAssertEqual(second.groupId, "syn-household")
         page.hasMore = false
         XCTAssertNil(ActivityLog.request(after: page, of: second))
+    }
+
+    /// A write of an earlier session that ends after a new sign-in plays nothing, so its outcome
+    /// cannot buzz on the new session's screens.
+    func testAnEarlierSessionsOutcomePlaysNothing() async throws {
+        let me = try await XCTUnwrap(client.call(Api.Rpc.SessionMe.self))
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let feedback = Feedback()
+        let earlier = AppState(client: client, me: me, reference: reference, feedback: feedback)
+        let current = AppState(client: client, me: me, reference: reference, feedback: feedback)
+        earlier.feel(.success)
+        XCTAssertNil(feedback.event, "The earlier session's outcome played")
+        current.feel(.success)
+        XCTAssertEqual(feedback.event?.haptic, .success)
     }
 
     /// A currency that the server added while the app runs is registered before the answer
