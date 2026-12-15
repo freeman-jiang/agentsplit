@@ -244,7 +244,8 @@ final class RecordedServer: URLProtocol {
     /// A write of an earlier session that ends after a new sign-in plays nothing, so its outcome
     /// cannot buzz on the new session's screens.
     func testAnEarlierSessionsOutcomePlaysNothing() async throws {
-        let me = try await XCTUnwrap(client.call(Api.Rpc.SessionMe.self))
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
         let feedback = Feedback()
         let earlier = AppState(client: client, me: me, reference: reference, feedback: feedback)
