@@ -136,15 +136,17 @@ struct PaymentEditor: View {
             saved: saved, people: group.participants, documents: documents))
         guard let input = checked.input else {
             message = checked.message
-            return
+            return app.feel(.failure)
         }
         message = nil
         switch await write.submit(input, client: app.client) {
         case nil:
-            return
+            app.feel(Haptic.of(write.failure))
         case .alreadySaved(let saved):
+            app.feel(.success)
             host.alreadySaved(saved)
         case .saved:
+            app.feel(.success)
             app.changed()
             dismiss()
         }
@@ -153,9 +155,11 @@ struct PaymentEditor: View {
     private func remove() async {
         do {
             try await write.remove(client: app.client)
+            app.feel(.success)
             app.changed()
             dismiss()
         } catch {
+            app.feel(.failure)
             problem = error.localizedDescription
         }
     }

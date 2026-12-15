@@ -90,6 +90,8 @@ struct ExpenseEditor: View {
             .task { labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload()) }
         }
         .interactiveDismissDisabled(write.busy)
+        .haptic(.choice, trigger: state.payerMode)
+        .haptic(.choice, trigger: state.selected)
     }
 
     // MARK: Sections
@@ -262,13 +264,15 @@ struct ExpenseEditor: View {
     private func submit(_ result: Bridge.Calls.Evaluate.Output, people: [Api.Participant]) async {
         submitted = true
         write.clearFailure()
-        guard result.issues.isEmpty, let input = result.input else { return }
+        guard result.issues.isEmpty, let input = result.input else { return app.feel(.failure) }
         switch await write.submit(input, client: app.client) {
         case nil:
-            return
+            app.feel(Haptic.of(write.failure))
         case .alreadySaved(let saved):
+            app.feel(.success)
             host.alreadySaved(saved)
         case .saved:
+            app.feel(.success)
             if state.saveDefault {
                 _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))
             }
@@ -280,9 +284,11 @@ struct ExpenseEditor: View {
     private func remove() async {
         do {
             try await write.remove(client: app.client)
+            app.feel(.success)
             app.changed()
             dismiss()
         } catch {
+            app.feel(.failure)
             problem = error.localizedDescription
         }
     }

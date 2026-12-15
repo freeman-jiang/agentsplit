@@ -25,6 +25,8 @@ struct AgentSplitApp: App {
     /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start) and again by learn.
     private(set) var reference: Api.Reference
     private(set) var changes = 0
+    /// The last haptic that a screen reported; the root view plays it (Haptics.swift).
+    private(set) var haptic: HapticEvent?
     /// The one reference read that learn waits for, shared by answers that arrive together.
     private var learning: Task<Api.Reference, any Error>?
 
@@ -40,6 +42,8 @@ struct AgentSplitApp: App {
     }
 
     func changed() { changes += 1 }
+    /// Reports an outcome for the root view to play, also when the reporting sheet closes.
+    func feel(_ haptic: Haptic) { self.haptic = .after(self.haptic, haptic) }
 
     /// Registers currencies that the server added while the app runs: it reads the
     /// reference data again, before the answer that named them reaches a screen.
@@ -112,7 +116,7 @@ private struct Root: View {
             }.padding(30)
         case .signedIn:
             if let app {
-                Home(session: session).environment(app)
+                Home(session: session).environment(app).plays(app.haptic)
             } else {
                 ProgressView().controlSize(.large)
             }
@@ -237,6 +241,8 @@ private struct SignIn: View {
                 .font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
         .padding(30)
+        .haptic(.start, trigger: progress.pending) { old, new in old == nil && new != nil }
+        .haptic(.failure, trigger: message) { _, new in new != nil }
         .task { await session.loadSignInProviders() }
     }
 

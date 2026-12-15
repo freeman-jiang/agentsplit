@@ -41,7 +41,7 @@ struct GroupScreen: View {
             VStack(alignment: .leading, spacing: 17) {
                 Picker("View", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
-                }.pickerStyle(.segmented).accessibilityIdentifier("tabs")
+                }.pickerStyle(.segmented).accessibilityIdentifier("tabs").haptic(.choice, trigger: tab)
                 if let failure {
                     Retry(message: failure) { Task { await load() } }
                 } else if let group {
@@ -79,6 +79,7 @@ struct GroupScreen: View {
         .navigationDestination(for: EntryLink.self) { link in
             if let group { EntryDetail(group: group, expenseId: link.id) { editor = .edit($0) } }
         }
+        .haptic(.start, trigger: editor != nil) { _, new in new }
         .sheet(item: $editor) { target in
             if let group { EntryEditor(start: target, group: group, balances: balances) }
         }

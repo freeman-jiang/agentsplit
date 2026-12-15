@@ -79,6 +79,7 @@ struct Home: View {
                 }
             }
             .navigationDestination(for: String.self) { id in GroupScreen(groupId: id) }
+            .haptic(.start, trigger: creating) { _, new in new }
             .sheet(isPresented: $creating) {
                 CreateGroup { id in
                     creating = false
@@ -221,9 +222,11 @@ struct CreateGroup: View {
         do {
             // The key stays with this draft, so a retry after no answer cannot create a second group.
             let result = try await app.client.call(Api.Rpc.GroupsCreate.self, .init(idempotencyKey: key, group: input))
+            app.feel(.success)
             app.changed()
             created(result.id)
         } catch {
+            app.feel(.failure)
             failure = error.localizedDescription
         }
     }
