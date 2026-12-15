@@ -47,7 +47,7 @@ struct AccountScreen: View {
                 }
             }
             .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
             .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             } message: {
@@ -55,6 +55,8 @@ struct AccountScreen: View {
             }
             .task { await load() }
         }
+        // A write that runs finishes on this sheet, so its outcome and its haptic have a screen.
+        .interactiveDismissDisabled(busy)
     }
 
     private func load() async {
@@ -77,8 +79,10 @@ struct AccountScreen: View {
             name = result.profile.name
             saved = true
             problem = nil
+            app.feel(.success)
             app.changed()
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }
@@ -95,9 +99,12 @@ struct AccountScreen: View {
         defer { busy = false }
         do {
             let deleted = try await app.client.call(Api.Rpc.AccountDelete.self)
+            // Root plays it after the sign-out below: the feedback outlives this screen.
+            app.feel(.success)
             // When Apple did not confirm that it stopped Sign in with Apple, the sign-in screen says how to stop it.
             session.forget(notice: Ledger.must(Bridge.Calls.AppleNotice.self, .init(appleSignIn: deleted.appleSignIn.map { .init(rawValue: $0.rawValue) })))
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }

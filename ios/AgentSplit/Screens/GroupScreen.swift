@@ -79,6 +79,7 @@ struct GroupScreen: View {
         .navigationDestination(for: EntryLink.self) { link in
             if let group { EntryDetail(group: group, expenseId: link.id) { editor = .edit($0) } }
         }
+        .haptic(.start, trigger: editor != nil) { _, new in new }
         .sheet(item: $editor) { target in
             if let group { EntryEditor(start: target, group: group, balances: balances) }
         }

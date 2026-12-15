@@ -39,6 +39,10 @@ struct ExpenseEditor: View {
 
     private var documents: [Bridge.FormDocument] { state.documents }
 
+    /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
+    /// a change or a second action would race the one that runs, and its outcome needs this screen.
+    private var locked: Bool { write.busy || host.reloading }
+
     var body: some View {
         let people = people
         let result = Ledger.must(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: group.participantId, documents: documents))
@@ -69,14 +73,15 @@ struct ExpenseEditor: View {
                     }
                 }
             }
+            .disabled(locked)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("\(opened == nil ? "Add" : "Edit") \(noun)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(locked) }
                 ConfirmItem {
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
-                        .disabled(write.busy).accessibilityIdentifier("saveEntry")
+                        .disabled(locked).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this expense?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -89,7 +94,9 @@ struct ExpenseEditor: View {
             }
             .task { labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload()) }
         }
-        .interactiveDismissDisabled(write.busy)
+        .interactiveDismissDisabled(locked)
+        .haptic(.choice, trigger: state.payerMode)
+        .haptic(.choice, trigger: state.selected)
     }
 
     // MARK: Sections
@@ -262,10 +269,12 @@ struct ExpenseEditor: View {
     private func submit(_ result: Bridge.Calls.Evaluate.Output, people: [Api.Participant]) async {
         submitted = true
         write.clearFailure()
-        guard result.issues.isEmpty, let input = result.input else { return }
-        switch await write.submit(input, client: app.client) {
+        guard result.issues.isEmpty, let input = result.input else { return app.feel(.failure) }
+        let outcome = await write.submit(input, client: app.client)
+        app.feel(.of(outcome, failure: write.failure))
+        switch outcome {
         case nil:
-            return
+            break
         case .alreadySaved(let saved):
             host.alreadySaved(saved)
         case .saved:
@@ -280,9 +289,11 @@ struct ExpenseEditor: View {
     private func remove() async {
         do {
             try await write.remove(client: app.client)
+            app.feel(.success)
             app.changed()
             dismiss()
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }

@@ -65,9 +65,11 @@ struct GroupSettings: View {
                 }
             }
             .navigationTitle("Group settings").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
             .task { await load() }
         }
+        // A write that runs finishes on this sheet, so its outcome and its haptic have a screen.
+        .interactiveDismissDisabled(busy)
     }
 
     private func form(_ details: Api.GroupDetails, draft: Binding<SettingsDraft>) -> some View {
@@ -193,12 +195,16 @@ struct GroupSettings: View {
         }
     }
 
-    /// One change at a time; afterwards the page and the app read the group again.
+    /// One change at a time; afterwards the page and the app read the group again. The haptic is the
+    /// write's outcome: a read after a write that went through shows its own failure, and still succeeds.
     private func run(_ work: () async throws -> Void) async {
         busy = true
         failure = nil
         defer { busy = false }
-        do { try await work() } catch let described as Failure { failure = described } catch { failure = Failure.describe(nil, write: false) }
+        var thrown: (any Error)?
+        do { try await work() } catch { thrown = error }
+        if let thrown { failure = (thrown as? Failure) ?? Failure.describe(nil, write: false) }
+        app.feel(.of(error: thrown))
         app.changed()
     }
 

@@ -53,6 +53,10 @@ struct PaymentEditor: View {
         balances.first { $0.currency == currency }?.settlements.first { $0.from == from && $0.to == to }
     }
 
+    /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
+    /// a change or a second action would race the one that runs, and its outcome needs this screen.
+    private var locked: Bool { write.busy || host.reloading }
+
     var body: some View {
         let offered = offered
         NavigationStack {
@@ -70,7 +74,10 @@ struct PaymentEditor: View {
                         CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
-                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
+                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
+                            amount = suggestion.amount
+                            app.feel(.choice)
+                        }
                             .figure().accessibilityIdentifier("useSuggestion")
                     }
                 } footer: {
@@ -91,13 +98,14 @@ struct PaymentEditor: View {
                     }
                 }
             }
+            .disabled(locked)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(opened == nil ? "Record payment" : "Edit payment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(locked) }
                 ConfirmItem {
-                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(write.busy).accessibilityIdentifier("saveEntry")
+                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(locked).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this payment?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -107,7 +115,7 @@ struct PaymentEditor: View {
                 Button("OK") { problem = nil }
             }
         }
-        .interactiveDismissDisabled(write.busy)
+        .interactiveDismissDisabled(locked)
     }
 
     private func person(_ title: String, _ selection: Binding<String>, _ offered: [Api.Participant]) -> some View {
@@ -136,12 +144,14 @@ struct PaymentEditor: View {
             saved: saved, people: group.participants, documents: documents))
         guard let input = checked.input else {
             message = checked.message
-            return
+            return app.feel(.failure)
         }
         message = nil
-        switch await write.submit(input, client: app.client) {
+        let outcome = await write.submit(input, client: app.client)
+        app.feel(.of(outcome, failure: write.failure))
+        switch outcome {
         case nil:
-            return
+            break
         case .alreadySaved(let saved):
             host.alreadySaved(saved)
         case .saved:
@@ -153,9 +163,11 @@ struct PaymentEditor: View {
     private func remove() async {
         do {
             try await write.remove(client: app.client)
+            app.feel(.success)
             app.changed()
             dismiss()
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }

@@ -10,11 +10,20 @@ struct Recorded<Value: Decodable>: Decodable {
 }
 
 final class RecordedServer: URLProtocol {
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// The requests in their order of arrival. The URL loading thread adds them while a test reads
+    /// them on the main actor, so a lock guards them.
+    static var requests: [URLRequest] {
+        get { lock.withLock { recorded } }
+        set { lock.withLock { recorded = newValue } }
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recorded: [URLRequest] = []
     /// The answer for a tag, when a test wants another one than the recorded success.
     nonisolated(unsafe) static var answers: [String: String] = [:]
     /// Extra headers of every answer, such as the builds that the server publishes.
     nonisolated(unsafe) static var headers: [String: String] = [:]
+    /// When set, each answer waits for a signal after its request is recorded, as a slow server does.
+    nonisolated(unsafe) static var gate: DispatchSemaphore?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -33,7 +42,8 @@ final class RecordedServer: URLProtocol {
             stream.close()
             request.httpBody = body
         }
-        Self.requests.append(request)
+        Self.lock.withLock { Self.recorded.append(request) }
+        Self.gate?.wait()
         do {
             let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
             guard let tag = calls?.first?["tag"] as? String, let id = calls?.first?["id"] as? String else { throw URLError(.badURL) }
@@ -67,7 +77,27 @@ final class RecordedServer: URLProtocol {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
         RecordedServer.headers = [:]
+        RecordedServer.gate = nil
         client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
+    }
+
+    /// A delete keeps its write busy until the server answers, as a save does, so its editor cannot
+    /// be closed or start another action while it runs, and the haptic of its outcome has a screen.
+    func testADeleteKeepsItsWriteBusyUntilItEnds() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        RecordedServer.gate = gate
+        // Open the gate later in any case, so a failure cannot hold the test for long.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { gate.signal() }
+        RecordedServer.answers["expenses.delete"] = "conflict"
+        let write = EntryWrite(groupId: "group-1", entry: .edit(expenseId: "expense-1", revision: 1))
+        let removal = Task { try await write.remove(client: client) }
+        for _ in 0..<300 where RecordedServer.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(RecordedServer.requests.isEmpty, "The delete never reached the server")
+        XCTAssertTrue(write.busy, "The write was not busy while the server held the delete")
+        gate.signal()
+        let result = await removal.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertEqual(($0 as? Failure)?.kind, .conflict) }
+        XCTAssertFalse(write.busy)
     }
 
     /// Each screen's procedure decodes the server's real answer with the generated types.
@@ -211,13 +241,28 @@ final class RecordedServer: URLProtocol {
         XCTAssertNil(ActivityLog.request(after: page, of: second))
     }
 
+    /// A write of an earlier session that ends after a new sign-in plays nothing, so its outcome
+    /// cannot buzz on the new session's screens.
+    func testAnEarlierSessionsOutcomePlaysNothing() async throws {
+        let signedIn = try await client.call(Api.Rpc.SessionMe.self)
+        let me = try XCTUnwrap(signedIn)
+        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
+        let feedback = Feedback()
+        let earlier = AppState(client: client, me: me, reference: reference, feedback: feedback)
+        let current = AppState(client: client, me: me, reference: reference, feedback: feedback)
+        earlier.feel(.success)
+        XCTAssertNil(feedback.event, "The earlier session's outcome played")
+        current.feel(.success)
+        XCTAssertEqual(feedback.event?.haptic, .success)
+    }
+
     /// A currency that the server added while the app runs is registered before the answer
     /// that names it reaches a screen, so the bundle can show money in it.
     func testANewCurrencyIsLearnedBeforeTheAnswerReturns() async throws {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
         let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
@@ -235,7 +280,7 @@ final class RecordedServer: URLProtocol {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.requests = []
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
@@ -256,7 +301,7 @@ final class RecordedServer: URLProtocol {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         do {
             _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
