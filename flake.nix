@@ -183,7 +183,9 @@
             name = "deploy-host";
             # The store paths in the remote commands expand here on purpose.
             excludeShellChecks = [ "SC2029" ];
-            text = builtins.replaceStrings [ "@hostNixpkgs@" ] [ hostNixpkgs ] (builtins.readFile ./nix/deploy-host.sh);
+            text = builtins.replaceStrings [ "@hostNixpkgs@" "@checkEgress@" ] [ hostNixpkgs "${./nix/check-egress.sh}" ] (
+              builtins.readFile ./nix/deploy-host.sh
+            );
           };
         in
         {
