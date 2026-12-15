@@ -59,12 +59,14 @@ function Field(props: { id: string; label: ReactNode; error?: string | undefined
 
 const PRIVATE_HINT = 'Changes go to this expense’s private log.'
 
+export type ExpenseHeading = { state: FormState; locked: boolean }
+
 type ExpenseFormProps = {
   participants: ReadonlyArray<typeof Participant.Type>
   reference: ReferenceData
   target: EntryTarget
   initial: FormState
-  heading?: (state: FormState, locked: boolean) => ReactNode
+  heading?: (data: ExpenseHeading) => ReactNode
 } & ({ mode: 'create'; expenseId: string } | { mode: 'edit'; detail: DetailData; onReload: () => void })
 
 export function ExpenseForm(props: ExpenseFormProps) {
@@ -82,6 +84,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
     noun: 'expense',
   })
   const [state, setState] = useState<FormState>(props.initial)
+  const [uploading, setUploading] = useState(false)
   const [submits, setSubmits] = useState(0)
   const submitted = submits > 0
   const form = useRef<HTMLFormElement>(null)
@@ -116,6 +119,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
   }, [submits])
 
   const submit = async () => {
+    if (uploading || write.busy) return
     setSubmits((n) => n + 1)
     write.clearFailure()
     const { draft, resolved } = checked
@@ -141,7 +145,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
       }}
       className="space-y-4"
     >
-      {props.heading ? props.heading(state, busy || failure?.kind === 'unknown' || state.documents.length > 0) : (
+      {props.heading ? props.heading({ state, locked: busy || write.unconfirmed || uploading || state.documents.length > 0 }) : (
         <h2 className="text-xl font-semibold tracking-tight">
           {headingVerb} {noun}
         </h2>
@@ -342,7 +346,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
                 <div className="space-y-1.5">
                   <p className="text-sm font-medium">Receipts</p>
                   <p className="text-xs text-muted-foreground">JPEG or PNG images.</p>
-                  <ExpenseDocuments groupId={target.groupId} documents={state.documents} onChange={(documents) => set({ documents })} />
+                  <ExpenseDocuments groupId={target.groupId} busy={busy || uploading} setUploading={setUploading} documents={state.documents} onChange={(documents) => set({ documents })} />
                 </div>
               )}
             </div>
@@ -423,7 +427,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
         <div className="flex flex-wrap items-center justify-between gap-4 sm:rounded-2xl sm:border sm:bg-card sm:py-4 sm:ps-6 sm:pe-4">
           <Summary state={state} names={names} hint={isPrivate ? PRIVATE_HINT : 'Changes go to the group’s log.'} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || uploading}>
               {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
               {props.mode === 'create' ? (busy ? 'Adding…' : `Add ${noun}`) : busy ? 'Saving…' : 'Save changes'}
             </Button>

@@ -1,9 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Plus } from 'lucide-react'
 import { useGroupTarget, type EntryTarget } from '~/client/components/entry-write'
-import { ExpenseForm } from '~/client/components/expense-form'
+import { ExpenseForm, type ExpenseHeading } from '~/client/components/expense-form'
 import { isIncome, newExpenseState, type FormState } from '~/client/components/expense-form-state'
 import { selectable } from '~/client/components/people'
 import { describeError } from '~/client/errors'
@@ -12,7 +12,7 @@ import { expenseContextQuery, feedOptionsQuery } from '~/client/queries/feed'
 import { groupQuery } from '~/client/queries/groups'
 import { afterWrite } from '~/client/queries/keys'
 import { rpc } from '~/client/rpc'
-import { searchParams, textParam } from '~/client/search'
+import { oneOf, searchParams, textParam } from '~/client/search'
 import { Button } from '~/client/ui/button'
 import { DisclosureSummary } from '~/client/ui/disclosure'
 import { Input } from '~/client/ui/input'
@@ -28,7 +28,7 @@ import { InvitationLink } from './-private-context'
 // afterWrite still invalidates the destination immediately.
 const editorGroup = (id: string) => ({ ...groupQuery(id), staleTime: 30_000 })
 
-const parseSearch = searchParams({ group: textParam })
+const parseSearch = searchParams({ group: textParam, from: oneOf(['home'] as const) })
 
 export const Route = createFileRoute('/expenses/create')({
   validateSearch: parseSearch,
@@ -48,18 +48,38 @@ type Invitations = (typeof UngroupedResult.Type)['invitations']
 
 function NewExpense() {
   const options = useQuery(feedOptionsQuery)
-  if (options.error) return <p role="alert">{describeError(options.error).message}</p>
-  if (!options.data) return <p role="status">Loading people and groups…</p>
-  return <ExpenseSetup options={options.data} />
+  if (!options.data) return <ReadStatus reads={[options]} />
+  return <ExpenseSetup options={options.data} directory={options} />
 }
 
-function ExpenseSetup({ options }: { options: Options }) {
+type Read = Pick<UseQueryResult, 'error' | 'isFetching' | 'refetch'>
+
+/** Keep an open editor mounted when a background refresh loses its connection. */
+function ReadStatus({ reads }: { reads: Read[] }) {
+  const failed = reads.filter((read) => read.error)
+  const retry = () => {
+    for (const read of failed) void read.refetch()
+  }
+  const error = failed[0]?.error
+  if (!error || failed.some((read) => read.isFetching)) return <p role="status">Loading people and groups…</p>
+  return (
+    <div role="alert" className="space-y-2">
+      <p>{describeError(error).message}</p>
+      <Button type="button" variant="outline" onClick={retry}>Try again</Button>
+    </div>
+  )
+}
+
+function ExpenseSetup({ options, directory }: { options: Options; directory: Read }) {
   const self = options.people.find((p) => p.id === options.userId)
   // One ID per form: a retried save cannot create a second expense.
   const [id] = useState(() => randomId())
   const [people, setPeople] = useState<Person[]>(() => (self ? [{ id: randomId(), userId: self.id, name: self.name, email: self.email }] : []))
   const search = Route.useSearch()
-  const [groupId, setGroupId] = useState(() => options.groups.find((g) => g.id === search.group)?.id ?? '')
+  const [groupId, setGroupId] = useState(() => {
+    if (search.from === 'home') return options.groups[0]?.id ?? ''
+    return options.groups.find((g) => g.id === search.group)?.id ?? ''
+  })
   const [details, setDetails] = useState<Details>()
   const available = options.groups.some((g) => g.id === groupId)
   const group = useQuery({ ...editorGroup(groupId), enabled: available })
@@ -91,19 +111,20 @@ function ExpenseSetup({ options }: { options: Options }) {
   if (editing)
     return (
       <div className="space-y-5">
-        <Button variant="ghost" onClick={() => setEditing(false)}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Change people
-        </Button>
         <p className="text-sm text-muted-foreground">
           No group · Private to {people.map((p) => p.name).join(', ')}. You can add receipts after you save.
         </p>
         {reference.data ? (
-          <PrivateExpense id={id} people={people} selfId={self.id} reference={reference.data} onInvitations={setInvitations} />
-        ) : reference.error ? (
-          <p role="alert">{describeError(reference.error).message}</p>
+          <PrivateExpense id={id} people={people} selfId={self.id} reference={reference.data} onInvitations={setInvitations}
+            details={details} changePeople={(state) => {
+              setDetails(detailsOf(state))
+              setEditing(false)
+            }} />
         ) : (
-          <p role="status">Loading categories…</p>
+          <>
+            <Button variant="ghost" onClick={() => setEditing(false)}>Change people</Button>
+            <ReadStatus reads={[reference]} />
+          </>
         )}
       </div>
     )
@@ -118,7 +139,8 @@ function ExpenseSetup({ options }: { options: Options }) {
     setEmail('')
     setError('')
   }
-  const heading = (draft?: FormState, locked = false) => (
+  const reads = [directory, group, reference]
+  const heading = ({ state: draft, locked }: Partial<ExpenseHeading> = {}) => (
     <div className="space-y-4">
       <Link to="/" className="text-sm underline">← Expenses</Link>
       <h1 className="font-display text-3xl">{draft && isIncome(draft.amount) ? 'Add income' : 'Add expense'}</h1>
@@ -134,26 +156,15 @@ function ExpenseSetup({ options }: { options: Options }) {
           {options.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </NativeSelect>
       </label>
+      {reads.some((read) => read.error) && (draft || !groupId) && <ReadStatus reads={reads} />}
       {!!draft?.documents.length && <p className="text-sm">Remove receipts before changing groups.</p>}
     </div>
   )
   if (groupId) {
     if (!available) return <div className="space-y-4">{heading()}<p role="alert">Choose an available group.</p></div>
-    const failure = group.error ?? reference.error
-    if (failure || !group.data || group.data.id !== groupId || !reference.data) return (
-      <div className="space-y-4">
-        {heading()}
-        {failure ? (
-          <div role="alert" className="space-y-2">
-            <p>{describeError(failure).message}</p>
-            <Button variant="outline" onClick={() => {
-              if (group.error) void group.refetch()
-              if (reference.error) void reference.refetch()
-            }}>Try again</Button>
-          </div>
-        ) : <p role="status">Loading group…</p>}
-      </div>
-    )
+    if (!group.data || group.data.id !== groupId || !reference.data) {
+      return <div className="space-y-4">{heading()}<ReadStatus reads={reads} /></div>
+    }
     return <HomeExpense key={groupId} id={id} group={group.data} reference={reference.data} details={details} heading={heading} />
   }
   return (
@@ -243,7 +254,7 @@ function HomeExpense(props: {
   group: typeof Group.Type
   reference: typeof Reference.Type
   details: Details | undefined
-  heading: (state?: FormState, locked?: boolean) => ReactNode
+  heading: (data?: ExpenseHeading) => ReactNode
 }) {
   const { group } = props
   const target = useGroupTarget({ groupId: group.id })
@@ -255,9 +266,9 @@ function HomeExpense(props: {
   if (!people.length) return <div className="space-y-4">{props.heading()}<p>Add someone in group settings or choose another group.</p></div>
   return (
     <ExpenseForm mode="create" expenseId={props.id} participants={people} reference={props.reference} target={target} initial={initial}
-      heading={(state, locked) => (
+      heading={(data) => (
         <>
-          {props.heading(state, locked)}
+          {props.heading(data)}
           {people.length === 1 && <p className="text-sm text-muted-foreground">{people[0]?.name} is the only person in this group. Add others in group settings to split the cost.</p>}
         </>
       )}
@@ -266,12 +277,23 @@ function HomeExpense(props: {
 }
 
 /** The full expense form for a new ungrouped expense, with the people chosen above. */
-function PrivateExpense(props: { id: string; people: readonly Person[]; selfId: string; reference: typeof Reference.Type; onInvitations: (invitations: Invitations) => void }) {
+function PrivateExpense(props: {
+  id: string
+  people: readonly Person[]
+  selfId: string
+  reference: typeof Reference.Type
+  onInvitations: (invitations: Invitations) => void
+  details: Details | undefined
+  changePeople: (state: FormState) => void
+}) {
   const { id, people } = props
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const me = people.find((p) => p.userId === props.selfId)
-  const [initial] = useState(() => newExpenseState({ groupId: null, participants: people.map((p) => p.id), viewer: me?.id ?? null, defaultCurrency: DEFAULT_CURRENCY, prefill: {} }))
+  const [initial] = useState(() => ({
+    ...newExpenseState({ groupId: null, participants: people.map((p) => p.id), viewer: me?.id ?? null, defaultCurrency: DEFAULT_CURRENCY, prefill: {} }),
+    ...props.details,
+  }))
   const invitations = useRef<Invitations>([])
   const contextId = useRef<string | null>(null)
   // The private context is created with the expense; until then there is no group for receipts.
@@ -301,5 +323,17 @@ function PrivateExpense(props: { id: string; people: readonly Person[]; selfId: 
       else await navigate({ to: '/expenses/$expenseId', params: { expenseId: id } })
     },
   }
-  return <ExpenseForm mode="create" expenseId={id} participants={people.map((p) => ({ id: p.id, name: p.name, deletedAt: null }))} reference={props.reference} target={target} initial={initial} />
+  return (
+    <ExpenseForm mode="create" expenseId={id} participants={people.map((p) => ({ id: p.id, name: p.name, deletedAt: null }))} reference={props.reference} target={target} initial={initial}
+      heading={({ state, locked }) => (
+        <>
+          <Button type="button" variant="ghost" disabled={locked} onClick={() => props.changePeople(state)}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Change people
+          </Button>
+          <h1 className="font-display text-3xl">{isIncome(state.amount) ? 'Add income' : 'Add expense'}</h1>
+        </>
+      )}
+    />
+  )
 }

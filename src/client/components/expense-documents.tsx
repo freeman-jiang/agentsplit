@@ -26,23 +26,23 @@ async function upload(data: { groupId: string; file: File }): Promise<typeof Doc
   return (await response.json()) as typeof DocumentInput.Type
 }
 
-export function ExpenseDocuments(props: { groupId: string; documents: readonly FormDocument[]; onChange: (documents: FormDocument[]) => void }) {
+export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUploading: (active: boolean) => void; documents: readonly FormDocument[]; onChange: (documents: FormDocument[]) => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
+  const { setUploading } = props
   const [open, setOpen] = useState<number | null>(null)
   const latest = useRef(props.documents)
   latest.current = props.documents
 
   const send = async (original: File) => {
-    setUploading(true)
-    const file = await prepareReceipt(original)
-    setUploading(false)
-    if (file.size > LIMITS.receiptBytes) {
-      toast.error('File too large', { description: `The limit is ${mebibytes(LIMITS.receiptBytes)}. This file is ${mebibytes(file.size)}.` })
-      return
-    }
+    // A toast can outlive the form that failed. Retry only on that same live input.
+    if (!input.current || input.current.disabled) return
     setUploading(true)
     try {
+      const file = await prepareReceipt(original)
+      if (file.size > LIMITS.receiptBytes) {
+        toast.error('File too large', { description: `The limit is ${mebibytes(LIMITS.receiptBytes)}. This file is ${mebibytes(file.size)}.` })
+        return
+      }
       const doc = await upload({ groupId: props.groupId, file })
       props.onChange([...latest.current, doc])
     } catch (error) {
@@ -81,6 +81,7 @@ export function ExpenseDocuments(props: { groupId: string; documents: readonly F
       )}
       <input
         ref={input}
+        disabled={props.busy}
         type="file"
         accept={RECEIPT_CONTENT_TYPES.join(',')}
         className="hidden"
@@ -91,8 +92,8 @@ export function ExpenseDocuments(props: { groupId: string; documents: readonly F
           if (file) void send(file)
         }}
       />
-      <Button type="button" variant="outline" className="h-20 w-20" disabled={uploading} onClick={() => input.current?.click()} aria-label="Attach receipt">
-        {uploading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-5 w-5" aria-hidden="true" />}
+      <Button type="button" variant="outline" className="h-20 w-20" disabled={props.busy} onClick={() => input.current?.click()} aria-label="Attach receipt">
+        {props.busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-5 w-5" aria-hidden="true" />}
       </Button>
       <Dialog open={shown !== undefined} onOpenChange={(value) => !value && setOpen(null)}>
         <DialogContent className="max-h-dvh max-w-[100vw] sm:max-w-3xl">

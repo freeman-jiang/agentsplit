@@ -109,6 +109,9 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
   const { target, entry } = data
   const keys = useRef(new Map<string, string>())
   const [busy, setBusy] = useState(false)
+  // A validation error or a refused retry says nothing about a previous
+  // unanswered create. Keep its ID bound to its original destination.
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
 
   const submit = async (expense: ExpenseInput, onSaved?: () => void) => {
@@ -128,6 +131,7 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
         await target.leave({ entry, alreadySaved: true })
         return
       }
+      if (entry.mode === 'create' && described.kind === 'unknown') setUnconfirmed(true)
       setFailure(described)
     } finally {
       setBusy(false)
@@ -142,7 +146,10 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
     await target.leave({ entry, alreadySaved: false })
   }
 
-  return { busy, failure, submit, remove, clearFailure: () => setFailure(null) }
+  const clearFailure = () => {
+    if (!unconfirmed) setFailure(null)
+  }
+  return { busy, failure, unconfirmed, submit, remove, clearFailure }
 }
 
 type Detail = typeof ExpenseDetail.Type
