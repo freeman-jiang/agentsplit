@@ -60,11 +60,13 @@ const existsInGroup =
       () => false,
     )
 
-/** An entry on a group's pages: it returns to the expense or payment list. */
-export function useGroupTarget(data: { groupId: string; group: string; kind: ExpenseKind }): GroupEntryTarget {
+/** Return to the page that opened the form. A group route supplies its URL segment. */
+export function useGroupTarget(data: { groupId: string } | { groupId: string; group: string; kind: ExpenseKind }): GroupEntryTarget {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const back = { to: data.kind === 'payment' ? '/$group/payments' : '/$group/expenses', params: { group: data.group } } as const
+  const back = 'group' in data
+    ? { to: data.kind === 'payment' ? '/$group/payments' : '/$group/expenses', params: { group: data.group } } as const
+    : { to: '/' } as const
   return {
     groupId: data.groupId,
     privateExpense: false,
@@ -74,7 +76,7 @@ export function useGroupTarget(data: { groupId: string; group: string; kind: Exp
     leave: async ({ entry, alreadySaved }) => {
       await afterWrite({ queryClient, scope: 'group', groupId: data.groupId })
       // An expense that an earlier attempt saved opens in its editor (P-EXP-39).
-      if (alreadySaved && data.kind === 'expense') await navigate(editorLink({ group: data.group, expenseId: entry.expenseId, kind: data.kind }))
+      if (alreadySaved && 'group' in data && data.kind === 'expense') await navigate(editorLink({ group: data.group, expenseId: entry.expenseId, kind: data.kind }))
       else await navigate(back)
     },
   }

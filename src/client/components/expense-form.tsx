@@ -64,6 +64,7 @@ type ExpenseFormProps = {
   reference: ReferenceData
   target: EntryTarget
   initial: FormState
+  heading?: (state: FormState, locked: boolean) => ReactNode
 } & ({ mode: 'create'; expenseId: string } | { mode: 'edit'; detail: DetailData; onReload: () => void })
 
 export function ExpenseForm(props: ExpenseFormProps) {
@@ -140,9 +141,11 @@ export function ExpenseForm(props: ExpenseFormProps) {
       }}
       className="space-y-4"
     >
-      <h2 className="text-xl font-semibold tracking-tight">
-        {headingVerb} {noun}
-      </h2>
+      {props.heading ? props.heading(state, busy || failure?.kind === 'unknown' || state.documents.length > 0) : (
+        <h2 className="text-xl font-semibold tracking-tight">
+          {headingVerb} {noun}
+        </h2>
+      )}
       {props.mode === 'edit' && <EntryAttribution attribution={props.detail.attribution} createdAt={props.detail.expense.createdAt} />}
 
       <div className="space-y-6">
