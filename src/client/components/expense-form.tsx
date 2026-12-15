@@ -152,7 +152,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
             <Input
               id="title"
               className="h-11"
-              placeholder="Monday evening restaurant"
+              placeholder={income ? 'Income title' : 'Expense title'}
               value={state.title}
               aria-invalid={!!shown('title')}
               onChange={(e) => set({ title: e.target.value })}

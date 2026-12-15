@@ -95,9 +95,9 @@ struct ExpenseEditor: View {
     // MARK: Sections
 
     private func details(_ result: Bridge.Calls.Evaluate.Output, people: [Api.Participant]) -> some View {
-        Section(result.income ? "Income details" : "Expense details") {
+        Section {
             field("title", result) {
-                TextField("Description", text: binding(\.title) { .init(title: $0) }, prompt: Text("Monday evening restaurant"))
+                TextField("Description", text: binding(\.title) { .init(title: $0) }, prompt: Text(result.income ? "Income title" : "Expense title"))
                     .accessibilityIdentifier("title")
             }
             field("amount", result) {
