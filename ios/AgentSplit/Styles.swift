@@ -292,6 +292,8 @@ struct CurrencyChoice: View {
                 Image(systemName: "chevron.down").font(.sans(.caption2, .bold))
             }.padding(.horizontal, 14).frame(minHeight: 44).background(Color.wash, in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("Currency").accessibilityValue(code.rawValue).accessibilityIdentifier("currency")
+        // Outside the sheet, so the choice plays as the sheet closes; the same currency again plays nothing.
+        .haptic(.choice, trigger: code)
         .sheet(isPresented: $showing) {
             NavigationStack {
                 List(currencies.filter {

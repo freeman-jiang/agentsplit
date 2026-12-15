@@ -25,13 +25,14 @@ struct AgentSplitApp: App {
     /// The server's categories, currencies, split modes and limits, read at sign-in (Session.start) and again by learn.
     private(set) var reference: Api.Reference
     private(set) var changes = 0
-    /// The last haptic that a screen reported; the root view plays it (Haptics.swift).
-    private(set) var haptic: HapticEvent?
+    /// Where screens report haptics; Root plays them (Haptics.swift).
+    let feedback: Feedback
     /// The one reference read that learn waits for, shared by answers that arrive together.
     private var learning: Task<Api.Reference, any Error>?
 
-    init(client: Client, me: Api.Me, reference: Api.Reference) {
+    init(client: Client, me: Api.Me, reference: Api.Reference, feedback: Feedback) {
         self.client = client
+        self.feedback = feedback
         self.me = me
         self.reference = reference
         client.unknownCurrencies = { [weak self] codes in
@@ -43,7 +44,7 @@ struct AgentSplitApp: App {
 
     func changed() { changes += 1 }
     /// Reports an outcome for the root view to play, also when the reporting sheet closes.
-    func feel(_ haptic: Haptic) { self.haptic = .after(self.haptic, haptic) }
+    func feel(_ haptic: Haptic) { feedback.feel(haptic) }
 
     /// Registers currencies that the server added while the app runs: it reads the
     /// reference data again, before the answer that named them reaches a screen.
@@ -70,11 +71,13 @@ struct AgentSplitApp: App {
 private struct Root: View {
     let session: Session
     @State private var app: AppState?
+    @State private var feedback = Feedback()
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         gated
+            .plays(feedback.event)
             .task { await session.restore() }
             .task { await session.watchAppleRevocation() }
             .onChange(of: scenePhase) { _, phase in
@@ -82,7 +85,7 @@ private struct Root: View {
             }
             .onChange(of: session.state) { _, state in
                 if case .signedIn(let me) = state, let client = session.client, let reference = session.reference {
-                    app = AppState(client: client, me: me, reference: reference)
+                    app = AppState(client: client, me: me, reference: reference, feedback: feedback)
                 } else {
                     app = nil
                 }
@@ -116,7 +119,7 @@ private struct Root: View {
             }.padding(30)
         case .signedIn:
             if let app {
-                Home(session: session).environment(app).plays(app.haptic)
+                Home(session: session).environment(app)
             } else {
                 ProgressView().controlSize(.large)
             }
@@ -241,8 +244,10 @@ private struct SignIn: View {
                 .font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
         .padding(30)
-        .haptic(.start, trigger: progress.pending) { old, new in old == nil && new != nil }
-        .haptic(.failure, trigger: message) { _, new in new != nil }
+        // One light impact when a sign-in starts. Apple's starts on its request, before Apple's sheet;
+        // its pending state follows only after Apple answers. The outcome shows as text, without a haptic.
+        .haptic(.start, trigger: progress.pending) { old, new in old == nil && new == .google }
+        .haptic(.start, trigger: appleNonce)
         .task { await session.loadSignInProviders() }
     }
 

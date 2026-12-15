@@ -72,8 +72,10 @@ struct AccountScreen: View {
             name = result.profile.name
             saved = true
             problem = nil
+            app.feel(.success)
             app.changed()
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }
@@ -90,9 +92,12 @@ struct AccountScreen: View {
         defer { busy = false }
         do {
             let deleted = try await app.client.call(Api.Rpc.AccountDelete.self)
+            // Root plays it after the sign-out below: the feedback outlives this screen.
+            app.feel(.success)
             // When Apple did not confirm that it stopped Sign in with Apple, the sign-in screen says how to stop it.
             session.forget(notice: Ledger.must(Bridge.Calls.AppleNotice.self, .init(appleSignIn: deleted.appleSignIn.map { .init(rawValue: $0.rawValue) })))
         } catch {
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }

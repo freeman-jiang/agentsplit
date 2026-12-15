@@ -41,7 +41,7 @@ struct GroupScreen: View {
             VStack(alignment: .leading, spacing: 17) {
                 Picker("View", selection: $tab) {
                     ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
-                }.pickerStyle(.segmented).accessibilityIdentifier("tabs").haptic(.choice, trigger: tab)
+                }.pickerStyle(.segmented).accessibilityIdentifier("tabs")
                 if let failure {
                     Retry(message: failure) { Task { await load() } }
                 } else if let group {

@@ -217,7 +217,7 @@ final class RecordedServer: URLProtocol {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
         let detail = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))
@@ -235,7 +235,7 @@ final class RecordedServer: URLProtocol {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.requests = []
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         RecordedServer.answers["reference.get"] = "reference.get.newcurrency"
@@ -256,7 +256,7 @@ final class RecordedServer: URLProtocol {
         let signedIn = try await client.call(Api.Rpc.SessionMe.self)
         let me = try XCTUnwrap(signedIn)
         let reference = try await client.call(Api.Rpc.ReferenceGet.self)
-        let app = AppState(client: client, me: me, reference: reference)
+        let app = AppState(client: client, me: me, reference: reference, feedback: Feedback())
         RecordedServer.answers["expenses.detail"] = "expenses.detail.newcurrency"
         do {
             _ = try await client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: "syn-household", expenseId: "syn-2026-12-30-191"))

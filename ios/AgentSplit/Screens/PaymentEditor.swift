@@ -70,7 +70,10 @@ struct PaymentEditor: View {
                         CurrencyChoice(currencies: app.reference.currencies, code: $currency)
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
-                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") { amount = suggestion.amount }
+                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
+                            amount = suggestion.amount
+                            app.feel(.choice)
+                        }
                             .figure().accessibilityIdentifier("useSuggestion")
                     }
                 } footer: {
@@ -139,14 +142,14 @@ struct PaymentEditor: View {
             return app.feel(.failure)
         }
         message = nil
-        switch await write.submit(input, client: app.client) {
+        let outcome = await write.submit(input, client: app.client)
+        app.feel(.of(outcome, failure: write.failure))
+        switch outcome {
         case nil:
-            app.feel(Haptic.of(write.failure))
+            break
         case .alreadySaved(let saved):
-            app.feel(.success)
             host.alreadySaved(saved)
         case .saved:
-            app.feel(.success)
             app.changed()
             dismiss()
         }
@@ -159,7 +162,7 @@ struct PaymentEditor: View {
             app.changed()
             dismiss()
         } catch {
-            app.feel(.failure)
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }

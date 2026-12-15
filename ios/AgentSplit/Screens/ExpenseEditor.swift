@@ -265,14 +265,14 @@ struct ExpenseEditor: View {
         submitted = true
         write.clearFailure()
         guard result.issues.isEmpty, let input = result.input else { return app.feel(.failure) }
-        switch await write.submit(input, client: app.client) {
+        let outcome = await write.submit(input, client: app.client)
+        app.feel(.of(outcome, failure: write.failure))
+        switch outcome {
         case nil:
-            app.feel(Haptic.of(write.failure))
+            break
         case .alreadySaved(let saved):
-            app.feel(.success)
             host.alreadySaved(saved)
         case .saved:
-            app.feel(.success)
             if state.saveDefault {
                 _ = Ledger.must(Bridge.Calls.SaveDefaults.self, .init(groupId: group.id, state: state, people: people))
             }
@@ -288,7 +288,7 @@ struct ExpenseEditor: View {
             app.changed()
             dismiss()
         } catch {
-            app.feel(.failure)
+            app.feel(.of(error: error))
             problem = error.localizedDescription
         }
     }
