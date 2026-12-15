@@ -161,6 +161,11 @@ function Dashboard(props: { me: typeof Me.Type }) {
       resetScroll: false,
     })
   const expenses = feed.data?.pages.flatMap((page) => page.expenses) ?? []
+  // Prefer the selected group, then the most recent named expense on the dashboard.
+  const groups = options.data?.groups
+  const filterGroup = text(params.group)
+  const destination = groups?.find((g) => g.id === filterGroup) ?? expenses.find((e) => e.group)?.group ?? groups?.[0]
+  const createSearch = filterGroup === 'ungrouped' ? {} : destination ? { group: destination.id } : { from: 'home' as const }
   const advanced = ADVANCED.some((key) => params[key] !== undefined)
   // The parsed search names every key, so a filter is active only when one has a value.
   const filtered = Object.values(params).some((value) => text(value) !== '')
@@ -177,7 +182,7 @@ function Dashboard(props: { me: typeof Me.Type }) {
             <p className="mt-2 hidden text-sm text-muted-foreground sm:block">Your balance and your expenses.</p>
           </div>
           <Button asChild>
-            <Link to="/expenses/create">
+            <Link to="/expenses/create" search={createSearch}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Add expense
             </Link>

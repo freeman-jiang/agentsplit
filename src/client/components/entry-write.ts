@@ -60,11 +60,13 @@ const existsInGroup =
       () => false,
     )
 
-/** An entry on a group's pages: it returns to the expense or payment list. */
-export function useGroupTarget(data: { groupId: string; group: string; kind: ExpenseKind }): GroupEntryTarget {
+/** Return to the page that opened the form. A group route supplies its URL segment. */
+export function useGroupTarget(data: { groupId: string } | { groupId: string; group: string; kind: ExpenseKind }): GroupEntryTarget {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const back = { to: data.kind === 'payment' ? '/$group/payments' : '/$group/expenses', params: { group: data.group } } as const
+  const back = 'group' in data
+    ? { to: data.kind === 'payment' ? '/$group/payments' : '/$group/expenses', params: { group: data.group } } as const
+    : { to: '/' } as const
   return {
     groupId: data.groupId,
     privateExpense: false,
@@ -74,7 +76,7 @@ export function useGroupTarget(data: { groupId: string; group: string; kind: Exp
     leave: async ({ entry, alreadySaved }) => {
       await afterWrite({ queryClient, scope: 'group', groupId: data.groupId })
       // An expense that an earlier attempt saved opens in its editor (P-EXP-39).
-      if (alreadySaved && data.kind === 'expense') await navigate(editorLink({ group: data.group, expenseId: entry.expenseId, kind: data.kind }))
+      if (alreadySaved && 'group' in data && data.kind === 'expense') await navigate(editorLink({ group: data.group, expenseId: entry.expenseId, kind: data.kind }))
       else await navigate(back)
     },
   }
@@ -107,6 +109,9 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
   const { target, entry } = data
   const keys = useRef(new Map<string, string>())
   const [busy, setBusy] = useState(false)
+  // A validation error or a refused retry says nothing about a previous
+  // unanswered create. Keep its ID bound to its original destination.
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
 
   const submit = async (expense: ExpenseInput, onSaved?: () => void) => {
@@ -126,6 +131,7 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
         await target.leave({ entry, alreadySaved: true })
         return
       }
+      if (entry.mode === 'create' && described.kind === 'unknown') setUnconfirmed(true)
       setFailure(described)
     } finally {
       setBusy(false)
@@ -140,7 +146,10 @@ export function useEntryWrite(data: { target: EntryTarget; entry: Entry; noun: '
     await target.leave({ entry, alreadySaved: false })
   }
 
-  return { busy, failure, submit, remove, clearFailure: () => setFailure(null) }
+  const clearFailure = () => {
+    if (!unconfirmed) setFailure(null)
+  }
+  return { busy, failure, unconfirmed, submit, remove, clearFailure }
 }
 
 type Detail = typeof ExpenseDetail.Type

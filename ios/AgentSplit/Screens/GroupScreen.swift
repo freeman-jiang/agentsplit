@@ -108,6 +108,7 @@ struct GroupScreen: View {
             let (loaded, totals, page) = try await app.client.group(groupId, opening: opening ? key.tab : nil)
             guard read == started, !Task.isCancelled, key == current else { return }
             group = loaded
+            app.recentGroup = loaded.id
             balances = totals
             first = page
             shown = read
