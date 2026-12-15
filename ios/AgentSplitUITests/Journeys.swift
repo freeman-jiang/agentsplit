@@ -424,6 +424,21 @@ final class SettingsJourney: Journey {
     }
 }
 
+/// The Account screen links to the Terms of use and the Privacy page, which App Review asks to find in the app.
+final class AccountJourney: Journey {
+    func testAccountLinksToTheTermsAndThePrivacyPage() {
+        start()
+        tap(app.buttons["account"])
+        wait(app.textFields["displayName"])
+        for (id, title) in [("terms", "Terms of use"), ("privacy", "Privacy page")] {
+            let link = app.descendants(matching: .any)[id]
+            wait(link)
+            XCTAssertEqual(link.label, title)
+        }
+        tap(app.buttons["Done"])
+    }
+}
+
 /// Signing out ends the test session, so it runs on its own, after the journeys.
 final class SignOutJourney: Journey {
     func testSignOut() {
@@ -433,6 +448,9 @@ final class SignOutJourney: Journey {
         capture("17 Account")
         tap(app.buttons["signOut"])
         wait(app.buttons["signIn"])
+        // The sign-in screen names both pages next to the only way in, as the web does.
+        wait(app.descendants(matching: .any)["agreement"])
+        XCTAssertEqual(app.descendants(matching: .any)["agreement"].label, "By continuing, you agree to the Terms of use and the Privacy page.")
         capture("18 Signed out")
     }
 }
