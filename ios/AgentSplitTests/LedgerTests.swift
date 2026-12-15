@@ -15,6 +15,8 @@ final class RecordedServer: URLProtocol {
     nonisolated(unsafe) static var answers: [String: String] = [:]
     /// Extra headers of every answer, such as the builds that the server publishes.
     nonisolated(unsafe) static var headers: [String: String] = [:]
+    /// When set, each answer waits for a signal after its request is recorded, as a slow server does.
+    nonisolated(unsafe) static var gate: DispatchSemaphore?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -34,6 +36,7 @@ final class RecordedServer: URLProtocol {
             request.httpBody = body
         }
         Self.requests.append(request)
+        Self.gate?.wait()
         do {
             let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]]
             guard let tag = calls?.first?["tag"] as? String, let id = calls?.first?["id"] as? String else { throw URLError(.badURL) }
@@ -67,7 +70,25 @@ final class RecordedServer: URLProtocol {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
         RecordedServer.headers = [:]
+        RecordedServer.gate = nil
         client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
+    }
+
+    /// A delete keeps its write busy until the server answers, as a save does, so its editor cannot
+    /// be closed or start another action while it runs, and the haptic of its outcome has a screen.
+    func testADeleteKeepsItsWriteBusyUntilItEnds() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        RecordedServer.gate = gate
+        // Open the gate later in any case, so a failure cannot hold the test.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { gate.signal() }
+        let write = EntryWrite(groupId: "group-1", entry: .edit(expenseId: "expense-1", revision: 1))
+        let removal = Task { try await write.remove(client: client) }
+        for _ in 0..<300 where RecordedServer.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(RecordedServer.requests.isEmpty, "The delete never reached the server")
+        XCTAssertTrue(write.busy, "The write was not busy while the server held the delete")
+        gate.signal()
+        _ = await removal.result
+        XCTAssertFalse(write.busy)
     }
 
     /// Each screen's procedure decodes the server's real answer with the generated types.
