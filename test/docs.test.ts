@@ -92,36 +92,50 @@ describe.each([
 })
 
 // Apple's guideline 5.1.1(i) asks the privacy page to name who else handles the
-// data. The page is the short version of PRIVACY.md, so it names the same
-// processors and the same longest backup retention.
+// data. The page is the short version of PRIVACY.md, so it states the same
+// processors, what deletion keeps, and the same longest backup retention. A
+// change to one of these in PRIVACY.md fails here until the page agrees.
 describe('the Privacy page', () => {
-  // The page's source without its comments, so that a comment cannot satisfy a check, and with its line breaks as spaces.
+  // Each source without its comments, so that a comment cannot satisfy a check, and with its line breaks as spaces.
   const page = read('src/client/routes/privacy.tsx')
     .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
     .replace(/\s+/g, ' ')
-  const profile = read('PRIVACY.md')
+  const profile = read('PRIVACY.md').replace(/<!--[\s\S]*?-->/g, '')
   const section = (heading: string) => profile.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
 
-  /** Each row of PRIVACY.md's Processors table, and the words that name it on the page. */
-  const NAMED_ON_PAGE: Record<string, string> = {
-    'Google Cloud': 'Google Cloud runs the server and its database.',
-    Cloudflare: 'Cloudflare carries every request and stores the receipt images.',
-    'Google sign-in': 'from Google or Apple sign-in',
-    'Sign in with Apple': 'from Google or Apple sign-in',
-  }
+  /** Each row of PRIVACY.md's Processors table, as service and duty, and the words that state it on the page. */
+  const PROCESSORS: { service: string; duty: string; onPage: string }[] = [
+    { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud runs the server and its database.' },
+    {
+      service: 'Cloudflare',
+      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`.',
+      onPage: 'Cloudflare carries every request and stores the receipt images.',
+    },
+    { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'from Google or Apple sign-in' },
+    {
+      service: 'Sign in with Apple',
+      duty: 'Authenticates people with `name` and `email`. AgentSplit asks it to revoke the sign-in when the account is deleted.',
+      onPage: 'deletion also asks Apple to end Sign in with Apple.',
+    },
+  ]
 
-  it('names every processor in the Processors table of PRIVACY.md', () => {
-    const rows = section('Processors')
-      .split('\n')
-      .filter((line) => line.startsWith('| ') && !line.startsWith('| Service') && !line.startsWith('| ---'))
-      .map((line) => line.split('|')[1]?.trim() ?? '')
-    expect(rows).toEqual(Object.keys(NAMED_ON_PAGE))
-    for (const name of rows) expect(page).toContain(NAMED_ON_PAGE[name] ?? name)
+  it('states every row of the Processors table of PRIVACY.md', () => {
+    const lines = section('Processors').split('\n')
+    const start = lines.findIndex((line) => line.startsWith('| ---'))
+    const end = lines.findIndex((line, i) => i > start && !line.startsWith('|'))
+    const rows = lines.slice(start + 1, end).map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
+    expect(rows).toEqual(PROCESSORS.map(({ service, duty }) => [service, duty]))
+    for (const { onPage } of PROCESSORS) expect(page).toContain(onPage)
   })
 
   it('names the providers of connected agents, as PRIVACY.md does', () => {
     expect(section('Limits')).toContain('Connected agent providers process the data that a user authorizes them to read.')
-    expect(page).toContain('An AI agent that you connect')
+    expect(page).toContain('An AI agent that you connect is your choice')
+  })
+
+  it('states what account deletion keeps, as PRIVACY.md does', () => {
+    expect(section('Retention')).toContain('Expenses, payers, shares, receipts and the history stay')
+    expect(page).toContain('The expenses, receipts and history that you were part of stay in their groups')
   })
 
   it('states how long backups keep deleted data, as PRIVACY.md does', () => {

@@ -30,6 +30,11 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
   await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
   await expect(page.getByText('We never sell your data or use it for ads.')).toBeVisible()
-  await expect(page.getByText('Google Cloud runs the server and its database.')).toBeVisible()
-  await expect(page.getByText('Deleted data can stay in encrypted backups for up to about five months.')).toBeVisible()
+  for (const disclosure of [
+    'Google Cloud runs the server and its database.',
+    'Cloudflare carries every request and stores the receipt images.',
+    'An AI agent that you connect is your choice',
+    'Deleted data can stay in encrypted backups for up to about five months.',
+  ])
+    await expect(page.getByText(disclosure)).toBeVisible()
 })
