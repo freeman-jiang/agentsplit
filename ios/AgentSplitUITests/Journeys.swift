@@ -434,6 +434,8 @@ final class AccountJourney: Journey {
             // The links sit below the profile, so at a large text size they start below the fold.
             XCTAssertEqual(reveal(app.descendants(matching: .any)[id]).label, title)
         }
+        let notice = reveal(text("Some records can still contain your name or email address."))
+        XCTAssertTrue(notice.label.contains("You leave every group and your agents lose access."))
         tap(app.buttons["Done"])
     }
 }
