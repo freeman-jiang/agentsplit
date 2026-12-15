@@ -119,7 +119,7 @@ export async function exportJson(db: Db, data: { principal: Principal; groupId: 
       activityType: a.type.toUpperCase(),
       participantId: a.participantId,
       expenseId: a.expenseId,
-      data: activityText(a),
+      data: activityText(a, deleted),
       expenseRevision: a.expenseRevision,
       snapshot: renameStoredPeople({ raw: a.snapshot, deleted, name: DELETED_PERSON }),
       source: a.source,

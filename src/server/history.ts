@@ -171,6 +171,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   requireBoundaryFound({ selection: data, head })
   const categories = categoryMap(head.categories)
   const rows = head.activities
+  const deletedPeople = new Set(head.deleted_people)
   return {
     groupId: head.group_id,
     atActivityId: head.boundary_id,
@@ -182,7 +183,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
       participantId: a.participantId,
       expenseId: a.expenseId,
       expenseRevision: a.expenseRevision,
-      data: activityText(a),
+      data: activityText(a, deletedPeople),
       source: a.source,
       actorName: a.actorName,
       verified: a.verified,

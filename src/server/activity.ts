@@ -174,16 +174,55 @@ export const savedTitle = (alias: SQL) => {
 }
 
 /**
+ * How a reader finds each access text that names its participant, and the same
+ * text with "Deleted person" in place of the names. Rows are append-only, so a
+ * text keeps the name of its time; activityText renames the participant of a
+ * deleted account, as readSnapshot renames them in snapshots. One entry per
+ * accessText builder, so a new text cannot skip the rename.
+ */
+const DELETED_SUBJECT: { readonly [K in keyof typeof accessText]: { readonly pattern: RegExp; readonly renamed: (match: RegExpExecArray) => string } } = {
+  joined: { pattern: /^.+ joined$/s, renamed: () => accessText.joined(DELETED_PERSON) },
+  left: { pattern: /^.+ left$/s, renamed: () => accessText.left(DELETED_PERSON) },
+  removed: { pattern: /^.+ removed$/s, renamed: () => accessText.removed(DELETED_PERSON) },
+  deleted: { pattern: /^.+ deleted from the group$/s, renamed: () => accessText.deleted(DELETED_PERSON) },
+  role: {
+    pattern: /^.+ made (an admin|a member)$/s,
+    renamed: (match) => accessText.role({ name: DELETED_PERSON, role: match[1] === 'an admin' ? 'admin' : 'member' }),
+  },
+  // The participant is the row's: once it is bound, the member and the participant are one person.
+  bound: { pattern: /^Member identity of .+ bound to .+$/s, renamed: () => accessText.bound({ member: DELETED_PERSON, participant: DELETED_PERSON }) },
+  invitation: {
+    pattern: /^Invitation (created|revoked) for .+$/s,
+    renamed: (match) => accessText.invitation({ action: match[1] === 'created' ? 'created' : 'revoked', participantName: DELETED_PERSON }),
+  },
+}
+
+/** Access text `text` with "Deleted person" for the names of its participant, or the text unchanged when no access text matches. */
+function withDeletedSubject(text: string): string {
+  for (const { pattern, renamed } of Object.values(DELETED_SUBJECT)) {
+    const match = pattern.exec(text)
+    if (match) return renamed(match)
+  }
+  return text
+}
+
+/**
  * The text of an activity as it is shown and exported: an expense event's
  * "<vendor> — <title>" (stored, or from savedTitle), the current app's access
- * change without its target, and any other text unchanged.
+ * change without its target, an access change whose participant is in
+ * `deleted` (the participants of deleted accounts) with "Deleted person" for
+ * its names, and any other text unchanged.
  */
-export function activityText(data: { type: ActivityType; data: string | null; saved: { title: string; vendor: string | null } | null }): string | null {
+export function activityText(
+  data: { type: ActivityType; data: string | null; saved: { title: string; vendor: string | null } | null; participantId: string | null },
+  deleted: ReadonlySet<string>,
+): string | null {
   if (data.data === null) return data.saved ? titleWithVendor(data.saved) : null
   if (!ACCESS_TYPES.has(data.type)) return data.data
   const at = data.data.indexOf(': ')
   const action = at === -1 ? null : data.data.slice(0, at)
-  return action !== null && V1_ACCESS_ACTIONS.has(action) ? action : data.data
+  if (action !== null && V1_ACCESS_ACTIONS.has(action)) return action
+  return data.participantId !== null && deleted.has(data.participantId) ? withDeletedSubject(data.data) : data.data
 }
 
 // ---------- snapshots ----------

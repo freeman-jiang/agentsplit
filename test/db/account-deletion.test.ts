@@ -120,6 +120,9 @@ beforeAll(async () => {
       },
     }),
   )
+  // Alice makes Bob an admin and a member again, so the access texts of the log name him too.
+  for (const [n, role] of [[4, 'admin'], [5, 'member']] as const)
+    await rpc('del-alice', 'groups.access', { idempotencyKey: `del-key-000${n}-0000`, request: { action: 'set_role', groupId: 'del', userId: BOB.id, role } })
 })
 afterAll(() => h.close())
 
