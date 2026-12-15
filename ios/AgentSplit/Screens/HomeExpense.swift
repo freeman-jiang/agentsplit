@@ -1,21 +1,36 @@
 import SwiftUI
 
+struct MoreGroups: View {
+    let paging: DirectoryPaging
+    let action: () -> Void
+
+    var body: some View {
+        if let message = paging.failure { Problem(message: message) }
+        Button(paging.busy ? "Loading…" : "Show more groups", action: action)
+            .disabled(paging.busy).accessibilityIdentifier("moreGroups")
+    }
+}
+
 /// The group row stays in the same place while the editor changes people.
 struct ExpenseGroupChoice: View {
     let groups: [Api.DirectoryGroup]
     let selected: String
+    let selectedName: String
     let more: (() -> Void)?
-    let loadingMore: Bool
+    let paging: DirectoryPaging
     let choose: (String) -> Void
 
     var body: some View {
         Section {
             Picker("Group", selection: Binding(get: { selected }, set: choose)) {
+                if !groups.contains(where: { $0.id == selected }) {
+                    Text(selectedName).tag(selected)
+                }
                 ForEach(groups) { group in Text(group.name).tag(group.id) }
             }
             .pickerStyle(.menu).accessibilityIdentifier("expenseGroup")
             if let more {
-                Button(loadingMore ? "Loading…" : "Show more groups", action: more).disabled(loadingMore)
+                MoreGroups(paging: paging, action: more)
             }
         }
     }
@@ -24,13 +39,14 @@ struct ExpenseGroupChoice: View {
 /// A single create ID survives group switches, even if an earlier save lost its reply.
 struct HomeExpense: View {
     let directory: Api.Directory
-    let loadingMore: Bool
+    let paging: DirectoryPaging
     let more: (Int) async -> Void
     @State var selection: ExpenseSelection
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var expenseId = newRecordID()
     @State private var details: ExpenseDetails?
+    @State private var notice: String?
 
     var body: some View {
         let request = selection.request
@@ -38,7 +54,7 @@ struct HomeExpense: View {
             if let group = selection.group, group.participants.contains(where: { $0.deletedAt == nil }) {
                 let host = EditorHost(reloading: false, reload: {}, alreadySaved: { _ in
                     app.changed()
-                    dismiss()
+                    notice = EntryEditor.alreadySaved(after: .newExpense).text
                 })
                 ExpenseEditor(group: group, detail: nil, host: host, expenseId: expenseId, details: details, choice: choice)
                     .id(request.generation)
@@ -59,6 +75,9 @@ struct HomeExpense: View {
                 }
             }
         }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK") { dismiss() }
+        }
         .task(id: request) {
             guard request == selection.request else { return }
             let result: Result<Api.Group, Error>
@@ -72,7 +91,8 @@ struct HomeExpense: View {
         let next: (() -> Void)? = directory.nextOffset.map { offset in
             { Task { await more(Int(offset)) } }
         }
-        return ExpenseGroupChoice(groups: directory.groups, selected: selection.request.id, more: next, loadingMore: loadingMore) { id in
+        let name = selection.group?.name ?? (selection.failure == nil ? "Loading…" : "Group unavailable")
+        return ExpenseGroupChoice(groups: directory.groups, selected: selection.request.id, selectedName: name, more: next, paging: paging) { id in
             guard id != selection.request.id else { return }
             if let state { details = ExpenseDetails(state) }
             selection.select(id)

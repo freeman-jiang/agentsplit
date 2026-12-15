@@ -9,11 +9,14 @@ import XCTest
         XCTAssertEqual(ExpenseSelection.initial([a], recent: "gone"), "a")
         XCTAssertEqual(ExpenseSelection.initial([a, b], recent: "b"), "b")
         XCTAssertEqual(ExpenseSelection.initial([a, b], recent: "gone"), "a")
+        XCTAssertEqual(ExpenseSelection.initial([a], recent: "b", hasMore: true), "b")
+        XCTAssertNil(ExpenseSelection.initial([], recent: "b", hasMore: true))
     }
 
     func testSwitchHidesTheOldGroupAndRejectsLateSuccessAndFailure() async throws {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
+        RecordedServer.headers = [:]
         RecordedServer.gate = nil
         let client = Client(base: URL(string: "http://localhost:8790")!, cookie: "test", protocols: [RecordedServer.self])
         var selection = ExpenseSelection("syn-household")
@@ -39,5 +42,56 @@ import XCTest
         XCTAssertNil(selection.failure)
         selection.finish(selection.request, with: .success(group))
         XCTAssertEqual(selection.group?.participantId, group.participantId)
+        selection.select("another")
+        selection.finish(selection.request, with: .success(group))
+        XCTAssertNil(selection.group)
+        XCTAssertNotNil(selection.failure)
+    }
+
+    func testAnInvalidRetryCannotClearAnUnconfirmedCreate() async {
+        RecordedServer.requests = []
+        RecordedServer.headers = [:]
+        RecordedServer.gate = nil
+        RecordedServer.answers = ["expenses.create": "no-response", "expenses.detail": "no-response"]
+        defer { RecordedServer.answers = [:] }
+        let client = Client(base: URL(string: "http://localhost:8790")!, cookie: "test", protocols: [RecordedServer.self])
+        let write = EntryWrite(groupId: "group", entry: .create(expenseId: "new"))
+        let input = Api.ExpenseInput(kind: .expense, title: "Museum", notes: "", categoryId: 0, expenseDate: "2026-12-01",
+            currency: .usd, amount: "24", payers: [.init(participantId: "a", amount: "24")], splitMode: .evenly,
+            shares: [.init(participantId: "b", weight: "1")], recurrence: .none)
+        _ = await write.submit(input, client: client)
+        XCTAssertEqual(RecordedServer.requests.count, 2)
+        XCTAssertEqual(write.failure?.kind, .unknown)
+        write.clearFailure()
+        XCTAssertTrue(write.unconfirmed)
+        XCTAssertEqual(write.failure?.kind, .unknown)
+    }
+
+    func testPageFailureKeepsTheDirectoryAndRetryUsesTheSameOffset() async throws {
+        RecordedServer.requests = []
+        RecordedServer.headers = [:]
+        RecordedServer.gate = nil
+        RecordedServer.answers = [:]
+        defer { RecordedServer.answers = [:] }
+        let client = Client(base: URL(string: "http://localhost:8790")!, cookie: "test", protocols: [RecordedServer.self])
+        var first = try await client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
+        first.nextOffset = 100
+        let before = first
+        var paging = DirectoryPaging.refreshing
+        XCTAssertTrue(paging.busy)
+        paging = .idle
+        RecordedServer.answers["groups.directory"] = "no-response"
+        let failed = await DirectoryPaging.read(from: 100, client: client)
+        paging = failed.apply(to: &first)
+        XCTAssertNotNil(paging.failure)
+        XCTAssertFalse(paging.busy)
+        XCTAssertEqual(first, before)
+        RecordedServer.answers = [:]
+        let retry = await DirectoryPaging.read(from: 100, client: client)
+        paging = retry.apply(to: &first)
+        XCTAssertNil(paging.failure)
+        XCTAssertNil(first.nextOffset)
+        XCTAssertEqual(first.groups, before.groups)
+        XCTAssertEqual(first.totals, before.totals)
     }
 }

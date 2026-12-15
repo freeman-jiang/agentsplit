@@ -55,7 +55,7 @@ struct ExpenseEditor: View {
         NavigationStack {
             Form {
                 if let choice {
-                    choice(state).disabled(write.failure?.kind == .unknown)
+                    choice(state).disabled(write.unconfirmed)
                     if people.count == 1, let person = people.first {
                         Text("\(person.label) is the only person in this group. Add others in group settings to split the cost.")
                             .font(.sans(.footnote)).foregroundStyle(Color.muted)

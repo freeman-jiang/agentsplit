@@ -21,11 +21,9 @@ struct Home: View {
     @State private var directory: Api.Directory?
     @State private var account: Api.AccountBalances?
     @State private var failure: String?
-    @State private var loadingMore = false
+    @State private var paging = DirectoryPaging.idle
     /// Counts the reads of the first page, so a later page that comes back after a refresh is dropped.
     @State private var reads = 0
-    /// True while the first page reads again: a next page asked for then would use the older list's offset.
-    @State private var refreshing = false
     @State private var creating = false
     @State private var adding = false
     @State private var showAccount = false
@@ -66,8 +64,8 @@ struct Home: View {
                                 }
                                 // The directory comes in pages, as on the web.
                                 if let next = directory.nextOffset {
-                                    Button(loadingMore ? "Loading…" : "Show more groups") { Task { await more(from: Int(next)) } }
-                                        .buttonStyle(Pill()).disabled(loadingMore || refreshing).frame(maxWidth: .infinity).accessibilityIdentifier("moreGroups")
+                                    MoreGroups(paging: paging) { Task { await more(from: Int(next)) } }
+                                        .buttonStyle(Pill()).frame(maxWidth: .infinity)
                                 }
                             }
                         }
@@ -87,8 +85,8 @@ struct Home: View {
             .navigationDestination(for: String.self) { id in GroupScreen(groupId: id) }
             .haptic(.start, trigger: adding) { _, new in new }
             .sheet(isPresented: $adding) {
-                if let directory, let id = ExpenseSelection.initial(directory.groups, recent: app.recentGroup) {
-                    HomeExpense(directory: directory, loadingMore: loadingMore, more: more, selection: ExpenseSelection(id))
+                if let directory, let id = ExpenseSelection.initial(directory.groups, recent: app.recentGroup, hasMore: directory.nextOffset != nil) {
+                    HomeExpense(directory: directory, paging: paging, more: more, selection: ExpenseSelection(id))
                 }
             }
             .haptic(.start, trigger: creating) { _, new in new }
@@ -107,8 +105,8 @@ struct Home: View {
     private func load() async {
         reads += 1
         let read = reads
-        refreshing = true
-        defer { if read == reads { refreshing = false } }
+        paging = .refreshing
+        defer { if read == reads { paging = .idle } }
         do {
             let (groups, account) = try await app.client.home(changes: app.changes)
             guard read == reads, !Task.isCancelled else { return }
@@ -123,21 +121,13 @@ struct Home: View {
 
     /// Adds the next page of groups; the totals and the balances stay as the first page read them.
     private func more(from offset: Int) async {
-        guard !loadingMore, !refreshing, directory != nil else { return }
-        loadingMore = true
-        defer { loadingMore = false }
+        guard !paging.busy, directory?.nextOffset == Double(offset) else { return }
+        paging = .loading
         let read = reads
-        do {
-            let page = try await app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: offset))
-            guard read == reads, var current = directory else { return }
-            let known = Set(current.groups.map(\.id))
-            current.groups += page.groups.filter { !known.contains($0.id) }
-            current.nextOffset = page.nextOffset
-            directory = current
-        } catch {
-            guard read == reads else { return }
-            failure = error.localizedDescription
-        }
+        let page = await DirectoryPaging.read(from: offset, client: app.client)
+        guard read == reads, var current = directory else { return }
+        paging = page.apply(to: &current)
+        directory = current
     }
 
     private func totals(_ directory: Api.Directory) -> some View {

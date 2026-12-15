@@ -25,6 +25,8 @@ enum Entry: Equatable {
     let groupId: String
     let entry: Entry
     private(set) var busy = false
+    /// A later validation error or refusal cannot resolve an unanswered create.
+    private(set) var unconfirmed = false
     private(set) var failure: Failure?
     private var keys: [Data: String] = [:]
 
@@ -33,7 +35,7 @@ enum Entry: Equatable {
         self.entry = entry
     }
 
-    func clearFailure() { failure = nil }
+    func clearFailure() { if !unconfirmed { failure = nil } }
 
     /// Saves the input; nil when it failed, and `failure` says why.
     func submit(_ expense: Api.ExpenseInput, client: Client) async -> Outcome? {
@@ -57,9 +59,11 @@ enum Entry: Equatable {
             if case .create(let expenseId) = entry, described.kind == .conflict || described.kind == .unknown, let saved = await saved(expenseId, client: client) {
                 return .alreadySaved(saved)
             }
+            if case .create = entry, described.kind == .unknown { unconfirmed = true }
             failure = described
             return nil
         } catch {
+            if case .create = entry { unconfirmed = true }
             failure = Failure.describe(nil, write: true)
             return nil
         }
