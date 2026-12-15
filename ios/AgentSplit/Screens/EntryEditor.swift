@@ -153,13 +153,13 @@ struct EntryEditor: View {
         reloading = true
         defer { reloading = false }
         do {
+            // Refresh the screens under the sheet in the same batch, so Cancel shows the latest version.
+            app.changed()
             async let latest = app.client.call(Api.Rpc.ExpensesDetail.self, .init(groupId: group.id, expenseId: id))
             async let current = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: group.id))
             let (detail, people) = try await (latest, current)
             group = people
             open(detail)
-            // The screens under the sheet read again too, as the web invalidates its detail, so a cancel shows the latest version.
-            app.changed()
         } catch {
             problem = error.localizedDescription
         }
