@@ -95,19 +95,25 @@ function requestPrincipal(data: { request: RpcRequest['Service']; cookie: string
   return principal
 }
 
+/** The permit of each HTTP request, by its RpcRequest service (serially). */
+const permits = new WeakMap<object, Semaphore.Semaphore>()
+
 /**
- * One permit per HTTP request: its calls share one database connection, so they
- * run one after another. Two writes at once on one connection would share one
- * transaction, and a failing write would roll back the other. Other requests
- * keep their own connections and run in parallel.
+ * Runs `effect` in its turn among the calls of `request`. The calls of one HTTP
+ * request share one database connection, so they run one after another: two
+ * writes at once on one connection would share one transaction, and a failing
+ * write would roll back the other. A call that holds the turn finishes even when
+ * its client interrupts it, because the database cannot stop a statement
+ * halfway; waiting for the turn stays interruptible. Other requests keep their
+ * own connections and run in parallel.
  */
-const serial = new WeakMap<RpcRequest['Service'], Semaphore.Semaphore>()
-function requestSerial(request: RpcRequest['Service']): Semaphore.Semaphore {
-  const found = serial.get(request)
-  if (found) return found
-  const made = Semaphore.makeUnsafe(1)
-  serial.set(request, made)
-  return made
+export function serially<A, E, R>(request: object, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+  let permit = permits.get(request)
+  if (!permit) {
+    permit = Semaphore.makeUnsafe(1)
+    permits.set(request, permit)
+  }
+  return Semaphore.withPermit(permit, Effect.uninterruptible(effect))
 }
 
 export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
@@ -123,9 +129,9 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
           return yield* Effect.fail(new Unavailable({ message: UNAVAILABLE }))
         }
         const { db, defer } = request.value
-        // The session check and the call hold the request's permit: both use its connection.
-        return yield* Semaphore.withPermit(
-          requestSerial(request.value),
+        // The session check and the call take the request's turn: both use its connection.
+        return yield* serially(
+          request.value,
           Effect.gen(function* () {
             const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
             // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
