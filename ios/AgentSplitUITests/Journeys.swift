@@ -244,10 +244,13 @@ final class Journeys: Journey {
     private func addExpense(_ title: String, _ amount: String) {
         app.segmentedControls.buttons["Expenses"].tap()
         tap(app.buttons["addEntry"])
-        // The empty title names the field and gives no example, and the form has no header that repeats its title.
+        // The empty title identifies the field without an example and follows the sign of the amount, and no header repeats the form's title.
         wait(app.textFields["title"])
-        XCTAssertEqual(app.textFields["title"].placeholderValue, "Expense title")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Expense details")).count, 0)
+        XCTAssertEqual(app.textFields["title"].placeholderValue, "Expense title")
+        enter(app.textFields["amount"], "-1")
+        XCTAssertEqual(app.textFields["title"].placeholderValue, "Income title")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Income details")).count, 0)
         enter(app.textFields["title"], title)
         enter(app.textFields["amount"], amount)
     }

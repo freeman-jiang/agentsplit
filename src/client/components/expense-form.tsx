@@ -198,7 +198,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
             </Field>
           </div>
           <Field id="vendor" label="Vendor (optional)" error={shown('vendor')}>
-            <Input id="vendor" className="h-11" placeholder="Costco" maxLength={LIMITS.vendorMax} value={state.vendor} onChange={(e) => set({ vendor: e.target.value })} onBlur={() => touch('vendor')} />
+            <Input id="vendor" className="h-11" maxLength={LIMITS.vendorMax} value={state.vendor} onChange={(e) => set({ vendor: e.target.value })} onBlur={() => touch('vendor')} />
           </Field>
 
           <fieldset className="space-y-1.5">
