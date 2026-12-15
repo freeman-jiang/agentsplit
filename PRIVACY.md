@@ -13,7 +13,7 @@ The contact address is `hello@agentsplit.net`.
 | Service | What it does with the data |
 | --- | --- |
 | Google Cloud | Runs the host and its database. |
-| Cloudflare | Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. |
+| Cloudflare | Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. Cloudflare uses network data to secure and improve its service. |
 | Google sign-in | Authenticates people with `openid`, `email` and `profile`. |
 | Sign in with Apple | Authenticates people with `name` and `email`. AgentSplit asks it to revoke the sign-in when the account is deleted. |
 
@@ -21,14 +21,14 @@ The contact address is `hello@agentsplit.net`.
 
 | Data | Contents |
 | --- | --- |
-| Accounts | Name, email, verified-email status and profile image from Google; name and email from Apple, where the email can be a private relay address and the name can be missing; the Google and Apple account links, each with the provider's ID for the person; for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`, which deletion uses to revoke the sign-in; a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used; no access or ID tokens; sessions. |
-| Groups | Name, slug, currency, participants, memberships with roles and participant bindings, and invitations (email, hashed token, expiry). |
+| Accounts | Name, email, verified-email status and profile image from Google; name and email from Apple, where the email can be a private relay address and the name can be missing; the Google and Apple account links, each with the provider's ID for the person; for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`, which deletion uses to revoke the sign-in; a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used; no access or ID tokens; sessions, each with the IP address (for IPv6, its network prefix) and user agent of the request that started it, when available. |
+| Groups | Name, slug, currency, participants, memberships with roles and participant bindings, and invitations (participant name, email, hashed token, expiry). |
 | Expenses | Title, vendor, notes, amounts, payers, splits, category, dates, recurrence, and the receipt references. |
 | Receipts | The JPEG and PNG images that people and agents attach, with each image's size and the account that uploaded it. |
 | Receipt deletions | For each receipt deleted for good: which receipt, the account that deleted it, and when. |
 | Activity history | One immutable snapshot per expense revision, group changes, and the authenticated actor of each change: account, name, source (web or agent) and agent key or connection ID. |
 | Agent connections | Hashed API keys; OAuth clients, consents, connections and hashed tokens; the JWT signing keys, encrypted with `BETTER_AUTH_SECRET`. |
-| Rate-limit counters | Per account: the MCP request budget and the write budget. Per IP address and route: Better Auth's counters for sign-in and client registration. |
+| Rate-limit counters | Per account: the MCP request budget and the write budget. Per IP address (for IPv6, its network prefix) and route: Better Auth's counters for sign-in and client registration. |
 
 ## Where
 
@@ -68,7 +68,8 @@ The contact address is `hello@agentsplit.net`.
 - Leaving or removing a member keeps their bookkeeping identity and history.
 - A revoked API key is deleted. A revoked OAuth connection keeps a revoked marker; its tokens and consent are deleted.
 - Unattached agent uploads are deleted after 25 hours.
-- A person deletes their account in Settings, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net` from the account's address, and the operator deletes the account within 30 days (DEPLOYMENT.md, Account deletion). Deletion refuses while the person is the only admin of a group with other members. The account keeps its row with the name "Deleted person"; its email, image, Google and Apple links, the encrypted Apple token, sessions, API keys, OAuth tokens, consents and connections are removed, and its memberships end. After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token, the person is told how to stop Sign in with Apple in their Apple Account settings. Expenses, payers, shares, receipts and the history stay, so the other members' balances do not change, and every view shows the person as "Deleted person". A later sign-in with the same Google or Apple account creates a new, empty account.
+- A person deletes their account on the Account page, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net` from the account's address, and the operator deletes the account within 30 days (DEPLOYMENT.md, Account deletion). Deletion refuses while the person is the only admin of a group with other members. The account keeps its row with the name "Deleted person"; its email, image, Google and Apple links, the encrypted Apple token, sessions, API keys, OAuth tokens and consents are removed, its OAuth connections keep a revoked marker, and its memberships end. After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token, the person is told how to stop Sign in with Apple in their Apple Account settings. Expenses, payers, shares, receipts and the history stay, so the other members' balances do not change, and balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports. A later sign-in with the same Google or Apple account creates a new, empty account.
+- Invitations keep the name and email address supplied by the inviter. Group admins can see these details on pending invitations. Ungrouped expenses keep participant email addresses. A saved response to another member’s request can still include these details.
 - People see and export their data with each group's CSV, JSON and receipt ZIP downloads, or ask the operator for a copy.
 - Local backups are kept for 60 days. restic keeps hourly, daily, weekly and 3 monthly snapshots of them, so deleted data can stay in an encrypted backup for up to about five months.
 
@@ -82,4 +83,4 @@ The contact address is `hello@agentsplit.net`.
 
 ## Limits
 
-Connected agent providers process the data that a user authorizes them to read. Keep API keys in private client configuration, never in prompts or group notes. The operator, Google Cloud, Cloudflare, Google sign-in, Sign in with Apple and agent providers each have their own administrative access and privacy rules. See [AUTH.md](AUTH.md) for the account flow.
+Connected agent providers process the data that a user authorizes them to read. A member's agent reads what that member can read in a group, including the other members' names and email addresses. Keep API keys in private client configuration, never in prompts or group notes. The operator, Google Cloud, Cloudflare, Google sign-in, Sign in with Apple and agent providers each have their own administrative access and privacy rules. See [AUTH.md](AUTH.md) for the account flow.

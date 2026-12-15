@@ -90,3 +90,131 @@ describe.each([
     for (const sentence of sentences) expect(text).toContain(sentence)
   })
 })
+
+// Apple's guideline 5.1.1(i) asks the privacy page to name who else handles the
+// data. The page is the short version of PRIVACY.md, so it states the same
+// processors, what deletion keeps, and the same longest backup retention. A
+// change to one of these in PRIVACY.md fails here until the page agrees.
+describe('the Privacy page', () => {
+  // Each source without its comments, so that a comment cannot satisfy a check, and with its line breaks as spaces.
+  const page = read('src/client/routes/privacy.tsx')
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    .replace(/\s+/g, ' ')
+  const profile = read('PRIVACY.md').replace(/<!--[\s\S]*?-->/g, '')
+  const section = (heading: string) => profile.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
+
+  /** Each row of PRIVACY.md's Processors table, as service and duty, and the words that state it on the page. */
+  const PROCESSORS: { service: string; duty: string; onPage: string }[] = [
+    { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud runs the server and its database.' },
+    {
+      service: 'Cloudflare',
+      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. Cloudflare uses network data to secure and improve its service.',
+      onPage: 'Cloudflare carries every request and stores the receipt images. Cloudflare also forwards messages sent to our contact address. Cloudflare uses network data to secure and improve its service.',
+    },
+    { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'from Google or Apple sign-in' },
+    {
+      service: 'Sign in with Apple',
+      duty: 'Authenticates people with `name` and `email`. AgentSplit asks it to revoke the sign-in when the account is deleted.',
+      onPage: 'deletion also asks Apple to end Sign in with Apple.',
+    },
+  ]
+
+  it('states every row of the Processors table of PRIVACY.md', () => {
+    const lines = section('Processors').split('\n')
+    const start = lines.findIndex((line) => line.startsWith('| ---'))
+    const end = lines.findIndex((line, i) => i > start && !line.startsWith('|'))
+    const rows = lines.slice(start + 1, end).map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
+    expect(rows).toEqual(PROCESSORS.map(({ service, duty }) => [service, duty]))
+    for (const { onPage } of PROCESSORS) expect(page).toContain(onPage)
+  })
+
+  /** Each disclosure as PRIVACY.md states it in one section, and as the page states it, in full. */
+  const DISCLOSURES: { what: string; heading: string; inProfile: string[]; onPage: string[] }[] = [
+    {
+      what: 'which contact details an invitation stores',
+      heading: 'What is stored',
+      inProfile: ['invitations (participant name, email, hashed token, expiry)'],
+      onPage: ['Invitations can keep your name and email address.'],
+    },
+    {
+      what: 'where contact details can remain after deletion',
+      heading: 'Retention',
+      inProfile: [
+        'Invitations keep the name and email address supplied by the inviter.',
+        'Ungrouped expenses keep participant email addresses.',
+        'A saved response to another member’s request can still include these details.',
+      ],
+      onPage: [
+        'Invitations can keep your name and email address. Ungrouped expenses keep participant email addresses.',
+        'Another member who retries a request can get a saved response with your earlier details.',
+      ],
+    },
+    {
+      what: 'what a member’s agent can read',
+      heading: 'Limits',
+      inProfile: [
+        "Connected agent providers process the data that a user authorizes them to read. A member's agent reads what that member can read in a group, including the other members' names and email addresses.",
+        'agent providers each have their own administrative access and privacy rules.',
+      ],
+      onPage: [
+        'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses. Each agent’s provider applies its own privacy terms.',
+      ],
+    },
+    {
+      what: 'what account deletion does and keeps',
+      heading: 'Retention',
+      inProfile: [
+        'After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token,',
+        'Expenses, payers, shares, receipts and the history stay, so the other members\' balances do not change, and balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
+      ],
+      onPage: [
+        'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
+      ],
+    },
+    {
+      what: 'that the stored sign-in tokens are encrypted',
+      heading: 'What is stored',
+      inProfile: [
+        'for Apple, a refresh token encrypted with `BETTER_AUTH_SECRET`',
+        'a Google refresh token only where an earlier Google sign-in left one, encrypted the same way and never used;',
+      ],
+      onPage: ['We encrypt the Google and Apple sign-in tokens that we store.'],
+    },
+    {
+      what: 'what the other members see',
+      heading: 'Who can see what',
+      inProfile: ["Members can see the group's ledger, receipts, activity history, and the other members' names and email addresses."],
+      onPage: ['Members of your groups see your name, email address and what you add to those groups.'],
+    },
+    {
+      what: 'the network details of sessions and sign-in counters',
+      heading: 'What is stored',
+      inProfile: [
+        'sessions, each with the IP address (for IPv6, its network prefix) and user agent of the request that started it, when available.',
+        "Per IP address (for IPv6, its network prefix) and route: Better Auth's counters for sign-in",
+      ],
+      onPage: [
+        'With each session we record your IP address or network prefix and browser or app details, when available.',
+        'the server counts sign-in requests per IP address or network prefix to limit abuse.',
+      ],
+    },
+  ]
+
+  it.each(DISCLOSURES)('states $what, as PRIVACY.md does', ({ heading, inProfile, onPage }) => {
+    for (const sentence of inProfile) expect(section(heading)).toContain(sentence)
+    for (const sentence of onPage) expect(page).toContain(sentence)
+  })
+
+  it('explains the limits of account deletion before confirmation on the web', () => {
+    const settings = read('src/client/routes/settings.index.tsx').replace(/\s+/g, ' ')
+    expect(settings).toContain('You leave every group and your agents lose access.')
+    expect(settings).toContain('Some records can still contain your name or email address.')
+    expect(settings).not.toContain('agent connections are deleted')
+  })
+
+  it('states how long backups keep deleted data, as PRIVACY.md does', () => {
+    const retention = /deleted data can stay in an encrypted backup for (up to about \w+ months)\./.exec(section('Retention'))?.[1]
+    expect(retention).toBeDefined()
+    expect(page).toContain(`Deleted data can stay in encrypted backups for ${retention}.`)
+  })
+})
