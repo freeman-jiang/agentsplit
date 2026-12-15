@@ -108,8 +108,8 @@ describe('the Privacy page', () => {
     { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud runs the server and its database.' },
     {
       service: 'Cloudflare',
-      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`.',
-      onPage: 'Cloudflare carries every request and stores the receipt images.',
+      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. Cloudflare uses network data to secure and improve its service.',
+      onPage: 'Cloudflare carries every request and stores the receipt images. Cloudflare also forwards messages sent to our contact address. Cloudflare uses network data to secure and improve its service.',
     },
     { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'from Google or Apple sign-in' },
     {
@@ -130,6 +130,12 @@ describe('the Privacy page', () => {
 
   /** Each disclosure as PRIVACY.md states it in one section, and as the page states it, in full. */
   const DISCLOSURES: { what: string; heading: string; inProfile: string[]; onPage: string[] }[] = [
+    {
+      what: 'which contact details an invitation stores',
+      heading: 'What is stored',
+      inProfile: ['invitations (participant name, email, hashed token, expiry)'],
+      onPage: ['Invitations can keep your name and email address.'],
+    },
     {
       what: 'where contact details can remain after deletion',
       heading: 'Retention',

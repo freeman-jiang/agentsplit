@@ -33,7 +33,7 @@ function Privacy() {
         </li>
         <li>
           <strong>Who processes it.</strong> Google Cloud runs the server and its database. Cloudflare carries every request and stores the
-          receipt images. Cloudflare also forwards messages sent to our contact address. It uses network data to secure and improve
+          receipt images. Cloudflare also forwards messages sent to our contact address. Cloudflare uses network data to secure and improve
           its service. Group members can connect AI agents that read the group data available to them, including other members’
           names and email addresses. Each agent’s provider applies its own privacy terms.
         </li>
