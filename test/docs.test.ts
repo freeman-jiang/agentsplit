@@ -95,21 +95,38 @@ describe.each([
 // data. The page is the short version of PRIVACY.md, so it names the same
 // processors and the same longest backup retention.
 describe('the Privacy page', () => {
+  // The page's source without its comments, so that a comment cannot satisfy a check, and with its line breaks as spaces.
   const page = read('src/client/routes/privacy.tsx')
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    .replace(/\s+/g, ' ')
   const profile = read('PRIVACY.md')
+  const section = (heading: string) => profile.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? ''
 
-  it.each([
-    { onPage: 'Google Cloud', inProfile: 'Google Cloud' },
-    { onPage: 'Cloudflare', inProfile: 'Cloudflare' },
-    { onPage: 'AI agent', inProfile: 'agent provider' },
-  ])('names $onPage, as PRIVACY.md does', ({ onPage, inProfile }) => {
-    expect(profile).toContain(inProfile)
-    expect(page).toContain(onPage)
+  /** Each row of PRIVACY.md's Processors table, and the words that name it on the page. */
+  const NAMED_ON_PAGE: Record<string, string> = {
+    'Google Cloud': 'Google Cloud runs the server and its database.',
+    Cloudflare: 'Cloudflare carries every request and stores the receipt images.',
+    'Google sign-in': 'from Google or Apple sign-in',
+    'Sign in with Apple': 'from Google or Apple sign-in',
+  }
+
+  it('names every processor in the Processors table of PRIVACY.md', () => {
+    const rows = section('Processors')
+      .split('\n')
+      .filter((line) => line.startsWith('| ') && !line.startsWith('| Service') && !line.startsWith('| ---'))
+      .map((line) => line.split('|')[1]?.trim() ?? '')
+    expect(rows).toEqual(Object.keys(NAMED_ON_PAGE))
+    for (const name of rows) expect(page).toContain(NAMED_ON_PAGE[name] ?? name)
+  })
+
+  it('names the providers of connected agents, as PRIVACY.md does', () => {
+    expect(section('Limits')).toContain('Connected agent providers process the data that a user authorizes them to read.')
+    expect(page).toContain('An AI agent that you connect')
   })
 
   it('states how long backups keep deleted data, as PRIVACY.md does', () => {
-    const retention = 'up to about five months'
-    expect(profile).toContain(retention)
-    expect(page).toContain(retention)
+    const retention = /deleted data can stay in an encrypted backup for (up to about \w+ months)\./.exec(section('Retention'))?.[1]
+    expect(retention).toBeDefined()
+    expect(page).toContain(`Deleted data can stay in encrypted backups for ${retention}.`)
   })
 })
