@@ -60,8 +60,12 @@ struct Failure: LocalizedError, Equatable {
     var published: ((PublishedBuilds) -> Void)?
     private let http: URLSession
     private var next = 0
-    /// The calls that the next POST sends: each one's ID, its encoded request, and where its answer body goes.
-    private var queue: [(id: String, request: Data, answer: CheckedContinuation<Data, any Error>)] = []
+    /// The calls that the next POST sends: each one's ID and encoded request.
+    private var queue: [(id: String, request: Data)] = []
+    /// Where the answer body of each call goes, from its queueing until its POST answers or its caller stops waiting.
+    private var waiting: [String: CheckedContinuation<Data, any Error>] = [:]
+    /// The number of the current batch window, so a window's timer sends only its own batch.
+    private var window = 0
     /// BATCH_WINDOW_MS in src/client/rpc.ts.
     private static let batchWindow: Duration = .milliseconds(5)
     /// MAX_RPC_BATCH in src/server/main/app.ts: the server refuses a POST with more calls.
@@ -159,9 +163,6 @@ struct Failure: LocalizedError, Equatable {
         let data: Data
         do {
             data = try await send(id: id, request: JSONEncoder().encode(Request(id: id, tag: P.tag, payload: payload)))
-            // The POST is shared, so it runs on when one caller stops waiting; a cancelled call still
-            // ends as it did with a POST of its own, without an answer, so no stale answer reaches a screen.
-            try Task.checkCancellation()
         } catch {
             throw Failure.describe(nil, write: write)
         }
@@ -182,7 +183,11 @@ struct Failure: LocalizedError, Equatable {
         case .success(let value):
             let currencies = seen.values(of: Api.CurrencyCode.self)
             // reference.get is where the app learns currencies, so its own answer is not checked.
-            if !currencies.isEmpty, P.tag != Api.Rpc.ReferenceGet.tag { try await unknownCurrencies?(currencies) }
+            if !currencies.isEmpty, P.tag != Api.Rpc.ReferenceGet.tag {
+                try await unknownCurrencies?(currencies)
+                // Learning waits for another read; a caller that stopped waiting meanwhile gets no answer.
+                if Task.isCancelled { throw Failure.describe(nil, write: write) }
+            }
             return value
         case .failure(let declared):
             let failure = Failure.describe(declared, write: write)
@@ -196,23 +201,37 @@ struct Failure: LocalizedError, Equatable {
     }
 
     /// Queues one encoded call for the next POST and returns that POST's answer body. The first call
-    /// of a batch starts the batch window; a full batch goes at once.
+    /// of a batch starts the batch window; a full batch goes at once. A caller that stops waiting gets
+    /// no answer at once, as with a POST of its own, so a stale answer cannot replace a newer one.
     private func send(id: String, request: Data) async throws -> Data {
-        try await withCheckedThrowingContinuation { answer in
-            queue.append((id: id, request: request, answer: answer))
-            if queue.count == Self.batchLimit {
-                flush()
-            } else if queue.count == 1 {
-                Task {
-                    try? await Task.sleep(for: Self.batchWindow)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { answer in
+                waiting[id] = answer
+                queue.append((id: id, request: request))
+                if queue.count == Self.batchLimit {
                     flush()
+                } else if queue.count == 1 {
+                    let mine = window
+                    Task {
+                        try? await Task.sleep(for: Self.batchWindow)
+                        if window == mine { flush() }
+                    }
                 }
             }
+        } onCancel: {
+            Task { @MainActor in self.stopWaiting(id) }
         }
     }
 
-    /// Sends the queued calls as one POST, and gives each call the answer body, or the error when no answer came.
+    /// Ends call `id` without its answer. A call already in a POST stays in it; its answer is dropped.
+    private func stopWaiting(_ id: String) {
+        queue.removeAll { $0.id == id }
+        waiting.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+
+    /// Sends the queued calls as one POST, and gives each call that still waits the answer body, or the error when no answer came.
     private func flush() {
+        window += 1
         let batch = queue
         queue = []
         guard !batch.isEmpty else { return }
@@ -227,9 +246,9 @@ struct Failure: LocalizedError, Equatable {
                 guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
                 // Only an answer of the RPC handler publishes the builds; a maintenance page or a proxy error says nothing about them.
                 published?(PublishedBuilds(response))
-                for call in batch { call.answer.resume(returning: body) }
+                for call in batch { waiting.removeValue(forKey: call.id)?.resume(returning: body) }
             } catch {
-                for call in batch { call.answer.resume(throwing: error) }
+                for call in batch { waiting.removeValue(forKey: call.id)?.resume(throwing: error) }
             }
         }
     }

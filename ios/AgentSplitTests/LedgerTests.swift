@@ -16,6 +16,8 @@ final class RecordedServer: URLProtocol {
     nonisolated(unsafe) static var answers: [String: String] = [:]
     /// Extra headers of every answer, such as the builds that the server publishes.
     nonisolated(unsafe) static var headers: [String: String] = [:]
+    /// When set, each answer waits for a signal after its request is recorded, as a slow server does.
+    nonisolated(unsafe) static var gate: DispatchSemaphore?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -35,6 +37,7 @@ final class RecordedServer: URLProtocol {
             request.httpBody = body
         }
         Self.requests.append(request)
+        Self.gate?.wait()
         do {
             guard let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]], !calls.isEmpty else { throw URLError(.badURL) }
             let answers = try calls.flatMap { call -> [[String: Any]] in
@@ -71,6 +74,7 @@ final class RecordedServer: URLProtocol {
         RecordedServer.requests = []
         RecordedServer.answers = [:]
         RecordedServer.headers = [:]
+        RecordedServer.gate = nil
         client = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self])
     }
 
@@ -133,16 +137,28 @@ final class RecordedServer: URLProtocol {
         XCTAssertEqual(RecordedServer.requests.count, 2)
     }
 
-    /// A call whose caller stopped waiting ends without its answer, as it did with a POST of its own,
-    /// so a stale page cannot replace a newer one; the other calls of its POST still get theirs.
-    func testACancelledCallGetsNoAnswer() async throws {
+    /// A call whose caller stopped waiting ends at once without its answer, as it did with a POST of
+    /// its own, so a stale answer cannot later replace a newer one; the other call of its POST still
+    /// gets its answer when the server answers.
+    func testACancelledCallEndsAtOnceAndItsPostStillAnswers() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        RecordedServer.gate = gate
+        // Without the fix the cancelled call waits for the server, so open the gate later to end the test.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { gate.signal() }
         let cancelled = Task { try await client.call(Api.Rpc.SessionMe.self) }
-        async let reference = client.call(Api.Rpc.ReferenceGet.self)
+        let sibling = Task { try await client.call(Api.Rpc.ReferenceGet.self) }
+        for _ in 0..<300 where RecordedServer.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let calls = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(RecordedServer.requests.first?.httpBody)) as? [[String: Any]])
+        XCTAssertEqual(calls.count, 2, "Both calls share the POST that the server holds")
+        let stopped = ContinuousClock.now
         cancelled.cancel()
         let result = await cancelled.result
+        XCTAssertLessThan(ContinuousClock.now - stopped, .seconds(1), "The cancelled call waited for the server")
         XCTAssertThrowsError(try result.get())
-        let read = try await reference
+        gate.signal()
+        let read = try await sibling.value
         XCTAssertTrue(read.currencies.contains { $0.code == .usd })
+        RecordedServer.gate = nil
     }
 
     /// Every request names this build, so the server can count it and refuse it once it is too old.
