@@ -107,13 +107,11 @@ import SwiftUI
 
     private func start(cookie: String) async throws {
         let client = makeClient(cookie: cookie)
-        let me = try await client.call(Api.Rpc.SessionMe.self)
-        guard let me else {
+        guard let (me, reference) = try await client.startSession() else {
             try clearSaved()
             state = .signedOut("Your session ended. Sign in again.")
             return
         }
-        let reference = try await client.call(Api.Rpc.ReferenceGet.self)
         Self.register(reference)
         client.signedOut = { [weak self] in self?.ended() }
         self.client = client

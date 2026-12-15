@@ -21,15 +21,15 @@ struct GroupScreen: View {
     let groupId: String
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
-    private enum Tab: String, CaseIterable { case expenses = "Expenses", payments = "Payments", balances = "Balances", log = "Log" }
-    @State private var tab = Tab.expenses
+    @State private var tab = GroupTab.expenses
+    @State private var first: Client.FirstPage?
     @State private var group: Api.Group?
     @State private var balances: [Api.CurrencyBalances] = []
     @State private var failure: String?
     @State private var editor: EditorTarget?
     @State private var settings = false
     @State private var stats = false
-    private struct Reload: Equatable { let changes: Int; let tab: Tab }
+    private struct Reload: Equatable { let changes: Int; let tab: GroupTab }
     private var current: Reload { Reload(changes: app.changes, tab: tab) }
     /// The number of the newest read, and of the read that the screen shows. Only the newest read's answer
     /// is shown, and a suggestion records only while no newer read runs.
@@ -40,7 +40,7 @@ struct GroupScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 17) {
                 Picker("View", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
+                    ForEach(GroupTab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("tabs")
                 if let failure {
                     Retry(message: failure) { Task { await load() } }
@@ -49,16 +49,16 @@ struct GroupScreen: View {
                     switch tab {
                     case .expenses:
                         header("Expenses", action: "Add expense") { editor = .newExpense }
-                        EntryList(group: group, kind: nil, open: open)
+                        EntryList(group: group, first: $first, kind: nil, open: open)
                     case .payments:
                         Settlements(group: group, balances: balances, ready: shown == started) { transfer, currency in editor = .newPayment(transfer, currency) }
                         header("Payments", action: "Record payment") { editor = .newPayment(nil, nil) }
-                        EntryList(group: group, kind: .payment, open: open)
+                        EntryList(group: group, first: $first, kind: .payment, open: open)
                     case .balances:
                         Settlements(group: group, balances: balances, ready: shown == started) { transfer, currency in editor = .newPayment(transfer, currency) }
                         BalanceTable(group: group, balances: balances)
                     case .log:
-                        ActivityLog(group: group)
+                        ActivityLog(group: group, first: $first)
                     }
                 } else {
                     ProgressView("Loading group…").frame(maxWidth: .infinity).padding(.top, 50)
@@ -101,13 +101,15 @@ struct GroupScreen: View {
     private func load() async {
         started += 1
         let read = started
+        let key = current
+        // Once mounted, the selected list runs its own refresh alongside this read.
+        let opening = group == nil || failure != nil
         do {
-            async let loaded = app.client.call(Api.Rpc.GroupsGet.self, .init(groupId: groupId))
-            async let sums = app.client.call(Api.Rpc.BalancesList.self, .init(groupId: groupId))
-            let (current, totals) = try await (loaded, sums)
-            guard read == started else { return }
-            group = current
-            balances = totals.currencies
+            let (loaded, totals, page) = try await app.client.group(groupId, opening: opening ? key.tab : nil)
+            guard read == started, !Task.isCancelled, key == current else { return }
+            group = loaded
+            balances = totals
+            first = page
             shown = read
             failure = nil
         } catch let described as Failure where described.gone {
@@ -151,6 +153,7 @@ struct EntryLink: Hashable { let id: String }
 /// A page-by-page list of a group's expenses, newest first, with search.
 private struct EntryList: View {
     let group: Api.Group
+    @Binding var first: Client.FirstPage?
     let kind: Api.ExpenseKind?
     let open: (String) -> EntryLink
     @Environment(AppState.self) private var app
@@ -212,11 +215,8 @@ private struct EntryList: View {
     private struct Key: Equatable { let search: String; let changes: Int }
 
     private func load(reset: Bool) async {
-        var filter = Api.ExpenseFilter(sort: .date)
-        if !search.isEmpty { filter.search = search }
-        if let kind { filter.kind = kind }
         // A later page waits for the load before it, and a reset drops the page after the old list at once.
-        guard let request = reset ? Api.Rpc.ExpensesList.Payload(groupId: group.id, filter: filter, limit: Limits.expensePage) : loading ? nil : next else { return }
+        guard let request = reset ? Api.Rpc.ExpensesList.Payload.first(groupId: group.id, kind: kind, search: search) : loading ? nil : next else { return }
         if reset {
             generation += 1
             next = nil
@@ -225,7 +225,9 @@ private struct EntryList: View {
         loading = true
         defer { if mine == generation { loading = false } }
         do {
-            let page = try await app.client.call(Api.Rpc.ExpensesList.self, request)
+            let opening = first
+            first = nil
+            let page = try await app.client.entries(request, first: opening)
             guard mine == generation, !Task.isCancelled else { return }
             let prior = reset ? [] : rows
             let seen = Set(prior.map(\.id))
@@ -426,6 +428,7 @@ private struct BalanceTable: View {
 /// The group Log: every change, newest first, in date groups (the web's Log tab).
 struct ActivityLog: View {
     let group: Api.Group
+    @Binding var first: Client.FirstPage?
     @Environment(AppState.self) private var app
     @State private var activities: [Api.Activity] = []
     @State private var lines: [Bridge.Calls.Activities.OutputItem] = []
@@ -501,8 +504,10 @@ struct ActivityLog: View {
         loading = true
         defer { if mine == generation { loading = false } }
         do {
-            let page = try await app.client.call(Api.Rpc.HistoryActivities.self, request)
-            guard mine == generation else { return }
+            let opening = first
+            first = nil
+            let page = try await app.client.activities(request, first: opening)
+            guard mine == generation, !Task.isCancelled else { return }
             activities = (reset ? [] : activities) + page.activities
             lines = try Ledger.run(Bridge.Calls.Activities.self, activities.map {
                 .init(id: $0.id, time: $0.time, type: $0.type, actorName: $0.actorName, data: $0.data,
@@ -511,7 +516,7 @@ struct ActivityLog: View {
             next = Self.request(after: page, of: request)
             failure = nil
         } catch {
-            if mine == generation { failure = error.localizedDescription }
+            if mine == generation, !Task.isCancelled { failure = error.localizedDescription }
         }
     }
 }

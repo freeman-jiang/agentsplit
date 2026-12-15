@@ -188,6 +188,7 @@ struct GroupSettings: View {
 
     /// Reads the group for the people list; the settings draft stays as typed.
     private func refresh() async {
+        app.changed()
         do {
             details = try await app.client.call(Api.Rpc.GroupsDetails.self, .init(groupId: groupId))
         } catch {
@@ -203,9 +204,11 @@ struct GroupSettings: View {
         defer { busy = false }
         var thrown: (any Error)?
         do { try await work() } catch { thrown = error }
-        if let thrown { failure = (thrown as? Failure) ?? Failure.describe(nil, write: false) }
+        if let thrown {
+            failure = (thrown as? Failure) ?? Failure.describe(nil, write: false)
+            app.changed()
+        }
         app.feel(.of(error: thrown))
-        app.changed()
     }
 
     private func saveSettings(_ details: Api.GroupDetails) async {
@@ -214,6 +217,7 @@ struct GroupSettings: View {
             let result = try await app.client.call(Api.Rpc.GroupsUpdate.self, .init(groupId: details.id, expectedRevision: draft.revision, idempotencyKey: newIdempotencyKey(),
                 changes: .init(name: draft.name, information: draft.information, defaultCurrency: draft.currency)))
             saved = true
+            app.changed()
             // The read after the save can fail; the next save still names the revision this one made.
             var fresh: Api.GroupDetails?
             do {
@@ -281,6 +285,7 @@ struct GroupSettings: View {
     private func leave(_ details: Api.GroupDetails) async {
         await run {
             _ = try await app.client.call(Api.Rpc.GroupsAccess.self, .init(idempotencyKey: newIdempotencyKey(), request: .leave(.init(groupId: details.id))))
+            app.changed()
             dismiss()
         }
     }

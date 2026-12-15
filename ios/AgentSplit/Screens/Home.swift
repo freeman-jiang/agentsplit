@@ -98,15 +98,13 @@ struct Home: View {
         refreshing = true
         defer { if read == reads { refreshing = false } }
         do {
-            async let directory = app.client.call(Api.Rpc.GroupsDirectory.self, .init(offset: 0))
-            async let balances = app.client.call(Api.Rpc.FeedBalances.self)
-            let (groups, account) = try await (directory, balances)
-            guard read == reads else { return }
+            let (groups, account) = try await app.client.home(changes: app.changes)
+            guard read == reads, !Task.isCancelled else { return }
             self.directory = groups
             self.account = account
             failure = nil
         } catch {
-            guard read == reads else { return }
+            guard read == reads, !Task.isCancelled else { return }
             failure = error.localizedDescription
         }
     }

@@ -58,6 +58,7 @@ struct Failure: LocalizedError, Equatable {
     /// Called with the builds that each RPC answer publishes, so the app learns a new
     /// minimum from any call (Session.published).
     var published: ((PublishedBuilds) -> Void)?
+    var firstHome: HomeRead?
     private let http: URLSession
     private var next = 0
     /// The calls that the next POST sends: each one's ID and encoded request.
@@ -161,14 +162,26 @@ struct Failure: LocalizedError, Equatable {
 
     /// Runs one procedure. Throws a Failure; `write` picks the text when no answer came back.
     func call<P: RpcProcedure>(_ procedure: P.Type, _ payload: P.Payload, write: Bool = false) async throws -> P.Success {
+        try await decode(prepare(procedure, payload), write: write)
+    }
+
+    /// Keep the wire reply until the screen can check its currencies and session.
+    struct Reply<P: RpcProcedure>: Sendable {
+        let payload: P.Payload
+        fileprivate let id: String
+        fileprivate let data: Data?
+    }
+
+    func prepare<P: RpcProcedure>(_ procedure: P.Type, _ payload: P.Payload) async -> Reply<P> {
         next += 1
         let id = String(next)
-        let data: Data
-        do {
-            data = try await send(id: id, request: JSONEncoder().encode(Request(id: id, tag: P.tag, payload: payload)))
-        } catch {
-            throw Failure.describe(nil, write: write)
-        }
+        let data = try? await send(id: id, request: JSONEncoder().encode(Request(id: id, tag: P.tag, payload: payload)))
+        return Reply(payload: payload, id: id, data: data)
+    }
+
+    func decode<P: RpcProcedure>(_ reply: Reply<P>, write: Bool = false) async throws -> P.Success {
+        guard let data = reply.data else { throw Failure.describe(nil, write: write) }
+        let id = reply.id
         // The answer can come before the cancellation ends the wait; a caller that stopped waiting still gets no answer.
         if Task.isCancelled { throw Failure.describe(nil, write: write) }
         let answer: Answer<P.Success>
