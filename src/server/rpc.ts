@@ -1,7 +1,7 @@
 // The RPC side of a call: the session check once per call, then the domain
 // work through src/server/calls.ts. The handlers in src/server/handlers/ use
 // `read`, `write` and `publicRead`.
-import { Cause, Context, Effect, Layer, Option } from 'effect'
+import { Cause, Context, Effect, Layer, Option, Semaphore } from 'effect'
 import { RpcMiddleware } from 'effect/rpc'
 import { AgentSplitApi, Invalid, Unauthorized, Unavailable } from '../shared/api'
 import { UPDATE_REQUIRED, type Builds } from '../shared/clients'
@@ -95,6 +95,21 @@ function requestPrincipal(data: { request: RpcRequest['Service']; cookie: string
   return principal
 }
 
+/**
+ * One permit per HTTP request: its calls share one database connection, so they
+ * run one after another. Two writes at once on one connection would share one
+ * transaction, and a failing write would roll back the other. Other requests
+ * keep their own connections and run in parallel.
+ */
+const serial = new WeakMap<RpcRequest['Service'], Semaphore.Semaphore>()
+function requestSerial(request: RpcRequest['Service']): Semaphore.Semaphore {
+  const found = serial.get(request)
+  if (found) return found
+  const made = Semaphore.makeUnsafe(1)
+  serial.set(request, made)
+  return made
+}
+
 export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
   Effect.gen(function* () {
     const config = yield* AppConfig
@@ -108,21 +123,28 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
           return yield* Effect.fail(new Unavailable({ message: UNAVAILABLE }))
         }
         const { db, defer } = request.value
-        const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
-        // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
-        const client = clientOf(headers as Record<string, string | undefined>)
-        const principal = yield* Effect.tryPromise({
-          try: () => requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
-          catch: (error) => {
-            console.error(`${call.name}: the session check failed`, { requestId: call.requestId }, error)
-            return new Unavailable({ message: UNAVAILABLE })
-          },
-        })
-        // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
-        if (client && principal) clients.census.count(client)
-        return yield* effect.pipe(
-          Effect.provideService(CurrentCall, { db, call, principal, client, ...(defer ? { defer } : {}) }),
-          Effect.tapCause((cause) => logFailure({ call, cause })),
+        // The session check and the call hold the request's permit: both use its connection.
+        return yield* Semaphore.withPermit(
+          requestSerial(request.value),
+          Effect.gen(function* () {
+            const cookie = (headers as Record<string, string | undefined>)['cookie'] ?? null
+            // The one reader of the client headers on RPC: an app's build is counted here and refused in `signedIn`.
+            const client = clientOf(headers as Record<string, string | undefined>)
+            const principal = yield* Effect.tryPromise({
+              try: () =>
+                requestPrincipal({ request: request.value, cookie, check: () => sessionPrincipal(db, { cookie, secret: config.secret, baseUrl: config.baseUrl }) }),
+              catch: (error) => {
+                console.error(`${call.name}: the session check failed`, { requestId: call.requestId }, error)
+                return new Unavailable({ message: UNAVAILABLE })
+              },
+            })
+            // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
+            if (client && principal) clients.census.count(client)
+            return yield* effect.pipe(
+              Effect.provideService(CurrentCall, { db, call, principal, client, ...(defer ? { defer } : {}) }),
+              Effect.tapCause((cause) => logFailure({ call, cause })),
+            )
+          }),
         )
       })
   }),
