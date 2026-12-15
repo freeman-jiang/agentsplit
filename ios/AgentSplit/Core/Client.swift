@@ -66,15 +66,16 @@ struct Failure: LocalizedError, Equatable {
     private var waiting: [String: CheckedContinuation<Data, any Error>] = [:]
     /// The number of the current batch window, so a window's timer sends only its own batch.
     private var window = 0
-    /// BATCH_WINDOW_MS in src/client/rpc.ts.
-    private static let batchWindow: Duration = .milliseconds(5)
+    /// How long the first call of a batch waits for others: BATCH_WINDOW_MS in src/client/rpc.ts.
+    private let batchWindow: Duration
     /// MAX_RPC_BATCH in src/server/main/app.ts: the server refuses a POST with more calls.
     private static let batchLimit = 32
 
-    /// `protocols`: URL protocols that answer before the network, for tests.
-    init(base: URL, cookie: String, protocols: [AnyClass] = []) {
+    /// `protocols`: URL protocols that answer before the network, and `batchWindow`: a longer window, for tests.
+    init(base: URL, cookie: String, protocols: [AnyClass] = [], batchWindow: Duration = .milliseconds(5)) {
         self.base = base
         self.cookie = cookie
+        self.batchWindow = batchWindow
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = protocols + (configuration.protocolClasses ?? [])
         // The app sends its one cookie itself and keeps no cookie jar.
@@ -213,7 +214,7 @@ struct Failure: LocalizedError, Equatable {
                 } else if queue.count == 1 {
                     let mine = window
                     Task {
-                        try? await Task.sleep(for: Self.batchWindow)
+                        try? await Task.sleep(for: batchWindow)
                         if window == mine { flush() }
                     }
                 }

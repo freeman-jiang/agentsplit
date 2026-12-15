@@ -11,7 +11,14 @@ struct Recorded<Value: Decodable>: Decodable {
 }
 
 final class RecordedServer: URLProtocol {
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// The requests in their order of arrival. The URL loading thread adds them while a test reads
+    /// them on the main actor, so a lock guards them.
+    static var requests: [URLRequest] {
+        get { lock.withLock { recorded } }
+        set { lock.withLock { recorded = newValue } }
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var recorded: [URLRequest] = []
     /// The answer for a tag, when a test wants another one than the recorded success.
     nonisolated(unsafe) static var answers: [String: String] = [:]
     /// Extra headers of every answer, such as the builds that the server publishes.
@@ -36,7 +43,7 @@ final class RecordedServer: URLProtocol {
             stream.close()
             request.httpBody = body
         }
-        Self.requests.append(request)
+        Self.lock.withLock { Self.recorded.append(request) }
         Self.gate?.wait()
         do {
             guard let calls = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [[String: Any]], !calls.isEmpty else { throw URLError(.badURL) }
@@ -159,6 +166,34 @@ final class RecordedServer: URLProtocol {
         let read = try await sibling.value
         XCTAssertTrue(read.currencies.contains { $0.code == .usd })
         RecordedServer.gate = nil
+    }
+
+    /// A caller that stops waiting gets no answer, also when its answer comes before the cancellation
+    /// ends its wait, so a stale answer cannot replace a newer one.
+    func testACallCancelledAsItsAnswerComesGetsNoAnswer() async throws {
+        var caller: Task<Api.Rpc.SessionMe.Success, any Error>?
+        // The client reports the answer's builds just before it gives the answer to its calls.
+        client.published = { _ in caller?.cancel() }
+        caller = Task { try await client.call(Api.Rpc.SessionMe.self) }
+        let result = try await XCTUnwrap(caller).result
+        XCTAssertThrowsError(try result.get(), "The cancelled call returned its answer")
+    }
+
+    /// A cancelled call that leaves the queue empty ends its batch window, so the next call waits a
+    /// full window for others, not only for the rest of the cancelled call's window.
+    func testTheCallAfterACancelledOneGetsAFullWindow() async throws {
+        let slow = Client(base: base, cookie: "better-auth.session_token=test", protocols: [RecordedServer.self], batchWindow: .milliseconds(400))
+        let cancelled = Task { try await slow.call(Api.Rpc.SessionMe.self) }
+        try await Task.sleep(for: .milliseconds(20))
+        cancelled.cancel()
+        _ = await cancelled.result
+        try await Task.sleep(for: .milliseconds(180))
+        // Its window ends at about 600 ms; the cancelled call's window ended at about 400 ms.
+        async let first = slow.call(Api.Rpc.SessionMe.self)
+        try await Task.sleep(for: .milliseconds(300))
+        async let second = slow.call(Api.Rpc.ReferenceGet.self)
+        _ = try await (first, second)
+        XCTAssertEqual(RecordedServer.requests.count, 1, "The call after the cancelled one went before its own window ended")
     }
 
     /// Every request names this build, so the server can count it and refuse it once it is too old.
