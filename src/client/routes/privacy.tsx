@@ -23,8 +23,8 @@ function Privacy() {
         <li>
           <strong>What we store.</strong> Your name, email address and account ID from Google or Apple sign-in, your Google profile image,
           and the groups, expenses and receipts that you add, with a history of who changed what, so that members can review changes.
-          With each session we record your IP address and browser or app details. We encrypt the Google and Apple sign-in tokens that we
-          store.
+          With each session we record your IP address or network prefix and browser or app details, when available. We encrypt the Google
+          and Apple sign-in tokens that we store.
         </li>
         <li>
           <strong>How we use it.</strong> Only to run AgentSplit. A session cookie keeps you signed in, and the server counts sign-in
@@ -33,15 +33,16 @@ function Privacy() {
         </li>
         <li>
           <strong>Who processes it.</strong> Google Cloud runs the server and its database. Cloudflare carries every request and stores the
-          receipt images. Both may process the data only to provide their service to us, under data processing terms that protect it as
-          this page does. An AI agent that you connect is your choice: it reads only what you allow, under its provider’s own privacy terms.
+          receipt images. Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and
+          improve its service. Group members can connect AI agents that read the group data available to them, including other members’
+          names and email addresses. Each agent’s provider applies its own privacy terms.
         </li>
         <li>
           <strong>Export or delete.</strong> On the web, export a group’s expenses and receipts from its Export menu, and revoke an
           agent’s access on the Account page. Delete your account on the Account page, or write to {contact} if you cannot sign in.
-          When it can, deletion also asks Apple to end Sign in with Apple. The expenses, receipts and history that
-          you were part of stay in their groups as “Deleted person”, so that balances stay correct. Deleted data can stay in encrypted
-          backups for up to about five months.
+          When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay
+          correct. Members see you as “Deleted person”, but saved history can still contain your original name. Deleted data can stay in
+          encrypted backups for up to about five months.
         </li>
         <li>
           <strong>Contact.</strong> {contact}

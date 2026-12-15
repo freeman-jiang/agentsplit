@@ -33,7 +33,10 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   for (const disclosure of [
     'Google Cloud runs the server and its database.',
     'Cloudflare carries every request and stores the receipt images.',
-    'An AI agent that you connect is your choice',
+    'Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and improve its service.',
+    'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses.',
+    'Each agent’s provider applies its own privacy terms.',
+    'Members see you as “Deleted person”, but saved history can still contain your original name.',
     'Deleted data can stay in encrypted backups for up to about five months.',
   ])
     await expect(page.getByText(disclosure)).toBeVisible()

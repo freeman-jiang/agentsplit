@@ -128,14 +128,26 @@ describe('the Privacy page', () => {
     for (const { onPage } of PROCESSORS) expect(page).toContain(onPage)
   })
 
-  it('names the providers of connected agents, as PRIVACY.md does', () => {
-    expect(section('Limits')).toContain('Connected agent providers process the data that a user authorizes them to read.')
-    expect(page).toContain('An AI agent that you connect is your choice')
+  it('says that members can connect agents that read other members’ details, as PRIVACY.md does', () => {
+    expect(section('Limits')).toContain(
+      "A member's agent reads what that member can read in a group, including the other members' names and email addresses.",
+    )
+    expect(page).toContain(
+      'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses. Each agent’s provider applies its own privacy terms.',
+    )
   })
 
-  it('states what account deletion keeps, as PRIVACY.md does', () => {
+  it('states what account deletion keeps, including the recorded name, as PRIVACY.md does', () => {
     expect(section('Retention')).toContain('Expenses, payers, shares, receipts and the history stay')
-    expect(page).toContain('The expenses, receipts and history that you were part of stay in their groups')
+    expect(section('Retention')).toContain('The saved revision snapshots and activity rows keep the name that they recorded.')
+    expect(page).toContain(
+      'Expenses, receipts and history stay, so that balances stay correct. Members see you as “Deleted person”, but saved history can still contain your original name.',
+    )
+  })
+
+  it('records the session network details, as PRIVACY.md does', () => {
+    expect(section('What is stored')).toContain('IP address (for IPv6, its network prefix) and user agent')
+    expect(page).toContain('With each session we record your IP address or network prefix and browser or app details, when available.')
   })
 
   it('states how long backups keep deleted data, as PRIVACY.md does', () => {
