@@ -36,7 +36,8 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
     'Both handle the data under their data processing agreements, and Cloudflare also uses network data to secure and improve its service.',
     'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses.',
     'Each agent’s provider applies its own privacy terms.',
-    'Members see you as “Deleted person”, but saved history can still contain your original name.',
+    'When it can, deletion also asks Apple to end Sign in with Apple.',
+    'Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
     'Deleted data can stay in encrypted backups for up to about five months.',
   ])
     await expect(page.getByText(disclosure)).toBeVisible()

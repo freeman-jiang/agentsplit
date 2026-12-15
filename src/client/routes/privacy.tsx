@@ -28,8 +28,8 @@ function Privacy() {
         </li>
         <li>
           <strong>How we use it.</strong> Only to run AgentSplit. A session cookie keeps you signed in, and the server counts sign-in
-          requests per IP address to limit abuse. Members of your groups see your name, email address and what you add to those groups. We
-          never sell your data or use it for ads.
+          requests per IP address or network prefix to limit abuse. Members of your groups see your name, email address and what you add
+          to those groups. We never sell your data or use it for ads.
         </li>
         <li>
           <strong>Who processes it.</strong> Google Cloud runs the server and its database. Cloudflare carries every request and stores the
@@ -41,8 +41,8 @@ function Privacy() {
           <strong>Export or delete.</strong> On the web, export a group’s expenses and receipts from its Export menu, and revoke an
           agent’s access on the Account page. Delete your account on the Account page, or write to {contact} if you cannot sign in.
           When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay
-          correct. Members see you as “Deleted person”, but saved history can still contain your original name. Deleted data can stay in
-          encrypted backups for up to about five months.
+          correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records
+          and exports. Deleted data can stay in encrypted backups for up to about five months.
         </li>
         <li>
           <strong>Contact.</strong> {contact}

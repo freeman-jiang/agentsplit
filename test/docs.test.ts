@@ -128,26 +128,48 @@ describe('the Privacy page', () => {
     for (const { onPage } of PROCESSORS) expect(page).toContain(onPage)
   })
 
-  it('says that members can connect agents that read other members’ details, as PRIVACY.md does', () => {
-    expect(section('Limits')).toContain(
-      "A member's agent reads what that member can read in a group, including the other members' names and email addresses.",
-    )
-    expect(page).toContain(
-      'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses. Each agent’s provider applies its own privacy terms.',
-    )
-  })
+  /** Each disclosure as PRIVACY.md states it in one section, and as the page states it, in full. */
+  const DISCLOSURES: { what: string; heading: string; inProfile: string[]; onPage: string[] }[] = [
+    {
+      what: 'what a member’s agent can read',
+      heading: 'Limits',
+      inProfile: [
+        "Connected agent providers process the data that a user authorizes them to read. A member's agent reads what that member can read in a group, including the other members' names and email addresses.",
+        'agent providers each have their own administrative access and privacy rules.',
+      ],
+      onPage: [
+        'Group members can connect AI agents that read the group data available to them, including other members’ names and email addresses. Each agent’s provider applies its own privacy terms.',
+      ],
+    },
+    {
+      what: 'what account deletion does and keeps',
+      heading: 'Retention',
+      inProfile: [
+        'After the deletion, AgentSplit asks Apple to revoke the Apple token. If Apple does not confirm, or the server never got a token,',
+        'Expenses, payers, shares, receipts and the history stay',
+        'balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
+      ],
+      onPage: [
+        'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
+      ],
+    },
+    {
+      what: 'the network details of sessions and sign-in counters',
+      heading: 'What is stored',
+      inProfile: [
+        'sessions, each with the IP address (for IPv6, its network prefix) and user agent of the request that started it, when available.',
+        "Per IP address (for IPv6, its network prefix) and route: Better Auth's counters for sign-in",
+      ],
+      onPage: [
+        'With each session we record your IP address or network prefix and browser or app details, when available.',
+        'the server counts sign-in requests per IP address or network prefix to limit abuse.',
+      ],
+    },
+  ]
 
-  it('states what account deletion keeps, including the recorded name, as PRIVACY.md does', () => {
-    expect(section('Retention')).toContain('Expenses, payers, shares, receipts and the history stay')
-    expect(section('Retention')).toContain('The saved revision snapshots and activity rows keep the name that they recorded.')
-    expect(page).toContain(
-      'Expenses, receipts and history stay, so that balances stay correct. Members see you as “Deleted person”, but saved history can still contain your original name.',
-    )
-  })
-
-  it('records the session network details, as PRIVACY.md does', () => {
-    expect(section('What is stored')).toContain('IP address (for IPv6, its network prefix) and user agent')
-    expect(page).toContain('With each session we record your IP address or network prefix and browser or app details, when available.')
+  it.each(DISCLOSURES)('states $what, as PRIVACY.md does', ({ heading, inProfile, onPage }) => {
+    for (const sentence of inProfile) expect(section(heading)).toContain(sentence)
+    for (const sentence of onPage) expect(page).toContain(sentence)
   })
 
   it('states how long backups keep deleted data, as PRIVACY.md does', () => {
