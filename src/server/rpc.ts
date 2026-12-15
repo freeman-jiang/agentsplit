@@ -144,6 +144,8 @@ export const AuthMiddlewareLive = Layer.effect(AuthMiddleware)(
                 return new Unavailable({ message: UNAVAILABLE })
               },
             })
+            // The turn holds off interrupts, so a call that its client interrupted during the session check stops here, before its own SQL.
+            yield* Effect.interruptible(Effect.void)
             // Only a signed-in caller counts, so made-up headers without a session cannot fill the census.
             if (client && principal) clients.census.count(client)
             return yield* effect.pipe(

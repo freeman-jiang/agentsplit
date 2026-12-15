@@ -52,4 +52,11 @@ describe('the writes of one RPC request', () => {
     const stored = await h.withDb((db) => db.select({ id: expenses.id }).from(expenses).where(eq(expenses.id, 'bw-expense-000000002')))
     expect(stored).toHaveLength(1)
   })
+
+  it('do not start after the client interrupts them', async () => {
+    // The interrupt reaches the call during its session check, before its write starts.
+    await post([create({ id: 4, expenseId: 'bw-expense-000000003' }), { _tag: 'Interrupt', requestId: '4' }])
+    const stored = await h.withDb((db) => db.select({ id: expenses.id }).from(expenses).where(eq(expenses.id, 'bw-expense-000000003')))
+    expect(stored).toHaveLength(0)
+  })
 })

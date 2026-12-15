@@ -25,8 +25,8 @@ describe('serially', () => {
     await vi.waitFor(() => expect(order).toEqual(['first started']))
     const interrupted = Effect.runPromise(Fiber.interrupt(first))
     const second = Effect.runPromise(serially(request, Effect.sync(() => void order.push('second'))))
-    // The second call must still wait: nothing can show that it will not start later, so wait a bounded moment.
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // The interrupt waits for the work, so the first call has not ended and the second has not started.
+    expect(first.pollUnsafe()).toBeUndefined()
     expect(order).toEqual(['first started'])
     finish()
     await Promise.all([interrupted, second])
