@@ -58,9 +58,9 @@ struct ExpenseEditor: View {
                     if let figures = result.figures {
                         VStack(alignment: .leading, spacing: 3) {
                             // The row's figure for the viewer, such as "you lent" over "$6.50" (expenseRowFigures).
-                            Text(figures.personal.label).font(.caption).foregroundStyle(Color.muted)
+                            Text(figures.personal.label).font(.sans(.caption)).foregroundStyle(Color.muted)
                             if let amount = figures.personal.amount { Text(Words.money(amount, state.currency)).figure(.lead) }
-                            Text("Changes go to the group’s log.").font(.caption).foregroundStyle(Color.muted)
+                            Text("Changes go to the group’s log.").font(.sans(.caption)).foregroundStyle(Color.muted)
                         }.accessibilityIdentifier("summary")
                     }
                     if opened != nil {
@@ -74,7 +74,7 @@ struct ExpenseEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
+                ConfirmItem {
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
                         .disabled(write.busy).accessibilityIdentifier("saveEntry")
                 }
@@ -128,7 +128,7 @@ struct ExpenseEditor: View {
                 ForEach(people) { person in Text(person.label).tag(person.id) }
             }.accessibilityIdentifier("payer")
         } else {
-            Text(title).font(.subheadline.weight(.medium))
+            Text(title).font(.sans(.subheadline, .medium))
             ForEach(people) { person in
                 VStack(alignment: .trailing, spacing: 3) {
                     HStack {
@@ -143,7 +143,7 @@ struct ExpenseEditor: View {
                     rowError("payers", person.id, result)
                 }
             }
-            if let remainder = result.remainder { Text(remainder).font(.caption).figure().foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
+            if let remainder = result.remainder { Text(remainder).font(.sans(.caption)).figure().foregroundStyle(Color.muted).accessibilityIdentifier("payerRemainder") }
         }
         if submitted, let message = result.issues.first(where: { $0.field == "payers" && $0.row == nil })?.message { Problem(message: message) }
         Button(state.payerMode == .one ? "Several people paid" : "One person paid") {
@@ -166,7 +166,7 @@ struct ExpenseEditor: View {
                 Text(result.income ? "Received for" : "Paid for")
                 Spacer()
                 Button(all ? "Select none" : "Select all") { apply(.selectAll(.init(selected: !all))) }
-                    .font(.caption.weight(.semibold)).textCase(nil).accessibilityIdentifier("selectAll")
+                    .font(.sans(.caption, .semibold)).textCase(nil).accessibilityIdentifier("selectAll")
             }
         }
     }
@@ -191,7 +191,7 @@ struct ExpenseEditor: View {
                 .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("share-" + person.id)
                 Spacer()
                 if selected, state.kind != .payment, let amount = result.preview?[person.id] {
-                    Text(Words.money(amount, state.currency)).font(.subheadline).figure().foregroundStyle(Color.muted)
+                    Text(Words.money(amount, state.currency)).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted)
                         .accessibilityIdentifier("preview-" + person.id)
                 }
                 if let unit {
@@ -201,7 +201,7 @@ struct ExpenseEditor: View {
                     .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(width: 74)
                     .disabled(!selected)
                     .accessibilityLabel("\(person.name) \(state.splitMode.rawValue)").accessibilityIdentifier("weight-" + person.id)
-                    Text(unit).font(.caption).foregroundStyle(Color.muted).frame(width: 52, alignment: .leading)
+                    Text(unit).font(.sans(.caption)).foregroundStyle(Color.muted).frame(width: 52, alignment: .leading)
                 }
             }
             rowError("shares", person.id, result)
@@ -222,13 +222,13 @@ struct ExpenseEditor: View {
             Picker("Repeat", selection: binding(\.recurrence) { .init(recurrence: $0) }) {
                 ForEach(reference.recurrence.filter(Supported.rules.recurrences.contains), id: \.self) { rule in Text(labels?.recurrences[rule.rawValue] ?? rule.rawValue).tag(rule) }
             }.accessibilityIdentifier("recurrence")
-            if let next = opened?.nextOccurrence { Text("The next copy is added on \(next). Choose None to stop.").font(.caption).foregroundStyle(Color.muted) }
+            if let next = opened?.nextOccurrence { Text("The next copy is added on \(next). Choose None to stop.").font(.sans(.caption)).foregroundStyle(Color.muted) }
             if !result.income {
                 Toggle("This is a payment", isOn: Binding(get: { state.kind == .payment }, set: { apply(.fields(.init(fields: .init(kind: $0 ? .payment : .expense)))) }))
             }
             Toggle("Save this split as the default", isOn: binding(\.saveDefault) { .init(saveDefault: $0) }).accessibilityIdentifier("saveDefault")
             if !state.documents.isEmpty {
-                Label("\(state.documents.filter { $0.deleted == nil }.count) receipt(s) stay attached", systemImage: "paperclip").font(.caption).foregroundStyle(Color.muted)
+                Label("\(state.documents.filter { $0.deleted == nil }.count) receipt(s) stay attached", systemImage: "paperclip").font(.sans(.caption)).foregroundStyle(Color.muted)
             }
         }
     }
@@ -239,14 +239,14 @@ struct ExpenseEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             content()
             if submitted, let message = result.issues.first(where: { $0.field == name && $0.row == nil })?.message {
-                Text(message).font(.caption).foregroundStyle(Color.owe).accessibilityIdentifier("error-" + name)
+                Text(message).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-" + name)
             }
         }
     }
 
     @ViewBuilder private func rowError(_ list: String, _ id: String, _ result: Bridge.Calls.Evaluate.Output) -> some View {
         if submitted, let message = result.issues.first(where: { $0.row?.list.rawValue == list && $0.row?.participantId == id })?.message {
-            Text(message).font(.caption).foregroundStyle(Color.owe)
+            Text(message).font(.sans(.caption)).foregroundStyle(Color.owe)
         }
     }
 

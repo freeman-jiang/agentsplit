@@ -302,8 +302,8 @@ final class ConflictJourney: Journey {
         tap(app.buttons["reload"])
         wait(app.navigationBars["Edit expense"])
         // Every person has a share button; Dee's is selected only when the latest version is open.
-        wait(app.buttons["share-" + dee])
-        XCTAssertTrue(app.buttons["share-" + dee].isSelected)
+        // The form builds its rows as they scroll in, and Dee's row is the last.
+        XCTAssertTrue(reveal(app.buttons["share-" + dee]).isSelected)
         XCTAssertTrue(app.buttons["share-" + ben].isSelected)
         capture("20 Latest version")
 

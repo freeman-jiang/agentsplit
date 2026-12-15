@@ -128,4 +128,4 @@ Apple's API cannot create an App Store Connect app record, so the record is crea
 - Exports, the full statistics page, the history views, API keys and agent connections.
 - The collected data types in `PrivacyInfo.xcprivacy` and the App Store privacy details. Both wait for a public release.
 
-The app uses the existing mark and the Geist Serif font. See [the font license](AgentSplit/OFL.txt).
+The app uses the existing mark, and sets its text in Geist Sans and its titles in Geist Serif, as the web does. `scripts/ios-package.ts` and `scripts/ios-release.ts` stop when a font that `UIAppFonts` lists is not in the app. See [the font license](AgentSplit/OFL.txt).

@@ -30,7 +30,7 @@ struct EntryDetail: View {
                     Button("Edit") { edit(detail) }.accessibilityIdentifier("editEntry")
                 } else {
                     // Saved by a newer app or the web with a rule this version cannot show, so the editor would change it.
-                    Text("Update the app to edit").font(.caption).foregroundStyle(Color.muted)
+                    Text("Update the app to edit").font(.sans(.caption)).foregroundStyle(Color.muted)
                 }
             }
         }
@@ -52,7 +52,7 @@ struct EntryDetail: View {
                     .figure(.title).accessibilityIdentifier("entryAmount")
                 Text(Words.day(expense.expenseDate)).foregroundStyle(Color.muted)
                 if let amount = row.personal.amount {
-                    Text(row.personal.label).font(.caption).foregroundStyle(Color.muted).padding(.top, 4)
+                    Text(row.personal.label).font(.sans(.caption)).foregroundStyle(Color.muted).padding(.top, 4)
                     Text(Words.money(amount, expense.currency)).figure(.lead)
                         .foregroundStyle(row.personal.tone == .positive ? Color.owed : row.personal.tone == .negative ? .owe : .ink)
                         .accessibilityIdentifier("entryPersonal")
@@ -75,7 +75,7 @@ struct EntryDetail: View {
                 }
             }
             if expense.recurrence != Api.Recurrence.none, let next = detail.nextOccurrence {
-                Label("Repeats. The next copy is added on \(next).", systemImage: "repeat").font(.subheadline)
+                Label("Repeats. The next copy is added on \(next).", systemImage: "repeat").font(.sans(.subheadline))
             }
             EntryAttribution(attribution: detail.attribution, createdAt: expense.createdAt)
         }
@@ -127,12 +127,12 @@ struct Receipt: View {
     var body: some View {
         Group {
             if document.deleted != nil {
-                Label("Receipt deleted", systemImage: "doc.badge.ellipsis").font(.caption).foregroundStyle(Color.muted)
+                Label("Receipt deleted", systemImage: "doc.badge.ellipsis").font(.sans(.caption)).foregroundStyle(Color.muted)
             } else if let image {
                 Button { full = true } label: { Image(uiImage: image).resizable().scaledToFill() }
                     .accessibilityLabel("Receipt")
             } else if failed {
-                Label("Could not load the receipt.", systemImage: "exclamationmark.triangle").font(.caption)
+                Label("Could not load the receipt.", systemImage: "exclamationmark.triangle").font(.sans(.caption))
             } else {
                 ProgressView()
             }

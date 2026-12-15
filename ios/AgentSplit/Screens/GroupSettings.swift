@@ -138,7 +138,7 @@ struct GroupSettings: View {
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name)
-                Text(status).font(.caption).foregroundStyle(Color.muted)
+                Text(status).font(.sans(.caption)).foregroundStyle(Color.muted)
             }
             Spacer()
             if admin {

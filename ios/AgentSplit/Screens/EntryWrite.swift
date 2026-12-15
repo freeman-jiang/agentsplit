@@ -99,7 +99,7 @@ struct EntryAttribution: View {
             }
             if let mine = attribution.lastEditedByYouAt { Text("Your last edit \(moment(mine))") }
         }
-        .font(.caption).foregroundStyle(Color.muted).accessibilityIdentifier("attribution")
+        .font(.sans(.caption)).foregroundStyle(Color.muted).accessibilityIdentifier("attribution")
     }
 
     private func moment(_ time: String) -> String { Ledger.must(Bridge.Calls.Moment.self, .init(time: time)) }

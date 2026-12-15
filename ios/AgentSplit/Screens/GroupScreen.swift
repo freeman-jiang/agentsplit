@@ -126,19 +126,19 @@ struct GroupScreen: View {
                 let nets = balances.compactMap { bucket in bucket.balances.first { $0.participantId == id }.map { (bucket.currency, $0.net) } }
                     .filter { !Words.net($0.1, you: true).zero }
                 if nets.isEmpty {
-                    Label("Settled up", systemImage: "checkmark.circle").font(.headline)
+                    Label("Settled up", systemImage: "checkmark.circle").font(.sans(.headline))
                 } else {
                     ForEach(nets, id: \.0) { currency, net in NetLine(net: net, currency: currency, large: true) }
                 }
             } else {
-                Text("Your account isn’t linked to a person here. Ask a group admin to link it.").font(.callout)
+                Text("Your account isn’t linked to a person here. Ask a group admin to link it.").font(.sans(.callout))
             }
         }.panel()
     }
 
     private func header(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack {
-            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(title).font(.sans(.title2, .bold)).accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action, systemImage: "plus", action: perform).buttonStyle(Pill()).accessibilityIdentifier("addEntry")
         }
@@ -181,7 +181,7 @@ private struct EntryList: View {
                 ProgressView().frame(maxWidth: .infinity)
             } else if rows.isEmpty {
                 Text(!search.isEmpty ? "No expenses match your search." : kind == .payment ? "No payments yet." : "No expenses yet.")
-                    .font(.callout).foregroundStyle(Color.muted).frame(maxWidth: .infinity).padding()
+                    .font(.sans(.callout)).foregroundStyle(Color.muted).frame(maxWidth: .infinity).padding()
             } else {
                 ForEach(sections, id: \.label) { section in
                     VStack(alignment: .leading, spacing: 9) {
@@ -275,21 +275,21 @@ struct ExpenseRow: View {
         layout {
             if !size.isAccessibilitySize {
                 VStack(spacing: 1) {
-                    Text(Words.month(expense.expenseDate, style: .short).uppercased()).font(.caption2.weight(.medium)).foregroundStyle(Color.muted)
-                    Text(day).font(.title3.weight(.medium)).figure()
+                    Text(Words.month(expense.expenseDate, style: .short).uppercased()).font(.sans(.caption2, .medium)).foregroundStyle(Color.muted)
+                    Text(day).font(.sans(.title3, .medium)).figure()
                 }.frame(minWidth: 33).accessibilityLabel(Words.day(expense.expenseDate))
-            } else { Text(Words.day(expense.expenseDate)).font(.caption) }
+            } else { Text(Words.day(expense.expenseDate)).font(.sans(.caption)) }
             VStack(alignment: .leading, spacing: 4) {
-                if let vendor = expense.vendor, !vendor.isEmpty { Text(vendor).font(.caption).foregroundStyle(Color.muted) }
-                Text(expense.title).font(.body.weight(.medium)).lineLimit(2)
+                if let vendor = expense.vendor, !vendor.isEmpty { Text(vendor).font(.sans(.caption)).foregroundStyle(Color.muted) }
+                Text(expense.title).font(.sans(.body, .medium)).lineLimit(2)
                 if let paid = row?.paid, let amount = paid.amount {
-                    Text(paid.label + " " + Words.money(amount, expense.currency)).font(.subheadline).figure().foregroundStyle(Color.muted)
+                    Text(paid.label + " " + Words.money(amount, expense.currency)).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted)
                 } else { Text(Words.money(expense.amount, expense.currency)).figure() }
-                if let line = row?.attribution, !line.isEmpty { Text(line).font(.caption).foregroundStyle(Color.muted) }
+                if let line = row?.attribution, !line.isEmpty { Text(line).font(.sans(.caption)).foregroundStyle(Color.muted) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let figure = row?.personal {
                 VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                    Text(figure.label).font(.caption).foregroundStyle(Color.muted)
+                    Text(figure.label).font(.sans(.caption)).foregroundStyle(Color.muted)
                     if let amount = figure.amount {
                         Text(Words.money(amount, expense.currency)).figure(.lead)
                             .foregroundStyle(figure.tone == .positive ? Color.owed : figure.tone == .negative ? .owe : .ink)
@@ -322,7 +322,7 @@ private struct Settlements: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("Suggested payments").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Suggested payments").font(.sans(.headline)).accessibilityAddTraits(.isHeader)
             if balances.allSatisfy({ $0.settlements.isEmpty }) {
                 Text("No payments needed.").foregroundStyle(Color.muted)
             }
@@ -333,7 +333,7 @@ private struct Settlements: View {
                     layout {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("\(group.name(transfer.from)) \(group.participantId == transfer.from ? "owe" : "owes") \(group.participantId == transfer.to ? "you" : group.name(transfer.to))")
-                                .font(.subheadline)
+                                .font(.sans(.subheadline))
                             Text(Words.money(transfer.amount, bucket.currency) + " · " + bucket.currency.rawValue)
                                 .figure(.lead)
                                 .foregroundStyle(transfer.from == group.participantId ? Color.owe : .ink)
@@ -358,7 +358,7 @@ private struct BalanceTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Balances").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Balances").font(.sans(.headline)).accessibilityAddTraits(.isHeader)
             if balances.isEmpty { Text("No expenses yet.").foregroundStyle(Color.muted) }
             ForEach(balances, id: \.currency) { bucket in currency(bucket) }
         }.panel()
@@ -377,7 +377,7 @@ private struct BalanceTable: View {
                     Text("Owes").frame(maxWidth: .infinity, alignment: .trailing)
                     Text("Gets back").frame(maxWidth: .infinity, alignment: .leading)
                 } else { Spacer() }
-            }.font(.caption).foregroundStyle(Color.muted)
+            }.font(.sans(.caption)).foregroundStyle(Color.muted)
             ForEach(rows, id: \.participantId) { row in
                 let words = Words.net(row.net, you: false)
                 let amount = words.zero ? "Settled up" : Words.money(words.magnitude, bucket.currency)
@@ -400,14 +400,14 @@ private struct BalanceTable: View {
                     .accessibilityLabel("\(group.name(row.participantId)), \(meaning) \(amount) \(bucket.currency.rawValue)")
                 }
             }
-        }.font(.subheadline)
+        }.font(.sans(.subheadline))
     }
 
     private func bar(_ words: Bridge.Calls.Net.Output, _ amount: String, fraction: CGFloat, left: Bool) -> some View {
         let show = left == (words.tone == .owe)
         let edge: Alignment = left ? .trailing : .leading
         let color = Color.tone(words.tone)
-        return Text(show ? amount : "").fontWeight(.medium).figure().foregroundStyle(color)
+        return Text(show ? amount : "").font(.sans(.subheadline, .medium)).figure().foregroundStyle(color)
             .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: edge)
             .background {
@@ -437,8 +437,8 @@ struct ActivityLog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Log").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text("All changes in this group.").font(.subheadline).foregroundStyle(Color.muted)
+            Text("Log").font(.sans(.title2, .bold)).accessibilityAddTraits(.isHeader)
+            Text("All changes in this group.").font(.sans(.subheadline)).foregroundStyle(Color.muted)
             if let failure {
                 Retry(message: failure) { Task { await load(reset: true) } }
             } else if loading && lines.isEmpty {
@@ -451,10 +451,10 @@ struct ActivityLog: View {
                             ForEach(items, id: \.id) { line in
                                 if line.id != items.first?.id { Divider() }
                                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(line.time).font(.caption).figure().foregroundStyle(Color.muted).frame(width: 64, alignment: .leading)
+                                    Text(line.time).font(.sans(.caption)).figure().foregroundStyle(Color.muted).frame(width: 64, alignment: .leading)
                                     line.parts.reduce(Text("")) { text, part in
-                                        text + Text(part.text).fontWeight(part.strong ? .semibold : .regular).foregroundColor(part.strong ? .ink : .muted)
-                                    }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                                        text + Text(part.text).font(.sans(.subheadline, part.strong ? .semibold : .regular)).foregroundColor(part.strong ? .ink : .muted)
+                                    }.font(.sans(.subheadline)).frame(maxWidth: .infinity, alignment: .leading)
                                 }.padding(.horizontal, 12).padding(.vertical, 11)
                             }
                         }.panel(0)

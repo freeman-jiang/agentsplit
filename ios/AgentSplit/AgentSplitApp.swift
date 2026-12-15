@@ -5,9 +5,13 @@ import SwiftUI
 struct AgentSplitApp: App {
     @State private var session = Session()
 
+    init() { adoptGeistInUIKit() }
+
     var body: some Scene {
         WindowGroup {
-            Root(session: session).tint(.ink)
+            // Text without a font of its own, and the controls, take Geist Sans at the Body style.
+            Root(session: session).tint(.ink).font(.sans(.body))
+                .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in adoptGeistInUIKit() }
         }
     }
 }
@@ -147,7 +151,7 @@ private struct UpdateRequired: View {
 /// same contrast as Apple's beside it, which is black in light mode and white in dark mode.
 /// The iOS padding is 16 pt at each end and 12 pt from the G to the text, and the
 /// height is 44 pt, as Apple's button has. Google Sans is not in the app, so the
-/// title uses the system font at Google's medium weight.
+/// title uses the app's Geist Sans at Google's medium weight, as the web's button does.
 private struct GoogleButton: ButtonStyle {
     /// One of Google's button themes: the fill, the 1 pt inside stroke and the text.
     private struct Theme {
@@ -170,7 +174,7 @@ private struct GoogleButton: ButtonStyle {
 
         var body: some View {
             let theme = colorScheme == .dark ? Theme.light : Theme.dark
-            configuration.label.font(.subheadline.weight(.medium))
+            configuration.label.font(.sans(.subheadline, .medium))
                 .foregroundStyle(theme.text)
                 .padding(.horizontal, 16).frame(height: 44)
                 .background(theme.fill, in: Capsule())
@@ -203,7 +207,7 @@ private struct SignIn: View {
             Text("AgentSplit").font(.display(48))
             Text("Split expenses using your agent.").multilineTextAlignment(.center).foregroundStyle(Color.muted)
             Spacer()
-            if let message { Text(message).foregroundStyle(Color.owe).font(.callout).multilineTextAlignment(.center) }
+            if let message { Text(message).foregroundStyle(Color.owe).font(.sans(.callout)).multilineTextAlignment(.center) }
             // The two buttons sit 12 pt apart, more than the 1/10 of their height that Apple asks around its button.
             VStack(spacing: 12) {
                 // Only a server with Apple sign-in lists Apple, so the button can always work.
@@ -230,7 +234,7 @@ private struct SignIn: View {
                     .disabled(progress.pending != nil).accessibilityIdentifier("signIn")
             }
             Text("Use the account that you use for AgentSplit.")
-                .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                .font(.sans(.footnote)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
         .padding(30)
         .task { await session.loadSignInProviders() }
