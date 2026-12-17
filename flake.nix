@@ -200,6 +200,7 @@
               pkgs.garage_2
               # test/check-egress.test.ts runs the probe's JSON check, as the host does.
               pkgs.jq
+              pkgs.libplist
               db-start
               db-stop
               db-reset
