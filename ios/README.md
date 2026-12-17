@@ -114,6 +114,8 @@ The flake's `xtool` is xtool 2, which differs from xtool 1 in two ways that matt
 
 ### Sign and upload
 
+Check the data types and purposes in `AgentSplit/PrivacyInfo.xcprivacy` against the app and server before release. The manifest does not publish the App Store privacy details. Update them separately in App Store Connect.
+
 1. Freeze the build's contract: `bun scripts/ios-compat.ts freeze <build number>`, and commit `ios/contracts/<build number>.json` ([Client compatibility](../docs/CLIENT-COMPATIBILITY.md)). The release script stops without it.
 2. From the repository root, run `bun scripts/ios-release.ts <path to AgentSplit.app>` with `ASC_KEY_ID`, `ASC_ISSUER` and `ASC_KEY` (an App Store Connect API key), and `DISTRIBUTION_CERTIFICATE` (base64 DER) and `DISTRIBUTION_PRIVATE_KEY` (PEM) of the Apple Distribution certificate in the environment. The script checks the bundle ID, the server and the client ID. It embeds the profile, signs with `rcodesign`, uploads with the build upload API, and waits until App Store Connect marks the build valid.
 3. The TestFlight group "Internal" has access to every build, so its testers get each valid build.

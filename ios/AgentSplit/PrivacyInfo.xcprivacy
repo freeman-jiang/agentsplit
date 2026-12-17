@@ -6,12 +6,24 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- The server keeps what the app sends with the account, only to run the app: the sign-in name, email and account ID, the groups and expenses, and the IP address and user agent of each session (test/ios-privacy.test.ts). -->
+	<!-- Sign-in keeps the profile, including a Google image URL when present. Sessions keep the IP address and user agent. Rate limits use the IP address. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeName</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
@@ -93,8 +105,21 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!-- The server counts calls by build to decide which versions it must still support. It keeps no account or device ID in the count. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherUsageData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 	</array>
-	<!-- The web's rules keep each group's default split in UserDefaults through the bridge (Core/Ledger.swift). Only this app reads them. -->
+	<!-- Only this app reads the default splits (Ledger.swift) and the dismissed update offer (Session.swift) in UserDefaults. -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>
