@@ -23,16 +23,19 @@ const entry = ({ type, linked }: { type: string; linked: boolean }) => ({
   NSPrivacyCollectedDataTypePurposes: ['NSPrivacyCollectedDataTypePurposeAppFunctionality'],
 })
 
+function keyCount(value: Schema.Json): number {
+  if (value === null || typeof value !== 'object') return 0
+  const children: readonly Schema.Json[] = Object.values(value)
+  return children.reduce<number>((sum, child) => sum + keyCount(child), Array.isArray(value) ? 0 : children.length)
+}
+
 test('the iPhone privacy report covers account data, build counts and the reason for UserDefaults', () => {
   const file = join(import.meta.dirname, '../ios/AgentSplit/PrivacyInfo.xcprivacy')
-  // A plist reader can silently discard one of two values with the same key.
-  expect(readFileSync(file, 'utf8').match(/<key>NSPrivacyCollectedDataTypes<\/key>/g)).toHaveLength(1)
-  // Use the same plist reader as scripts/ios-package.ts.
-  const json = execFileSync('nix', ['shell', '--inputs-from', '.', 'nixpkgs#libplist', '-c', 'plistutil', '-i', file, '-f', 'json'], {
-    encoding: 'utf8',
-    timeout: 60_000,
-  })
+  const json = execFileSync('plistutil', ['-i', file, '-f', 'json'], { encoding: 'utf8', timeout: 5000 })
   const manifest = Schema.decodeUnknownSync(Schema.JsonObject)(JSON.parse(json))
+  // A plist reader can silently discard a duplicate key in any dictionary.
+  const xml = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+  expect(xml.match(/<key>/g)).toHaveLength(keyCount(manifest))
   const collected = [
     ...LINKED.map((type) => entry({ type, linked: true })),
     // clientCensus keeps a count per build, without account or device identifiers.
@@ -45,4 +48,4 @@ test('the iPhone privacy report covers account data, build counts and the reason
     NSPrivacyCollectedDataTypes: expect.arrayContaining(collected),
     NSPrivacyAccessedAPITypes: [{ NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] }],
   })
-}, 65_000)
+})
