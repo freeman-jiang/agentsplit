@@ -1,12 +1,12 @@
 import { cn } from '~/client/cn'
 import { money } from '~/client/components/money'
 import type { CurrencyCode } from '~/shared/currencies'
-import { magnitude, netLabel, netTone } from './net'
+import { magnitude, NET_CLASS, netLabel, netTone } from './net'
 
 /**
  * The caller's total per currency, a large amount over its label: the Dashboard
  * balance and the Groups balance. The amount leads at the left edge, so it never
- * moves with the length of the label. A zero total reads "Net balance", in ink.
+ * moves with the length of the label. A zero total reads "Net balance", muted.
  * The label comes first in the document, so a screen reader says "You owe" before
  * the amount, which has no sign; the column shows it under the amount.
  */
@@ -21,7 +21,7 @@ export function TotalAmounts(props: { totals: ReadonlyArray<{ readonly currency:
               {tone === 'zero' ? 'Net balance' : netLabel(net, 'you')} · {currency}
             </p>
             {/* A very large amount in a long currency symbol wraps inside a narrow card instead of overflowing it. */}
-            <p className={cn('text-3xl font-semibold num wrap-anywhere whitespace-normal sm:text-4xl', tone === 'owe' && 'text-owe', tone === 'owed' && 'text-owed')}>
+            <p className={cn('text-3xl font-semibold num wrap-anywhere whitespace-normal sm:text-4xl', NET_CLASS[tone])}>
               {money(magnitude(net), currency)}
             </p>
           </li>
