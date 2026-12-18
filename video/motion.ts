@@ -11,6 +11,11 @@ export function ease(interval: Interval) {
   return x * x * x * (10 + x * (6 * x - 15))
 }
 
+export function rise({ time, start, duration = 0.55 }: { time: number; start: number; duration?: number }) {
+  const x = 1 - (1 - phase({ time, start, end: start + duration })) ** 4
+  return { opacity: x, transform: `translateY(${(1 - x) * 52}px)` }
+}
+
 export type Pose = { x: number; y: number; scale: number; yaw: number; pitch: number; roll?: number }
 export function plane({ x, y, scale, yaw, pitch, roll = 0 }: Pose): CSSProperties {
   // Rasterize the text near its final size. Compensate in the camera to keep the same framing.
