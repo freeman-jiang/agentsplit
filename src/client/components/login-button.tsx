@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
-import { cn } from '~/client/cn'
 import { referenceQuery } from '~/client/queries/expenses'
 import { signInProvidersOf } from '~/shared/account'
 import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
@@ -11,8 +10,8 @@ const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER
 
 /**
  * Google's standard "G" in its four colors, unchanged, as Google's own
- * rendered button draws it. The button around it follows Google's Light theme
- * (PROVIDERS), with the approved label "Continue with Google".
+ * rendered button draws it. The shared white button (BUTTON) frames it with
+ * the approved label "Continue with Google".
  */
 function GoogleMark() {
   return (
@@ -39,41 +38,35 @@ function AppleMark() {
 }
 
 /**
- * What every sign-in button shares: a 40 px pill with a white fill, so the
- * buttons have the same size and rank. Google's and Apple's rules allow a pill.
- * The hover layer stays near-white, as both rules keep the fill white.
- * On a touch screen the pill stays 40 px tall, so Apple's title stays at 43% of
- * the height, and an invisible 44 px touch target surrounds it (hit-area).
+ * What every sign-in button shares: a 40 px white pill so both providers have
+ * the same size, typography, border, padding and visual weight, and only the
+ * logos differ. Both Google's and Apple's guidelines allow a white pill:
+ * - Light pages use a 1 px #747775 stroke (Google's Light stroke and Apple's
+ *   white-with-outline bezel); dark pages drop the visible outline (Apple's
+ *   white style) with a transparent border so hover draws no ring.
+ * - Text is 17 px (1.0625 rem) medium black: 43% of the 40 px height for
+ *   Apple's custom-button ratio, strictly black for Apple's logo/title rule,
+ *   and matched across both buttons for Google's equal-prominence rule.
+ * - Padding and gap (20 px horizontal inside the 1 px border, 10 px gap) keep
+ *   at least 12 px outer padding and 10 px after the G for Google, and at
+ *   least 8% trailing space after the title for Apple.
+ * - On a touch screen the pill stays 40 px tall inside an invisible 44 px
+ *   touch target (hit-area).
  */
 const BUTTON =
-  'relative hit-area inline-flex h-10 items-center justify-center rounded-full whitespace-nowrap border bg-white font-medium transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
+  'relative hit-area inline-flex h-10 items-center justify-center gap-2.5 rounded-full whitespace-nowrap border border-[#747775] bg-white px-5 text-[1.0625rem] leading-tight font-medium text-black transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 dark:border-transparent'
 
 /**
- * Each provider's mark, the class of its sign-in button, and its own parameters
- * for a sign-in that must let the person pick an account.
+ * Each provider's mark and its own parameters for a sign-in that must let the
+ * person pick an account.
  */
-const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readonly button: string; readonly selectAccount: Record<string, string> }> = {
+const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readonly selectAccount: Record<string, string> }> = {
   google: {
     mark: GoogleMark,
-    // Google's Light theme: fill #FFFFFF, a 1 px stroke #747775, text #1F1F1F.
-    // The white fill keeps the G on white, as the guidelines require.
-    // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text,
-    // from the outer edge, as Google draws the stroke inside the shape: 11 px inside the 1 px border.
-    // The grid widens the button to match Apple's, so the G and the text sit in the middle, as Apple's do.
-    // The font is Google Sans Medium 14/20. Google Fonts does not serve Google Sans,
-    // so the button uses the app's sans at the same weight, size and line height.
-    button: 'gap-2.5 border-[#747775] px-[11px] text-sm leading-5 text-[#1F1F1F]',
     selectAccount: { prompt: 'select_account' },
   },
   apple: {
     mark: AppleMark,
-    // Apple's white style: a white fill with a black logo and title. On a light
-    // page it has a black outline (white with outline); on a dark page the
-    // border is transparent, so no outline shows (white), also over the hover fill.
-    // The title is 43% of the button height (17 px of 40 px). The glyph is about
-    // as tall: the path fills about 0.9 of its square, so a 19 px square draws it at about 17 px.
-    // The margins are 24 px, more than Apple's 8% of the width after the title.
-    button: 'gap-1.5 border-black px-6 text-[17px] text-black dark:border-transparent [&_svg]:size-[19px]',
     // Apple's sheet always shows the Apple ID it signs in with.
     selectAccount: {},
   },
@@ -124,7 +117,7 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
             aria-busy={pending === provider}
             disabled={pending !== null}
             onClick={() => void start(provider)}
-            className={cn(BUTTON, PROVIDERS[provider].button)}
+            className={BUTTON}
           >
             <ProviderMark provider={provider} />
             Continue with {SIGN_IN_PROVIDER_LABELS[provider]}
