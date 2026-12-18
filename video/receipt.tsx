@@ -21,7 +21,7 @@ export function Attachment({ attach, send }: ReturnType<typeof attachmentMotion>
       transform: `translate3d(${x}px, ${y}px, 0) scale(${1 - 28 * attach / 342})`,
     }}>
       <div className="attachment-name" style={{ opacity: attach }}>
-        <Paperclip size={15} />{bill.restaurant}.jpg
+        <Paperclip size={15} />{bill.restaurant}.png
       </div>
       <img src={bill.photo} alt="Restaurant receipt" />
     </div>

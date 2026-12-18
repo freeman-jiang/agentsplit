@@ -2,8 +2,8 @@ import { Mic } from 'lucide-react'
 import { phrases } from './dinner'
 import { ease } from './motion'
 
-const start = 0.02
-const recognized = [0.56, 1.16, 1.76, 2.57] as const
+const start = 0.56
+const recognized = [1.16, 1.76, 2.57] as const
 export const orderSend = 2.95
 
 export function transcript(time: number) {
@@ -12,7 +12,6 @@ export function transcript(time: number) {
 
 // Each phrase has a short pause. Move the level history left as the next phrase arrives.
 const syllables = [
-  [0.13, 0.51], [0.26, 0.91], [0.39, 0.68], [0.51, 0.79],
   [0.67, 0.48], [0.78, 0.67], [0.96, 1], [1.1, 0.72],
   [1.29, 0.88], [1.42, 0.45], [1.56, 0.91], [1.7, 0.62],
   [1.88, 0.92], [2.02, 0.49], [2.15, 0.72], [2.27, 0.78], [2.42, 1], [2.55, 0.65],

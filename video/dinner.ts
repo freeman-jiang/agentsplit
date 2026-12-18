@@ -1,16 +1,16 @@
 import { money } from '~/client/components/money'
 import { formatMinor, minorOf, sumMinor } from '~/shared/minor'
 import { resolveShares } from '~/shared/split'
-import photo from './receipt.jpg'
+import photo from './receipt.png'
 
 export const bill = {
-  restaurant: "L'Oro Di Napoli",
+  restaurant: 'Pippo & Twig',
   date: '2025-01-04',
   photo,
   currency: 'USD',
   tax: '4.45',
-  receiptTotal: '52.45',
-  tip: { amount: '10.00', printed: false },
+  receiptTotal: '62.45',
+  tip: '10.00',
   items: [
     { id: 'you', name: 'You', dish: 'meatballs', price: '14.00' },
     { id: 'bob', name: 'Bob', dish: 'pizza', price: '22.00' },
@@ -19,11 +19,9 @@ export const bill = {
 } as const
 export const dinnerTitle = `Lunch at ${bill.restaurant}`
 const { currency, items } = bill
-const receipt = minorOf(bill.receiptTotal, currency)
-const tip = minorOf(bill.tip.amount, currency)
-const total = bill.tip.printed ? receipt : sumMinor([receipt, tip])
+const total = minorOf(bill.receiptTotal, currency)
+const tip = minorOf(bill.tip, currency)
 export const amountPaid = formatMinor({ amount: total, currency })
-const tipText = money(bill.tip.amount, currency).replace(/\.00$/, '')
 const subtotal = sumMinor(items.map(item => minorOf(item.price, currency)))
 if (subtotal + minorOf(bill.tax, currency) + tip !== total) throw new Error('The receipt does not add up.')
 
@@ -35,7 +33,6 @@ export const dinnerShares = resolveShares({
 if (sumMinor(dinnerShares.values()) !== total) throw new Error('The shares do not cover the receipt.')
 const [you, bob, alice] = items
 export const phrases = [
-  bill.tip.printed ? 'I paid.' : `I tipped ${tipText}.`,
   `I had ${you.dish},`,
   `${bob.name} had ${bob.dish},`,
   `${alice.name} had ${alice.dish}.`,
