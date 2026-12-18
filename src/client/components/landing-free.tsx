@@ -3,7 +3,7 @@ import { Button } from '~/client/ui/button'
 const REPOSITORY = 'https://github.com/freeman-jiang/agentsplit'
 export const AUTHOR = { name: 'Freeman Jiang', url: 'https://freemanjiang.com' }
 /** The public contact address. */
-export const CONTACT_EMAIL = 'hello@agentsplit.net'
+export const CONTACT_EMAIL = 'freeman@agentsplit.net'
 
 /** GitHub's mark (Octicons mark-github, MIT), in the button's text color. */
 function GitHubMark() {

@@ -226,7 +226,7 @@ A dump made before an account deletion still holds that account. Before step 3, 
 
 ## Account deletion
 
-A person deletes their own account in Settings, under Delete account. A person who cannot sign in writes to `hello@agentsplit.net`. Both ways run the same code (`deleteAccount` in `src/server/account.ts`). PRIVACY.md says what deletion removes and what stays.
+A person deletes their own account in Settings, under Delete account. A person who cannot sign in writes to `freeman@agentsplit.net`. Both ways run the same code (`deleteAccount` in `src/server/account.ts`). PRIVACY.md says what deletion removes and what stays.
 
 To delete an account on request:
 
