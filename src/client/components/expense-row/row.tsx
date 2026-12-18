@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { Paperclip } from 'lucide-react'
 import { Fragment, type ReactNode } from 'react'
 import { cn } from '~/client/cn'
+import { isZero } from '~/client/components/balance/net'
 import { CategoryIcon } from '~/client/components/category-icon'
 import { money } from '~/client/components/money'
 import { dayParts } from '~/client/dates'
@@ -98,7 +99,12 @@ export function ExpenseRow(props: {
       </div>
       {/* At most 11rem, so a long list of payers truncates and the title keeps its room. */}
       <RowFigure className="max-sm:hidden sm:max-w-44" testId="expense-paid" label={figures.paid.label} amount={paid} amountClass={cn('text-sm text-foreground/80', TONES[figures.paid.tone])} />
-      <RowFigure testId="expense-personal" label={figures.personal.label} amount={amount(figures.personal.amount)} amountClass={cn('font-semibold', TONES[figures.personal.tone])} />
+      <RowFigure
+        testId="expense-personal"
+        label={figures.personal.label}
+        amount={amount(figures.personal.amount)}
+        amountClass={cn('font-semibold', figures.personal.tone === 'neutral' && figures.personal.amount !== null && isZero(figures.personal.amount) ? 'text-muted-foreground' : TONES[figures.personal.tone])}
+      />
       {/* On narrow screens the paid figure, and the group, sit under the title and use the width under the viewer's figure too. */}
       <p className="col-span-2 col-start-2 flex min-w-0 gap-1 text-sm text-muted-foreground sm:hidden">
         {/* A long list of payers truncates; the amount always shows. */}

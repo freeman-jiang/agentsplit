@@ -46,7 +46,7 @@ export function expenseRowFigures(data: { expense: RowExpense; viewer: string | 
   const net = paidByViewer - share
   if (expense.kind === 'payment')
     return { paid, personal: { label: payer !== income ? 'you repaid' : 'you received', amount: text(payer ? abs(net) : abs(share)), tone: 'neutral' } }
-  if (income) return { paid, personal: { label: 'your share', amount: text(abs(share)), tone: 'positive' } }
+  if (income) return { paid, personal: { label: 'your share', amount: text(abs(share)), tone: share === 0n ? 'neutral' : 'positive' } }
   return {
     paid,
     personal: {

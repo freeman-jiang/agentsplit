@@ -7,7 +7,7 @@ import { ChartBarStacked, ChartColumnStacked, ChevronRight } from 'lucide-react'
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '~/client/cn'
 import { CategoryIcon } from '~/client/components/category-icon'
-import { magnitude } from '~/client/components/balance/net'
+import { isZero, magnitude, NET_CLASS } from '~/client/components/balance/net'
 import { money, unitsOf } from '~/client/components/money'
 import { formatDay, formatMonth, localDate } from '~/client/dates'
 import { describeError } from '~/client/errors'
@@ -224,14 +224,15 @@ function Metric({ label, figure, detail, className }: { label: string; figure: s
 }
 
 function Totals({ data, currency }: { data: Overview; currency: CurrencyCode }) {
-  const personal = (label: string, amount: string) => (
-    // Negative personal amounts are earnings: green; spending is red (P-STATS-22).
-    <Metric label={label} className={isNegative(amount) ? 'text-owed' : 'text-owe'} figure={money(magnitude(amount), currency)} />
-  )
+  const personal = (label: string, amount: string) => {
+    // Negative personal amounts are earnings: green; positive spending is red; zero is muted (P-STATS-22).
+    const tone = isZero(amount) ? 'zero' : isNegative(amount) ? 'owed' : 'owe'
+    return <Metric label={label} className={NET_CLASS[tone]} figure={money(magnitude(amount), currency)} />
+  }
   return (
     <div className="grid grid-cols-1 gap-6 sm:grid-cols-3 xl:grid-cols-2">
-      <Metric label={isNegative(data.total) ? 'Group income' : 'Group spending'} figure={money(magnitude(data.total), currency)} />
-      {data.yourPaid !== null && personal(isNegative(data.yourPaid) ? 'You received' : 'You paid', data.yourPaid)}
+      <Metric label={!isZero(data.total) && isNegative(data.total) ? 'Group income' : 'Group spending'} figure={money(magnitude(data.total), currency)} />
+      {data.yourPaid !== null && personal(!isZero(data.yourPaid) && isNegative(data.yourPaid) ? 'You received' : 'You paid', data.yourPaid)}
       {data.yourShare !== null && personal('Your share', data.yourShare)}
     </div>
   )

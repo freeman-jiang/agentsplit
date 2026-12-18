@@ -26,7 +26,7 @@ extension Color {
         switch tone {
         case .owe: .owe
         case .owed: .owed
-        default: .secondary
+        default: .muted
         }
     }
 }

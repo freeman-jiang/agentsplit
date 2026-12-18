@@ -1,6 +1,6 @@
 // The Balances tab's chart, ported from the current app's balances-list.tsx.
 import { cn } from '~/client/cn'
-import { netTone } from '~/client/components/balance/net'
+import { magnitude, NET_CLASS, netTone } from '~/client/components/balance/net'
 import { money } from '~/client/components/money'
 import type { CurrencyBalances } from '~/shared/api'
 
@@ -52,18 +52,30 @@ export function BalancesCard(props: { currencies: Currencies; names: Names }) {
                       <li key={b.participantId} className={cn(columns, 'items-center text-sm')} data-testid="balance-row">
                         <span className="truncate">{props.names.get(b.participantId) ?? 'Unknown'}</span>
                         <span className="grid grid-cols-2">
-                          <span className="relative flex h-8 items-center justify-end px-2">
-                            {tone === 'owe' && <span aria-hidden="true" className="absolute inset-y-1 right-0 rounded-s-md bg-owe/15 dark:bg-owe/20" style={{ width }} />}
-                            {tone !== 'owed' && <span className="relative text-owe num">{money(b.net, c.currency)}</span>}
-                          </span>
-                          <span className="relative flex h-8 items-center px-2">
-                            {tone === 'owed' && (
-                              <>
-                                <span aria-hidden="true" className="absolute inset-y-1 left-0 rounded-e-md bg-owed/15 dark:bg-owed/20" style={{ width }} />
-                                <span className="relative text-owed num">{money(b.net, c.currency)}</span>
-                              </>
-                            )}
-                          </span>
+                          {tone === 'zero' ? (
+                            <span className="col-span-2 flex h-8 items-center justify-center">
+                              <span className={cn('relative bg-card px-2 num', NET_CLASS[tone])}>{money(magnitude(b.net), c.currency)}</span>
+                            </span>
+                          ) : (
+                            <>
+                              <span className="relative flex h-8 items-center justify-end px-2">
+                                {tone === 'owe' && (
+                                  <>
+                                    <span aria-hidden="true" className="absolute inset-y-1 right-0 rounded-s-md bg-owe/15 dark:bg-owe/20" style={{ width }} />
+                                    <span className={cn('relative num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
+                                  </>
+                                )}
+                              </span>
+                              <span className="relative flex h-8 items-center px-2">
+                                {tone === 'owed' && (
+                                  <>
+                                    <span aria-hidden="true" className="absolute inset-y-1 left-0 rounded-e-md bg-owed/15 dark:bg-owed/20" style={{ width }} />
+                                    <span className={cn('relative num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
+                                  </>
+                                )}
+                              </span>
+                            </>
+                          )}
                         </span>
                       </li>
                     )
