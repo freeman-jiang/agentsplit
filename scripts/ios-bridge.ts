@@ -11,6 +11,12 @@ const Text = Schema.Record(Schema.String, Schema.String)
 const Kind = Schema.Literals(EXPENSE_KINDS)
 const SplitMode = Schema.Literals(SPLIT_MODES)
 const Recurrence = Schema.Literals(RECURRENCES)
+/** A numeric field's keypad (number-entry.ts): numeric for whole numbers, decimal otherwise. */
+const Keypad = Schema.Literals(['decimal', 'numeric'])
+/** The device's decimal separator, such as "." or ",". The rules' messages name it. */
+const Separator = Schema.String
+/** A field's problem as typed: `live` shows it at once, not only after a save. */
+const AmountIssue = Schema.Struct({ message: Schema.String, live: Schema.Boolean })
 
 export const FormDocument = Schema.Struct({
   id: Schema.String,
@@ -65,6 +71,7 @@ export const FormEdit = Schema.Union([
   Schema.Struct({ type: Schema.Literal('select'), participantId: Schema.String, selected: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal('weight'), participantId: Schema.String, weight: Schema.String }),
   Schema.Struct({ type: Schema.Literal('payerAmount'), participantId: Schema.String, amount: Schema.String }),
+  Schema.Struct({ type: Schema.Literal('negate'), field: Schema.Literals(['amount', 'payers', 'shares']), participantId: Schema.optionalKey(Schema.String) }),
   Schema.Struct({ type: Schema.Literal('fields'), fields }),
 ])
 
@@ -101,15 +108,21 @@ export const BRIDGE = {
   fromExpense: call(Schema.Struct({ expense: SavedExpense, people: People, documents: Schema.Array(FormDocument) }), FormState),
   edit: call(Schema.Struct({ state: FormState, people: People, edit: FormEdit }), FormState),
   evaluate: call(
-    Schema.Struct({ state: FormState, people: People, viewer: Schema.NullOr(Schema.String), documents: Schema.Array(FormDocument) }),
+    Schema.Struct({ state: FormState, people: People, viewer: Schema.NullOr(Schema.String), documents: Schema.Array(FormDocument), separator: Separator }),
     Schema.Struct({
       issues: Schema.Array(
         Schema.Struct({
           message: Schema.String,
           field: Schema.NullOr(Schema.String),
           row: Schema.NullOr(Schema.Struct({ list: Schema.Literals(['payers', 'shares']), participantId: Schema.String })),
+          /** A field's text is wrong as typed: the field shows the message at once. */
+          live: Schema.Boolean,
         }),
       ),
+      /** The keypad of the amount, of each payer's part and of each share's field. */
+      keypads: Schema.Struct({ amount: Keypad, payers: Keypad, shares: Keypad }),
+      /** The payer and share rows that offer a sign control; the amount always has one. */
+      signs: Schema.Struct({ payers: Schema.Record(Schema.String, Schema.Boolean), shares: Schema.Record(Schema.String, Schema.Boolean) }),
       preview: Schema.NullOr(Text),
       /** What each amount field shows in amount mode: the typed text, or the auto-filled share as its placeholder. */
       amounts: Schema.Record(Schema.String, Schema.Struct({ value: Schema.String, placeholder: Schema.String })),
@@ -128,9 +141,20 @@ export const BRIDGE = {
       saved: Schema.NullOr(Schema.Struct({ title: Schema.String, vendor: Schema.NullOr(Schema.String), categoryId: Schema.Number, recurrence: Recurrence })),
       people: People,
       documents: Schema.Array(FormDocument),
+      separator: Separator,
     }),
-    Schema.Struct({ input: Schema.NullOr(ExpenseInput), message: Schema.NullOr(Schema.String) }),
+    Schema.Struct({
+      input: Schema.NullOr(ExpenseInput),
+      message: Schema.NullOr(Schema.String),
+      /** The amount field's problem as typed, or null. */
+      amount: Schema.NullOr(AmountIssue),
+      /** The canonical decimal of the amount field when it is valid, for the summary line; null otherwise. */
+      amountText: Schema.NullOr(Schema.String),
+      keypad: Keypad,
+    }),
   ),
+  /** A numeric field's text with the period and the device's decimal separator swapped: the field shows one form, the form state keeps the other. */
+  entryText: call(Schema.Struct({ text: Schema.String, separator: Separator }), Schema.String),
   /** The people a picker offers: everyone now, and deleted people only when `keep` names them. */
   selectable: call(Schema.Struct({ people: People, keep: Schema.Array(Schema.String) }), Schema.Array(Schema.String)),
   /** The sign-in buttons to show. A server from before the field, or no answer, means Google only (signInProvidersOf). */
@@ -158,8 +182,6 @@ export const BRIDGE = {
   /** `write`: the call was a write that keeps its idempotency key, so the text for no answer says a retry is safe. */
   failure: call(Schema.Struct({ error: Schema.Unknown, write: Schema.Boolean }), Failure),
   money: call(Schema.Struct({ amount: Schema.String, currency: CurrencyCodeSchema }), Schema.String),
-  /** Whether a typed amount is a whole decimal without a sign, as the payment form's last line checks before it shows the money. */
-  unsigned: call(Schema.String, Schema.Boolean),
   net: call(
     Schema.Struct({ net: Schema.String, person: Schema.Literals(['you', 'them']) }),
     Schema.Struct({ label: Schema.String, tone: Schema.Literals(['zero', 'owe', 'owed']), zero: Schema.Boolean, magnitude: Schema.String }),

@@ -2,8 +2,8 @@
 // the iPhone app (scripts/ios-ledger.ts) check a payment with the same code.
 import type { CurrencyCode } from '~/shared/currencies'
 import { validateExpense, type ExpenseDraft, type ResolvedExpense } from '~/shared/expense-rules'
-import { DECIMAL } from '~/shared/minor'
 import { CATEGORY, type ExpenseKind, type Recurrence } from '~/shared/vocabulary'
+import { checkEntry } from './number-entry'
 
 /** What the payment form asks for. */
 export type PaymentFields = { readonly from: string; readonly to: string; readonly amount: string; readonly currency: CurrencyCode; readonly date: string; readonly note: string }
@@ -15,20 +15,28 @@ export type SavedPayment = { readonly title: string; readonly vendor: string | n
 export const isSimplePayment = (expense: { readonly kind: ExpenseKind; readonly payers: readonly object[]; readonly shares: readonly object[] }) =>
   expense.kind === 'payment' && expense.payers.length === 1 && expense.shares.length === 1
 
-/** A decimal amount without a sign. */
-export const unsigned = (text: string) => DECIMAL.test(text) && !text.startsWith('-')
+/** The problem of the amount field as typed. `live`: the field shows it at once, not only after a save. */
+export type AmountIssue = { readonly message: string; readonly live: boolean }
 
-/** The checked draft of a payment: the sender pays, the recipient is the only share. */
+/**
+ * The checked draft of a payment: the sender pays, the recipient is the only share. `amount` is the
+ * state text of the field (a period as the separator); `separator` is the device's, which the messages name.
+ */
 export function paymentDraft(data: {
   fields: PaymentFields
   saved: SavedPayment | null
   participantIds: ReadonlySet<string>
-}): { readonly ok: true; readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense } | { readonly ok: false; readonly message: string } {
+  separator: string
+}):
+  | { readonly ok: true; readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense }
+  | { readonly ok: false; readonly message: string; readonly amount: AmountIssue | null } {
   const { from, to, currency, date, note } = data.fields
-  const amount = data.fields.amount.trim()
-  if (!from || !to) return { ok: false, message: 'Choose a sender and recipient.' }
-  if (from === to) return { ok: false, message: 'Sender and recipient must be different people.' }
-  if (!unsigned(amount) || /^0(?:\.0*)?$/.test(amount)) return { ok: false, message: 'Enter an amount greater than zero.' }
+  const entry = checkEntry({ text: data.fields.amount, kind: 'payment', currency, separator: data.separator })
+  const amountIssue = entry.ok ? null : { message: entry.message, live: entry.live }
+  if (!from || !to) return { ok: false, message: 'Choose a sender and recipient.', amount: amountIssue }
+  if (from === to) return { ok: false, message: 'Sender and recipient must be different people.', amount: amountIssue }
+  if (!entry.ok) return { ok: false, message: entry.message, amount: amountIssue }
+  const amount = entry.text
   const draft: ExpenseDraft = {
     kind: 'payment',
     title: data.saved?.title ?? 'Payment',
@@ -44,6 +52,6 @@ export function paymentDraft(data: {
     recurrence: data.saved?.recurrence ?? 'none',
   }
   const checked = validateExpense({ draft, participantIds: data.participantIds })
-  if (!checked.ok) return { ok: false, message: checked.issues.map((i) => i.message).join(' ') }
+  if (!checked.ok) return { ok: false, message: checked.issues.map((i) => i.message).join(' '), amount: null }
   return { ok: true, draft, resolved: checked.value }
 }

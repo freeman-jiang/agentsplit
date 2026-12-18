@@ -425,8 +425,8 @@ final class RecordedServer: URLProtocol {
         try Ledger.run(Bridge.Calls.Edit.self, .init(state: state, people: people, edit: change))
     }
 
-    private func evaluate(_ state: Bridge.FormState) throws -> Bridge.Calls.Evaluate.Output {
-        try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: "c", documents: []))
+    private func evaluate(_ state: Bridge.FormState, separator: String = ".") throws -> Bridge.Calls.Evaluate.Output {
+        try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: "c", documents: [], separator: separator))
     }
 
     private func newExpense() throws -> Bridge.FormState {
@@ -454,7 +454,7 @@ final class RecordedServer: URLProtocol {
         XCTAssertEqual(state.splitMode, .evenly)
         XCTAssertEqual(state.selected, ["d": true, "e": true])
         XCTAssertFalse(state.saveDefault)
-        let result = try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: next, viewer: "e", documents: []))
+        let result = try Ledger.run(Bridge.Calls.Evaluate.self, .init(state: state, people: next, viewer: "e", documents: [], separator: "."))
         let input = try XCTUnwrap(result.input)
         XCTAssertEqual(input.payers.map(\.participantId), ["e"])
         XCTAssertEqual(Set(input.shares.map(\.participantId)), ["d", "e"])
@@ -519,7 +519,7 @@ final class RecordedServer: URLProtocol {
 
     func testAPaymentChecksItsPeopleAndAmount() throws {
         func payment(from: String, to: String, amount: String) throws -> Bridge.Calls.Payment.Output {
-            try Ledger.run(Bridge.Calls.Payment.self, .init(fields: .init(from: from, to: to, amount: amount, currency: .usd, date: "2026-12-13", note: ""), people: people, documents: []))
+            try Ledger.run(Bridge.Calls.Payment.self, .init(fields: .init(from: from, to: to, amount: amount, currency: .usd, date: "2026-12-13", note: ""), people: people, documents: [], separator: "."))
         }
         XCTAssertEqual(try payment(from: "a", to: "a", amount: "5").message, "Sender and recipient must be different people.")
         XCTAssertEqual(try payment(from: "a", to: "b", amount: "0").message, "Enter an amount greater than zero.")
@@ -528,6 +528,67 @@ final class RecordedServer: URLProtocol {
         XCTAssertEqual(ok.input?.kind, .payment)
         XCTAssertEqual(ok.input?.payers.first?.participantId, "a")
         XCTAssertEqual(ok.input?.shares.map(\.participantId), ["b"])
+    }
+
+    /// Numeric fields: the keypad, the sign control and the live messages come from the web's rules,
+    /// and invalid text stays as typed and builds no payload, so the app never saves a changed amount.
+    func testNumericFieldsFollowTheWebsRules() throws {
+        var state = try newExpense()
+        state = try edit(state, .fields(.init(fields: .init(title: "Rent"))))
+        state = try edit(state, .currency(.init(currency: .jpy)))
+        state = try edit(state, .amount(.init(amount: "300.0")))
+        let yen = try evaluate(state)
+        XCTAssertEqual(yen.keypads.amount, .numeric)
+        XCTAssertEqual(yen.issues.first { $0.field == "amount" }?.message, "JPY amounts have no decimal places.")
+        XCTAssertEqual(yen.issues.first { $0.field == "amount" }?.live, true)
+        XCTAssertNil(yen.input)
+        XCTAssertEqual(state.amount, "300.0")
+
+        state = try edit(state, .currency(.init(currency: .usd)))
+        state = try edit(state, .amount(.init(amount: "12.340")))
+        XCTAssertEqual(try evaluate(state).keypads.amount, .decimal)
+        XCTAssertEqual(try evaluate(state).issues.first { $0.field == "amount" }?.message, "USD amounts have at most 2 decimal places.")
+        // Unfinished text waits for the save.
+        state = try edit(state, .amount(.init(amount: "12.")))
+        XCTAssertEqual(try evaluate(state).issues.first { $0.field == "amount" }?.live, false)
+
+        // A refund through the sign control, with several payers that each need the same sign.
+        state = try edit(state, .amount(.init(amount: "12.30")))
+        state = try edit(state, .negate(.init(field: .amount)))
+        XCTAssertEqual(state.amount, "-12.30")
+        state = try edit(state, .payerMode(.init(payerMode: .several)))
+        state = try edit(state, .payerAmount(.init(participantId: "c", amount: "-10.00")))
+        state = try edit(state, .payerAmount(.init(participantId: "a", amount: "2.30")))
+        let refund = try evaluate(state)
+        XCTAssertEqual(refund.signs.payers["a"], true)
+        XCTAssertEqual(refund.issues.first { $0.row?.participantId == "a" }?.live, true)
+        state = try edit(state, .negate(.init(field: .payers, participantId: "a")))
+        XCTAssertEqual(state.payerAmounts["a"], "-2.30")
+        XCTAssertEqual(try evaluate(state).issues, [])
+
+        // In a comma locale, a period typed as a thousands separator is refused, not read as a decimal.
+        state = try edit(state, .payerAmount(.init(participantId: "a", amount: "2,30")))
+        XCTAssertEqual(try evaluate(state, separator: ",").issues.first { $0.row?.participantId == "a" }?.message, "Use “,” for decimals, without thousands separators.")
+    }
+
+    /// The field shows the phone's separator and the state keeps a period; the swap is its own inverse.
+    func testTheDecimalSeparatorSwapsBothWays() throws {
+        func entry(_ text: String, _ separator: String) throws -> String { try Ledger.run(Bridge.Calls.EntryText.self, .init(text: text, separator: separator)) }
+        XCTAssertEqual(try entry("12,5", ","), "12.5")
+        XCTAssertEqual(try entry("12.5", ","), "12,5")
+        XCTAssertEqual(try entry("1.234,5", ","), "1,234.5")
+        XCTAssertEqual(try entry("1,5", "."), "1,5")
+        XCTAssertEqual(Words.entry(Words.entry("1.5")), "1.5")
+    }
+
+    func testAPaymentAmountIsCheckedOnTheField() throws {
+        func payment(_ amount: String, _ currency: Api.CurrencyCode) throws -> Bridge.Calls.Payment.Output {
+            try Ledger.run(Bridge.Calls.Payment.self, .init(fields: .init(from: "a", to: "b", amount: amount, currency: currency, date: "2026-12-13", note: ""), people: people, documents: [], separator: "."))
+        }
+        XCTAssertEqual(try payment("5.000", .usd).amount?.message, "USD amounts have at most 2 decimal places.")
+        XCTAssertEqual(try payment("-5", .usd).amount?.message, "A payment cannot be negative.")
+        XCTAssertEqual(try payment("5", .jpy).keypad, .numeric)
+        XCTAssertEqual(try payment("4.5", .usd).input?.amount, "4.50")
     }
 
     /// The texts the screens show come from the web's own functions.

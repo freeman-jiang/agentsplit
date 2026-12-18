@@ -87,8 +87,13 @@ private enum SplitDefaults {
         Ledger.must(Bridge.Calls.Money.self, .init(amount: amount, currency: currency))
     }
 
-    static func unsigned(_ text: String) -> Bool {
-        Ledger.must(Bridge.Calls.Unsigned.self, text)
+    /// The phone's decimal separator, which the numeric fields show and the rules' messages name.
+    static var separator: String { Locale.current.decimalSeparator ?? "." }
+
+    /// A numeric field's text with the period and the phone's decimal separator swapped. Its own inverse:
+    /// it turns the form state into what the field shows, and what the field shows into the form state.
+    static func entry(_ text: String) -> String {
+        Ledger.must(Bridge.Calls.EntryText.self, .init(text: text, separator: separator))
     }
 
     static func net(_ net: String, you: Bool) -> Bridge.Calls.Net.Output {

@@ -3,13 +3,14 @@
 // amounts of an amount split. Ported from the current app's expense-form.tsx.
 import type { CurrencyCode } from '~/shared/currencies'
 import { checkMoney, validateExpense, type ExpenseDraft, type ExpenseIssue, type ResolvedExpense } from '~/shared/expense-rules'
-import { formatMinor, minor, minorOrNull, sumMinor, type Minor } from '~/shared/minor'
+import { formatMinor, minor, sumMinor, type Minor } from '~/shared/minor'
 import { compareIds } from '~/shared/ids'
 import { apportion, parseWeight, preferredPayer, weightText } from '~/shared/split'
 import { CATEGORY, SPLIT_MODE_NAMES, SPLIT_MODES, type ExpenseKind, type Recurrence, type SplitMode } from '~/shared/vocabulary'
 import { localDate } from '~/client/dates'
 import type { FormDocument } from './expense-documents'
 import { money } from './money'
+import { checkEntry, entryMinor, keypad, ledgerText, toggleSign, type EntryKind, type Keypad } from './number-entry'
 
 export type FormState = {
   readonly kind: ExpenseKind
@@ -37,16 +38,19 @@ export type FormState = {
 
 export const isIncome = (amount: string) => amount.trim().startsWith('-')
 
-/** The payers the draft names, in group order. */
+/** The payers the draft names, in group order, with each part as the ledger text of what was typed. */
 function payersOf(state: FormState, order: readonly string[]) {
-  if (state.payerMode === 'one') return state.payer ? [{ participantId: state.payer, amount: state.amount.trim() }] : []
-  return order.filter((id) => (state.payerAmounts[id] ?? '').trim() !== '').map((id) => ({ participantId: id, amount: (state.payerAmounts[id] ?? '').trim() }))
+  const { currency } = state
+  if (state.payerMode === 'one') return state.payer ? [{ participantId: state.payer, amount: ledgerText({ text: state.amount, kind: 'total', currency }) }] : []
+  return order
+    .filter((id) => (state.payerAmounts[id] ?? '').trim() !== '')
+    .map((id) => ({ participantId: id, amount: ledgerText({ text: state.payerAmounts[id] ?? '', kind: 'payer', currency }) }))
 }
 
 /** The payer who gets the first leftover unit, when the payers parse. */
 function preferredOf(state: FormState, order: readonly string[]): string | null {
   const payers = payersOf(state, order).flatMap((p) => {
-    const parsed = minorOrNull({ amount: p.amount, currency: state.currency })
+    const parsed = entryMinor({ text: p.amount, currency: state.currency })
     return parsed === null ? [] : [{ participantId: p.participantId, amount: parsed }]
   })
   return payers.length ? preferredPayer(payers) : null
@@ -59,13 +63,13 @@ function preferredOf(state: FormState, order: readonly string[]): string | null 
  */
 export function autoAmounts(state: FormState, order: readonly string[]): ReadonlyMap<string, string> {
   const result = new Map<string, string>()
-  const total = minorOrNull({ amount: state.amount.trim(), currency: state.currency })
+  const total = entryMinor({ text: state.amount, currency: state.currency })
   if (total === null) return result
   const selected = order.filter((id) => state.selected[id])
   const typed = selected.filter((id) => state.edits[id] === 'edited')
   let typedSum = 0n
   for (const id of typed) {
-    const parsed = minorOrNull({ amount: (state.weights[id] ?? '').trim(), currency: state.currency })
+    const parsed = entryMinor({ text: state.weights[id] ?? '', currency: state.currency })
     if (parsed === null) return result
     typedSum += parsed
   }
@@ -95,7 +99,7 @@ export function toDraft(state: FormState, order: readonly string[]): ExpenseDraf
     categoryId: state.categoryId,
     expenseDate: state.expenseDate,
     currency: state.currency,
-    amount: state.amount.trim(),
+    amount: ledgerText({ text: state.amount, kind: 'total', currency: state.currency }),
     payers: payersOf(state, order),
     splitMode: state.splitMode,
     shares: order
@@ -107,9 +111,9 @@ export function toDraft(state: FormState, order: readonly string[]): ExpenseDraf
             ? '1'
             : state.splitMode === 'amount'
               ? state.edits[id] === 'edited'
-                ? (state.weights[id] ?? '').trim()
+                ? ledgerText({ text: state.weights[id] ?? '', kind: 'exact', currency: state.currency })
                 : (auto.get(id) ?? '')
-              : (state.weights[id] ?? '').trim(),
+              : ledgerText({ text: state.weights[id] ?? '', kind: state.splitMode, currency: state.currency }),
       })),
     recurrence: state.recurrence,
   }
@@ -137,6 +141,8 @@ export type FormEdit =
   | { readonly type: 'select'; readonly participantId: string; readonly selected: boolean }
   | { readonly type: 'weight'; readonly participantId: string; readonly weight: string }
   | { readonly type: 'payerAmount'; readonly participantId: string; readonly amount: string }
+  /** The sign control of a field: the amount, a payer's part or an exact amount. The keypads have no minus key. */
+  | { readonly type: 'negate'; readonly field: 'amount' | 'payers' | 'shares'; readonly participantId?: string }
   | { readonly type: 'fields'; readonly fields: Partial<Pick<FormState, 'kind' | 'title' | 'vendor' | 'notes' | 'categoryId' | 'expenseDate' | 'payer' | 'recurrence' | 'documents' | 'saveDefault'>> }
 
 /** The form after one edit. Changing the mode, the amount, the currency or who shares forgets which amounts were typed (P-MONEY-85).
@@ -169,19 +175,76 @@ export function editForm(state: FormState, order: readonly string[], edit: FormE
       }
     case 'payerAmount':
       return { ...state, payerAmounts: { ...state.payerAmounts, [edit.participantId]: edit.amount } }
+    case 'negate': {
+      // Each sign change is the typed edit of the same field, so it forgets typed amounts as that edit does.
+      const id = edit.participantId ?? ''
+      if (edit.field === 'amount') return editForm(state, order, { type: 'amount', amount: toggleSign(state.amount) })
+      if (edit.field === 'payers') return editForm(state, order, { type: 'payerAmount', participantId: id, amount: toggleSign(state.payerAmounts[id] ?? '') })
+      const shown = state.splitMode === 'amount' ? amountInput(state, autoAmounts(state, order), id).value : (state.weights[id] ?? '')
+      return editForm(state, order, { type: 'weight', participantId: id, weight: toggleSign(shown) })
+    }
     case 'fields':
       return { ...state, ...edit.fields }
   }
 }
 
-export type Check = { readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense | null; readonly issues: readonly ExpenseIssue[]; readonly preview: ReadonlyMap<string, string> | null }
+/** A problem of the form. `live`: a field's text is wrong as typed, so the field shows it at once, not only after a blur or a save. */
+export type FormIssue = ExpenseIssue & { readonly live?: boolean }
 
-/** Validates the draft, and resolves the split for the preview, which shows before the title is typed. */
-export function check(state: FormState, order: readonly string[]): Check {
+export type Check = { readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense | null; readonly issues: readonly FormIssue[]; readonly preview: ReadonlyMap<string, string> | null }
+
+/**
+ * The problems of each numeric field as typed (number-entry.ts), with the fields and rows that
+ * validateExpense uses: the amount, each payer's part, and each typed weight or exact amount.
+ * `separator` is the device's decimal separator, which the messages name.
+ */
+export function entryIssues(state: FormState, order: readonly string[], separator: string): FormIssue[] {
+  const { currency } = state
+  const issues: FormIssue[] = []
+  const amount = checkEntry({ text: state.amount, kind: 'total', currency, separator })
+  if (!amount.ok) issues.push({ field: 'amount', message: amount.message, live: amount.live })
+  const total = entryMinor({ text: state.amount, currency })
+  const row = (data: { list: 'payers' | 'shares'; index: number; participantId: string; text: string; kind: EntryKind }) => {
+    const entry = checkEntry({ text: data.text, kind: data.kind, currency, separator, total })
+    if (!entry.ok) issues.push({ field: `${data.list}.${data.index}`, message: entry.message, live: entry.live, row: { list: data.list, participantId: data.participantId } })
+  }
+  if (state.payerMode === 'several') {
+    order
+      .filter((id) => (state.payerAmounts[id] ?? '').trim() !== '')
+      .forEach((participantId, index) => row({ list: 'payers', index, participantId, text: state.payerAmounts[participantId] ?? '', kind: 'payer' }))
+  }
+  const { splitMode } = state
+  if (splitMode !== 'evenly') {
+    order
+      .filter((id) => state.selected[id])
+      .forEach((participantId, index) => {
+        // An exact amount that nobody typed is filled in by autoAmounts, which always gives a valid one.
+        if (splitMode === 'amount' && state.edits[participantId] !== 'edited') return
+        row({ list: 'shares', index, participantId, text: state.weights[participantId] ?? '', kind: splitMode === 'amount' ? 'exact' : splitMode })
+      })
+  }
+  return issues
+}
+
+/** Whether a validateExpense issue is about a field that already has a field issue, or a sum of one. */
+function covered(issue: ExpenseIssue, fields: readonly FormIssue[]): boolean {
+  if (fields.some((f) => f.field === issue.field || (f.row && issue.row && f.row.list === issue.row.list && f.row.participantId === issue.row.participantId))) return true
+  // A sum is wrong as long as one of its parts or the amount is.
+  const sum = issue.field === 'payers' || issue.field === 'shares'
+  return sum && fields.some((f) => f.field === 'amount' || f.row?.list === issue.field)
+}
+
+/**
+ * Validates the draft, and resolves the split for the preview, which shows before the title is typed.
+ * A field issue blocks the save and the preview, and replaces validateExpense's issue of the same field.
+ */
+export function check(state: FormState, order: readonly string[], separator: string): Check {
+  const fields = entryIssues(state, order, separator)
   const draft = toDraft(state, order)
   const participantIds = new Set(order)
   const result = validateExpense({ draft, participantIds })
-  const issues = result.ok ? [] : result.issues
+  const issues = [...fields, ...(result.ok ? [] : result.issues.filter((i) => !covered(i, fields)))]
+  if (fields.length) return { draft, resolved: null, issues, preview: null }
   const resolved = result.ok ? result.value : null
   // While several payers do not add up yet, preview with the payer who would get the leftover unit.
   const preferred = preferredOf(state, order)
@@ -193,11 +256,30 @@ export function check(state: FormState, order: readonly string[]): Check {
   return { draft, resolved, issues, preview }
 }
 
+/** The keypad of each numeric field of the form. */
+export function keypads(state: FormState): { readonly amount: Keypad; readonly payers: Keypad; readonly shares: Keypad } {
+  const money = keypad({ kind: 'total', currency: state.currency })
+  return { amount: money, payers: money, shares: state.splitMode === 'amount' ? money : keypad({ kind: 'shares', currency: state.currency }) }
+}
+
+/**
+ * The rows that offer a sign control, beside the amount, which always has one: a payer's part and
+ * an exact amount of a negative total, and any of them that is negative, so it can be corrected.
+ */
+export function signControls(state: FormState, order: readonly string[]): { readonly payers: Readonly<Record<string, boolean>>; readonly shares: Readonly<Record<string, boolean>> } {
+  const income = isIncome(state.amount)
+  const auto = state.splitMode === 'amount' ? autoAmounts(state, order) : new Map<string, string>()
+  return {
+    payers: Object.fromEntries(order.map((id) => [id, income || isIncome(state.payerAmounts[id] ?? '')])),
+    shares: Object.fromEntries(order.map((id) => [id, state.splitMode === 'amount' && (income || isIncome(amountInput(state, auto, id).value))])),
+  }
+}
+
 /** What is left to assign among several payers, when every amount parses. */
 export function payerRemainder(state: FormState, order: readonly string[]): Minor | null {
-  const total = minorOrNull({ amount: state.amount.trim(), currency: state.currency })
+  const total = entryMinor({ text: state.amount, currency: state.currency })
   if (total === null) return null
-  const amounts = payersOf(state, order).map((p) => minorOrNull({ amount: p.amount, currency: state.currency }))
+  const amounts = payersOf(state, order).map((p) => entryMinor({ text: p.amount, currency: state.currency }))
   if (amounts.some((a) => a === null)) return null
   return minor(total - sumMinor(amounts.flatMap((a) => (a === null ? [] : [a]))))
 }

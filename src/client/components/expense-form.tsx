@@ -20,12 +20,13 @@ import type { ExpenseDetail, Participant, Reference } from '~/shared/api'
 import { CURRENCIES } from '~/shared/currencies'
 import { privatePeopleIssue } from '~/shared/expense-rules'
 import { LIMITS } from '~/shared/limits'
-import { DECIMAL, formatMinor, minor } from '~/shared/minor'
+import { formatMinor, minor } from '~/shared/minor'
 import { RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES, type SplitMode } from '~/shared/vocabulary'
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { ExpenseDocuments } from './expense-documents'
-import { amountInput, autoAmounts, check, editForm, isIncome, payerRemainderParts, saveSplitDefaults, toInput, type FormEdit, type FormState } from './expense-form-state'
+import { amountInput, autoAmounts, check, editForm, isIncome, keypads, payerRemainderParts, saveSplitDefaults, signControls, toInput, type FormEdit, type FormIssue, type FormState } from './expense-form-state'
+import { browserSeparator, checkEntry, entryText } from './number-entry'
 import { useEntryWrite, type EntryTarget } from './entry-write'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
@@ -59,6 +60,15 @@ function Field(props: { id: string; label: ReactNode; error?: string | undefined
 
 const PRIVATE_HINT = 'Changes go to this expense’s private log.'
 
+/** The sign control beside a money field: the decimal and numeric keypads have no minus key. */
+function SignButton(props: { label: string; negative: boolean; onClick: () => void; className?: string }) {
+  return (
+    <Button type="button" variant="outline" aria-label={props.label} aria-pressed={props.negative} className={cn('w-10 shrink-0 px-0', props.className)} onClick={props.onClick}>
+      <span aria-hidden="true">±</span>
+    </Button>
+  )
+}
+
 export type ExpenseHeading = { state: FormState; locked: boolean }
 
 type ExpenseFormProps = {
@@ -89,6 +99,9 @@ export function ExpenseForm(props: ExpenseFormProps) {
   const submitted = submits > 0
   const form = useRef<HTMLFormElement>(null)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
+  // The browser's decimal separator: the fields show it, and the form state keeps a period (number-entry.ts).
+  const [separator] = useState(browserSeparator)
+  const shownText = (text: string) => entryText({ text, separator })
   const order = useMemo(() => participants.map((p) => p.id), [participants])
   const names = useMemo(() => labelsOf(participants), [participants])
 
@@ -97,13 +110,19 @@ export function ExpenseForm(props: ExpenseFormProps) {
   const touch = (field: string) => setTouched((t) => new Set(t).add(field))
   const income = isIncome(state.amount)
   const noun = income ? 'income' : 'expense'
-  const checked = check(state, order)
+  const checked = check(state, order, separator)
   const { preview } = checked
   // A private expense keeps its people: each one pays or shares (P-UNGROUP-48).
   const peopleIssue = isPrivate ? privatePeopleIssue({ op: props.mode === 'create' ? 'create' : 'update', draft: checked.draft, people: order }) : null
   const issues = peopleIssue ? [...checked.issues, { field: 'shares', message: peopleIssue }] : checked.issues
-  const shown = (field: string) => (submitted || touched.has(field) ? issues.find((i) => i.field === field)?.message : undefined)
-  const rowError = (list: 'shares' | 'payers', id: string) => (submitted || touched.has(list) ? issues.find((i) => i.row?.list === list && i.row.participantId === id)?.message : undefined)
+  // A field's text that is wrong as typed shows at once; anything else after a blur or a save.
+  const visible = (issue: FormIssue | undefined, field: string) => (issue && (issue.live || submitted || touched.has(field)) ? issue.message : undefined)
+  const shown = (field: string) => visible(issues.find((i) => i.field === field && !i.row), field)
+  const rowError = (list: 'shares' | 'payers', id: string) => visible(issues.find((i) => i.row?.list === list && i.row.participantId === id), list)
+  const pads = keypads(state)
+  const signs = signControls(state, order)
+  // Text that is wrong as typed is marked on its field; the save waits until it is fixed.
+  const blocked = issues.some((i) => i.live)
   const auto = state.splitMode === 'amount' ? autoAmounts(state, order) : new Map<string, string>()
   const allSelected = order.every((id) => state.selected[id])
   const weightInput = WEIGHT_INPUTS[state.splitMode]
@@ -171,15 +190,17 @@ export function ExpenseForm(props: ExpenseFormProps) {
               <div className="flex gap-2">
                 <Input
                   id="amount"
-                  inputMode="decimal"
-                  placeholder="0.00"
+                  inputMode={pads.amount}
+                  placeholder={pads.amount === 'numeric' ? '0' : shownText('0.00')}
                   className="h-11 min-w-0 flex-1 text-xl! font-semibold num placeholder:font-normal placeholder:text-muted-foreground/70"
-                  value={state.amount}
+                  value={shownText(state.amount)}
                   aria-invalid={!!shown('amount')}
+                  aria-describedby={shown('amount') ? 'amount-error' : undefined}
                   onFocus={(e) => e.target.select()}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(shownText(e.target.value))}
                   onBlur={() => touch('amount')}
                 />
+                <SignButton label="Negative amount" negative={income} className="h-11" onClick={() => apply({ type: 'negate', field: 'amount' })} />
                 <CurrencySelect
                   id="currency"
                   aria-label={income ? 'Currency of income' : 'Currency of expense'}
@@ -227,16 +248,31 @@ export function ExpenseForm(props: ExpenseFormProps) {
                       {personLabel(p)}
                     </Label>
                     <div className="text-right">
-                      <Input
-                        id={`payer-${p.id}`}
-                        inputMode="decimal"
-                        placeholder="0"
-                        className="w-32 text-right num"
-                        value={state.payerAmounts[p.id] ?? ''}
-                        aria-invalid={!!rowError('payers', p.id)}
-                        onChange={(e) => apply({ type: 'payerAmount', participantId: p.id, amount: e.target.value })}
-                      />
-                      {rowError('payers', p.id) && <p className="mt-1 text-xs text-destructive">{rowError('payers', p.id)}</p>}
+                      <div className="flex justify-end gap-2">
+                        {signs.payers[p.id] && (
+                          <SignButton
+                            label={`Negative amount paid by ${p.name}`}
+                            negative={isIncome(state.payerAmounts[p.id] ?? '')}
+                            onClick={() => apply({ type: 'negate', field: 'payers', participantId: p.id })}
+                          />
+                        )}
+                        <Input
+                          id={`payer-${p.id}`}
+                          inputMode={pads.payers}
+                          placeholder="0"
+                          className="w-32 text-right num"
+                          value={shownText(state.payerAmounts[p.id] ?? '')}
+                          aria-invalid={!!rowError('payers', p.id)}
+                          aria-describedby={rowError('payers', p.id) ? `payer-${p.id}-error` : undefined}
+                          onChange={(e) => apply({ type: 'payerAmount', participantId: p.id, amount: shownText(e.target.value) })}
+                          onBlur={() => touch('payers')}
+                        />
+                      </div>
+                      {rowError('payers', p.id) && (
+                        <p id={`payer-${p.id}-error`} className="mt-1 text-xs text-destructive">
+                          {rowError('payers', p.id)}
+                        </p>
+                      )}
                     </div>
                   </li>
                 ))}
@@ -305,15 +341,24 @@ export function ExpenseForm(props: ExpenseFormProps) {
                     )}
                     {weightInput && (
                       <div className="flex items-center gap-1">
+                        {selected && signs.shares[p.id] && (
+                          <SignButton
+                            label={`Negative amount for ${p.name}`}
+                            negative={isIncome(input.value)}
+                            className="me-1"
+                            onClick={() => apply({ type: 'negate', field: 'shares', participantId: p.id })}
+                          />
+                        )}
                         <Input
                           aria-label={`${p.name} ${weightInput.noun}`}
-                          inputMode="decimal"
+                          inputMode={pads.shares}
                           disabled={!selected}
                           className="w-24 text-right num"
-                          value={selected ? input.value : ''}
-                          placeholder={input.placeholder}
+                          value={selected ? shownText(input.value) : ''}
+                          placeholder={shownText(input.placeholder)}
                           aria-invalid={!!error}
-                          onChange={(e) => apply({ type: 'weight', participantId: p.id, weight: e.target.value })}
+                          aria-describedby={error ? `share-${p.id}-error` : undefined}
+                          onChange={(e) => apply({ type: 'weight', participantId: p.id, weight: shownText(e.target.value) })}
                           onBlur={() => touch('shares')}
                         />
                         <span className="w-14 text-xs text-muted-foreground">
@@ -322,7 +367,11 @@ export function ExpenseForm(props: ExpenseFormProps) {
                       </div>
                     )}
                   </div>
-                  {error && <p className="w-full text-xs text-destructive">{error}</p>}
+                  {error && (
+                    <p id={`share-${p.id}-error`} className="w-full text-xs text-destructive">
+                      {error}
+                    </p>
+                  )}
                 </li>
               )
             })}
@@ -427,7 +476,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
         <div className="flex flex-wrap items-center justify-between gap-4 sm:rounded-2xl sm:border sm:bg-card sm:py-4 sm:ps-6 sm:pe-4">
           <Summary state={state} names={names} hint={isPrivate ? PRIVATE_HINT : 'Changes go to the group’s log.'} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || uploading}>
+            <Button type="submit" disabled={busy || uploading || blocked}>
               {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
               {props.mode === 'create' ? (busy ? 'Adding…' : `Add ${noun}`) : busy ? 'Saving…' : 'Save changes'}
             </Button>
@@ -457,9 +506,11 @@ export function ExpenseForm(props: ExpenseFormProps) {
 /** The wide-screen summary (P-EXP-48). */
 function Summary(props: { state: FormState; names: ReadonlyMap<string, string>; hint: string }) {
   const { state } = props
-  const valid = DECIMAL.test(state.amount.trim())
+  // The separator only names the problem, which the summary does not show.
+  const entry = checkEntry({ text: state.amount, kind: 'total', currency: state.currency, separator: '.' })
+  const valid = entry.ok
   // Without a valid amount the total shows a muted zero, like the field's placeholder.
-  const amount = money(valid ? state.amount.trim() : formatMinor({ amount: minor(0n), currency: state.currency }), state.currency)
+  const amount = money(entry.ok ? entry.text : formatMinor({ amount: minor(0n), currency: state.currency }), state.currency)
   const payers =
     state.payerMode === 'one'
       ? props.names.get(state.payer)

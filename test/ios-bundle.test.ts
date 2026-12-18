@@ -64,10 +64,6 @@ it('opens only a payment with one sender and one recipient in the payment form',
   expect(call('simplePayment', { kind: 'payment', payers: one, shares: one })).toBe(true)
   expect(call('simplePayment', { kind: 'payment', payers: one, shares: two })).toBe(false)
   expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
-  // The form's last line shows the money only for a whole decimal.
-  expect(call('unsigned', '12.30')).toBe(true)
-  expect(call('unsigned', '12.34.56')).toBe(false)
-  expect(call('unsigned', '-5')).toBe(false)
 })
 
 it('keeps the settings revision and the texts that the web uses', async () => {

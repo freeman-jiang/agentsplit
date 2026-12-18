@@ -22,7 +22,8 @@ import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { useEntryWrite, type GroupEntryTarget } from './entry-write'
 import { toInput } from './expense-form-state'
-import { paymentDraft, unsigned } from './payment-draft'
+import { browserSeparator, checkEntry, entryText, keypad } from './number-entry'
+import { paymentDraft } from './payment-draft'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
@@ -54,7 +55,11 @@ export function PaymentForm(
   // Today where the person recording the payment is (P-BAL-73).
   const [date, setDate] = useState(saved?.expenseDate ?? localDate())
   const [note, setNote] = useState(saved?.notes ?? '')
-  const [error, setError] = useState<string | null>(null)
+  const [submitted, setSubmitted] = useState(false)
+  // The browser's decimal separator: the field shows it, and `amount` keeps a period (number-entry.ts).
+  const [separator] = useState(browserSeparator)
+  const pad = keypad({ kind: 'payment', currency })
+  const shownText = (text: string) => entryText({ text, separator })
   const { busy, failure } = write
   const { data: balances } = useQuery(balancesQuery(target.groupId))
   const suggestion = balances?.currencies.find((c) => c.currency === currency)?.settlements.find((s) => s.from === from && s.to === to)
@@ -62,15 +67,23 @@ export function PaymentForm(
   const [opening] = useState(() => [from, to])
   const offered = selectable({ people: participants, keep: [...opening, ...(balances?.currencies.flatMap((c) => c.balances.map((b) => b.participantId)) ?? [])] })
 
+  const checked = paymentDraft({
+    fields: { from, to, amount, currency, date, note },
+    saved,
+    participantIds: new Set(participants.map((p) => p.id)),
+    separator,
+  })
+  // The amount's text that is wrong as typed shows at once; an empty or unfinished one after a save.
+  const amountIssue = !checked.ok && checked.amount && (checked.amount.live || submitted) ? checked.amount.message : null
+  // The summary shows the money only for a valid amount, in its canonical text.
+  const entry = checkEntry({ text: amount, kind: 'payment', currency, separator })
+  // After a save, any other problem shows under the form, and goes as soon as it is fixed.
+  const error = submitted && !checked.ok && checked.message !== checked.amount?.message ? checked.message : null
+
   const submit = async () => {
     write.clearFailure()
-    const checked = paymentDraft({
-      fields: { from, to, amount, currency, date, note },
-      saved,
-      participantIds: new Set(participants.map((p) => p.id)),
-    })
-    if (!checked.ok) return setError(checked.message)
-    setError(null)
+    setSubmitted(true)
+    if (!checked.ok) return
     // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
     const documents = props.mode === 'edit' ? props.detail.documents.filter((d) => !d.deleted) : []
     await write.submit(toInput({ draft: checked.draft, resolved: checked.resolved, documents }))
@@ -108,9 +121,24 @@ export function PaymentForm(
       <div className="space-y-1.5">
         <Label htmlFor="amount">Amount</Label>
         <div className="flex gap-2">
-          <Input id="amount" inputMode="decimal" placeholder="0.00" className="min-w-0 flex-1 num" value={amount} onChange={(e) => setAmount(e.target.value)} onFocus={(e) => e.target.select()} />
+          <Input
+            id="amount"
+            inputMode={pad}
+            placeholder={pad === 'numeric' ? '0' : shownText('0.00')}
+            className="min-w-0 flex-1 num"
+            value={shownText(amount)}
+            aria-invalid={!!amountIssue}
+            aria-describedby={amountIssue ? 'amount-error' : undefined}
+            onChange={(e) => setAmount(shownText(e.target.value))}
+            onFocus={(e) => e.target.select()}
+          />
           <CurrencySelect id="currency" aria-label="Currency" compact value={currency} onChange={setCurrency} wrapperClassName="w-24 shrink-0" />
         </div>
+        {amountIssue && (
+          <p id="amount-error" className="text-sm text-destructive">
+            {amountIssue}
+          </p>
+        )}
         {suggestion && suggestion.amount !== amount.trim() && (
           <Button type="button" variant="link" className="h-auto p-0 num" onClick={() => setAmount(suggestion.amount)}>
             Use suggested amount: {suggestion.amount} {currency}
@@ -138,7 +166,7 @@ export function PaymentForm(
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || (!checked.ok && !!checked.amount?.live)}>
           {props.mode === 'create' && <Plus className="h-4 w-4" aria-hidden="true" />}
           {busy ? 'Saving…' : props.mode === 'create' ? 'Record payment' : 'Save changes'}
         </Button>
@@ -162,7 +190,7 @@ export function PaymentForm(
       {amount && /^\d/.test(amount) && from && to && from !== to && (
         <p className="text-sm text-muted-foreground">
           {labelsOf(participants).get(from)} pays {labelsOf(participants).get(to)}{' '}
-          {unsigned(amount.trim()) && <span className="num">{money(amount.trim(), currency)}</span>}
+          {entry.ok && <span className="num">{money(entry.text, currency)}</span>}
         </p>
       )}
     </form>
