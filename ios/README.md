@@ -16,7 +16,7 @@ The rules that stay in Swift are layout, navigation and the Keychain.
 
 An installed app can be older than the server. [Client compatibility](../docs/CLIENT-COMPATIBILITY.md) gives the rules for a contract change, the CI check that holds each released build's frozen contract (`ios/contracts/`), and the release steps.
 
-After a change to `src/shared/api` or to the shared form rules, run `bun scripts/build-ios.ts` and commit both generated files. CI runs `bun scripts/build-ios.ts --check`, which fails when they are stale.
+After a change to `src/shared/api`, the shared form rules or `LICENSE`, run `bun scripts/build-ios.ts` and commit the changed resources. CI runs `bun scripts/build-ios.ts --check`, which fails when they are stale. Account → Acknowledgements shows the bundled copy of `LICENSE` offline.
 
 ## Run against a local server
 

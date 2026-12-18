@@ -11,6 +11,7 @@ import { basename, join } from 'node:path'
 import { Schema } from 'effect'
 import { calledProcedures, CONTRACTS_FOLDER, contractText, currentContract, releaseProblem } from './ios-compat'
 import { fontProblem } from './ios-fonts'
+import { verifyLicense } from './ios-license'
 
 const BUNDLE_ID = 'net.agentsplit.ios'
 const BASE_URL = 'https://agentsplit.net'
@@ -86,6 +87,7 @@ if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(plistString({ xml: inf
 }
 const fonts = fontProblem(built)
 if (fonts) throw new Error(fonts)
+verifyLicense(built)
 const version = plistString({ xml: info, key: 'CFBundleShortVersionString' })
 const build = plistString({ xml: info, key: 'CFBundleVersion' })
 

@@ -14,6 +14,7 @@ import { Schema } from 'effect'
 import { BUILD_NUMBER } from '../src/shared/clients'
 import { compiledCatalogProblem } from './ios-assets'
 import { fontProblem } from './ios-fonts'
+import { verifyLicense } from './ios-license'
 
 const [buildNumber, output] = process.argv.slice(2)
 if (!buildNumber || !output) throw new Error('Usage: bun scripts/ios-package.ts <build number> <output folder>')
@@ -90,6 +91,7 @@ try {
   }
   const fonts = fontProblem(app)
   if (fonts) throw new Error(fonts)
+  verifyLicense(app)
   console.log(`Packaged AgentSplit ${String(info['CFBundleShortVersionString'])} (${buildNumber}) with Xcode ${version.ProductBuildVersion} at ${app}`)
 } finally {
   rmSync(work, { recursive: true, force: true })

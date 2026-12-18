@@ -491,6 +491,15 @@ final class AccountJourney: Journey {
             // The links sit below the profile, so at a large text size they start below the fold.
             XCTAssertEqual(reveal(app.descendants(matching: .any)[id]).label, title)
         }
+        tap(reveal(app.buttons["Acknowledgements"]))
+        let license = text("MIT License")
+        wait(license)
+        XCTAssertTrue(license.label.contains("2023 Sebastien Castiel"))
+        XCTAssertTrue(license.label.contains("2026 Freeman Jiang"))
+        XCTAssertTrue(license.label.contains("The above copyright notice"))
+        XCTAssertTrue(license.label.contains("THE SOFTWARE IS PROVIDED"))
+        tap(app.navigationBars["Acknowledgements"].buttons.firstMatch)
+        wait(app.navigationBars["Account"])
         let notice = reveal(text("Some records can still contain your name or email address."))
         XCTAssertTrue(notice.label.contains("You leave every group and your agents lose access."))
         tap(app.buttons["Done"])

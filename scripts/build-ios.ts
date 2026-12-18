@@ -1,7 +1,5 @@
-// Writes the iPhone app's generated resources: the bundle of the web's rules
-// (Ledger.js) and the Swift side of the contract (Contract.swift). Both are
-// committed, so Xcode builds without a JavaScript toolchain; `--check` fails
-// when either is stale.
+// Commit the generated resources so Xcode can build from ios/ alone.
+// --check compares them with the shared rules, contract and repository license.
 import { contractSwift } from './ios-contract'
 
 const check = Bun.argv.includes('--check')
@@ -20,3 +18,4 @@ const [output] = result.outputs
 if (!result.success || !output || result.outputs.length !== 1) throw new Error(`Could not bundle scripts/ios-ledger.ts: ${result.logs.join('\n')}`)
 await emit({ file: 'ios/AgentSplit/Ledger.js', text: await output.text() })
 await emit({ file: 'ios/AgentSplit/Generated/Contract.swift', text: contractSwift })
+await emit({ file: 'ios/AgentSplit/LICENSE.txt', text: await Bun.file('LICENSE').text() })

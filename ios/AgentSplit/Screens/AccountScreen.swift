@@ -35,6 +35,7 @@ struct AccountScreen: View {
                     ForEach(Config.PublicPage.allCases, id: \.self) { page in
                         Link(page.title, destination: page.url).accessibilityIdentifier(page.rawValue)
                     }
+                    NavigationLink("Acknowledgements") { Acknowledgements() }
                 }
                 Section {
                     Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { Task { await signOut() } }
@@ -107,5 +108,23 @@ struct AccountScreen: View {
             app.feel(.of(error: error))
             problem = error.localizedDescription
         }
+    }
+}
+
+private struct Acknowledgements: View {
+    var body: some View {
+        ScrollView {
+            if let url = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
+               let license = try? String(contentsOf: url, encoding: .utf8) {
+                Text(verbatim: license)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            } else {
+                Problem(message: "The license could not be loaded.")
+            }
+        }
+        .navigationTitle("Acknowledgements")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
