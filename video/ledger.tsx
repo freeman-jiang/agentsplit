@@ -1,5 +1,6 @@
 import { dinnerTitle } from './dinner'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '~/client/cn'
 import { BalancesCard } from '~/client/components/balance/balances-card'
@@ -10,11 +11,13 @@ import { money } from '~/client/components/money'
 import { paymentDraft } from '~/client/components/payment-draft'
 import { labelsOf } from '~/client/components/people'
 import { editorLink } from '~/client/editor-link'
+import { accountBalancesQuery } from '~/client/queries/feed'
+import { DashboardBalance } from '~/client/routes/-dashboard-balance'
 import { groupByDate } from '~/client/routes/$group/-date-groups'
 import type { CurrencyBalances, Participant } from '~/shared/api'
 import type { CurrencyCode } from '~/shared/currencies'
 import { computeBalances, suggestSettlements } from '~/shared/balances'
-import { formatMinor, minorOf, type Minor } from '~/shared/minor'
+import { formatMinor, minor, minorOf, type Minor } from '~/shared/minor'
 import { preferredPayer, resolveShares } from '~/shared/split'
 
 const GROUP = {
@@ -46,6 +49,7 @@ type DemoExpense = RowExpense & {
 }
 
 type ExpenseSpec = {
+  readonly currency?: CurrencyCode
   readonly id: string
   readonly title: string
   readonly categoryId: number
@@ -56,7 +60,7 @@ type ExpenseSpec = {
 }
 
 function buildExpense(spec: ExpenseSpec): DemoExpense {
-  const currency = GROUP.currency
+  const currency = spec.currency ?? GROUP.currency
   const total = minorOf(spec.amount, currency)
   const payers = [{ participantId: spec.payerId, amount: total }]
   const participants = PARTICIPANTS.map((p) => ({ participantId: p.id, weight: '1' }))
@@ -131,12 +135,15 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
 const ALL_EXPENSES: readonly DemoExpense[] = [NEW_EXPENSE, ...EARLIER_EXPENSES]
 const SECTIONS = groupByDate({ expenses: ALL_EXPENSES, today: TODAY })
 
-function computeCurrencyBalances(expenses: readonly DemoExpense[]): typeof CurrencyBalances.Type {
-  const currency = GROUP.currency
+function entry({ currency, payers, shares }: DemoExpense) {
   const parts = (rows: RowExpense['payers']) =>
     new Map(rows.map(row => [row.participantId, minorOf(row.amount, currency)]))
-  const entries = expenses.map(expense => ({ currency, payers: parts(expense.payers), shares: parts(expense.shares) }))
-  const totals = computeBalances(entries).get(currency)
+  return { currency, payers: parts(payers), shares: parts(shares) }
+}
+
+function computeCurrencyBalances(expenses: readonly DemoExpense[]): typeof CurrencyBalances.Type {
+  const currency = GROUP.currency
+  const totals = computeBalances(expenses.map(entry)).get(currency)
   if (!totals) throw new Error('The dinner is missing from the ledger.')
   const fmt = (amount: Minor) => formatMinor({ amount, currency })
   const balances = Array.from(totals, ([participantId, row]) => ({
@@ -147,7 +154,36 @@ function computeCurrencyBalances(expenses: readonly DemoExpense[]): typeof Curre
 }
 
 const summary = computeCurrencyBalances(ALL_EXPENSES)
-const CURRENCIES = [summary]
+
+const groups = [
+  { id: GROUP.slug, name: GROUP.name, expenses: ALL_EXPENSES },
+  { id: 'paris', name: 'Paris trip', expenses: [buildExpense({
+    id: 'exp-train', title: 'Train tickets', categoryId: 29, expenseDate: '2026-11-13',
+    currency: 'EUR', amount: '108.00', payerId: 'sam', addedBy: 'Sam',
+  })] },
+  { id: 'london', name: 'London weekend', expenses: [buildExpense({
+    id: 'exp-music', title: 'Concert tickets', categoryId: 5, expenseDate: '2026-11-12',
+    currency: 'GBP', amount: '72.00', payerId: VIEWER_ID, addedBy: 'You',
+  })] },
+]
+
+// Feed the real dashboard card from the same rows as the expense history.
+const cache = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+function viewerTotals(expenses: readonly DemoExpense[]) {
+  return Array.from(computeBalances(expenses.map(entry)), ([currency, people]) => {
+    const viewer = people.get(VIEWER_ID)
+    if (!viewer) throw new Error('The dashboard needs a linked viewer in each group.')
+    return { currency, net: formatMinor({ amount: viewer.net, currency }) }
+  })
+}
+cache.setQueryData(accountBalancesQuery.queryKey, {
+  unboundGroupIds: [],
+  balances: groups.flatMap(group => viewerTotals(group.expenses).map(({ currency, net }) => ({
+    groupId: group.id, groupName: group.name, kind: 'named' as const, currency,
+    participantId: VIEWER_ID, participantName: 'You', amount: net,
+  }))),
+  totals: viewerTotals(groups.flatMap(group => group.expenses)),
+})
 
 // The narration describes two equal repayments. Stop the render if a fixture edit changes that story.
 function describeSplit() {
@@ -171,9 +207,10 @@ function describeSplit() {
 
 export const split = describeSplit()
 
-function recordPayment() {
-  const suggestion = summary.settlements.find(row => row.from === 'sam')
-  if (!suggestion) throw new Error('Sam needs a payment to record.')
+function recordPayment({ from, expenses }: { from: string; expenses: readonly DemoExpense[] }) {
+  const suggestion = computeCurrencyBalances(expenses).settlements.find(row => row.from === from)
+  const sender = NAMES.get(from)
+  if (!suggestion || !sender || suggestion.to !== VIEWER_ID) throw new Error('Missing repayment to the dinner payer.')
   const { currency } = summary
   const checked = paymentDraft({
     fields: { ...suggestion, currency, date: TODAY, note: '' },
@@ -184,25 +221,29 @@ function recordPayment() {
   const part = ({ participantId, amount }: { participantId: string; amount: Minor }) =>
     ({ participantId, amount: formatMinor({ amount, currency }) })
   const expense: DemoExpense = {
-    ...resolved, id: 'payment-sam', documentCount: 0, addedBy: 'You', editedBy: null,
+    ...resolved, id: `payment-${from}`, documentCount: 0, addedBy: 'You', editedBy: null,
     amount: formatMinor({ amount: resolved.amount, currency }),
     payers: resolved.payers.map(part), shares: resolved.shares.map(part),
   }
-  const remaining = computeCurrencyBalances([...ALL_EXPENSES, expense])
+  const rows = [...expenses, expense]
+  const remaining = computeCurrencyBalances(rows)
   const [debt] = remaining.settlements
-  if (remaining.settlements.length !== 1 || !debt || debt.from !== 'alex' || debt.to !== VIEWER_ID) {
-    throw new Error('Only Alex should owe the dinner payer after Sam pays.')
-  }
   const amount = money(expense.amount, currency)
   return {
-    expense, remaining,
-    ask: `Sam paid me ${amount.replace(/\.00$/, '')}. Record it.`,
-    args: `Sam → You · ${amount} · isReimbursement=true`,
-    answer: `Payment recorded. Alex still owes you ${money(debt.amount, currency)}.`,
+    expense, remaining, rows,
+    ask: `${sender} paid me ${amount.replace(/\.00$/, '')}.`,
+    args: `${sender} → You · ${amount} · isReimbursement=true`,
+    answer: debt ? `Payment recorded. ${NAMES.get(debt.from)} still owes you ${money(debt.amount, currency)}.`
+      : 'Payment recorded. Roommates is settled up.',
   }
 }
 
-export const payment = recordPayment()
+const sam = recordPayment({ from: 'sam', expenses: ALL_EXPENSES })
+const alex = recordPayment({ from: 'alex', expenses: sam.rows })
+if (sam.remaining.settlements.length !== 1 || alex.remaining.settlements.length !== 0) {
+  throw new Error('Two repayments must settle Roommates.')
+}
+export const payments = [sam, alex] as const
 
 // Static memory router so real <Link> elements in ExpenseRow and SuggestedPayments resolve hrefs without navigation or requests.
 const rootRoute = createRootRoute()
@@ -295,25 +336,65 @@ export function Ledger({ progress }: { progress: number }) {
   )
 }
 
-export function Balances() {
-  return <BalancesCard currencies={CURRENCIES} names={NAMES} />
-}
-
-export function Payments() {
-  return (
-    <DemoRouter>
-      <SuggestedPayments currencies={CURRENCIES} names={NAMES} group={GROUP.slug} viewer={VIEWER_ID} />
-    </DemoRouter>
-  )
-}
-
-export function RecordedPayment() {
-  const { expense, remaining } = payment
+export function Dashboard() {
   return <DemoRouter>
-    <section className="rounded-2xl border bg-card">
-      <ExpenseRow expense={expense} viewer={VIEWER_ID} names={NAMES} attribution={attributionLine(expense)}
-        link={editorLink({ group: GROUP.slug, expenseId: expense.id, kind: expense.kind })} />
-    </section>
-    <BalancesCard currencies={[remaining]} names={NAMES} />
+    <div className="space-y-4 rounded-2xl border bg-background p-5">
+      <h1 className="font-display text-3xl">Dashboard</h1>
+      <QueryClientProvider client={cache}><DashboardBalance /></QueryClientProvider>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-xl font-semibold tracking-tight">Expenses</h2>
+        <p className="text-xs text-muted-foreground">Newest expense date first</p>
+      </div>
+      <div aria-label="Expense history" className="divide-y overflow-hidden rounded-2xl border bg-card">
+        {groups.map(group => {
+          const expense = group.expenses[0]!
+          return <ExpenseRow key={expense.id} expense={expense} viewer={VIEWER_ID} names={NAMES}
+            attribution={attributionLine(expense)} place={group}
+            link={{ to: '/expenses/$expenseId', params: { expenseId: expense.id } }} />
+        })}
+      </div>
+    </div>
+  </DemoRouter>
+}
+
+// Animate the displayed net between two computed statements. Both ends use the exact product values.
+function countDown({ before, after, progress }: {
+  before: typeof CurrencyBalances.Type
+  after: typeof CurrencyBalances.Type
+  progress: number
+}) {
+  if (progress === 0) return before
+  if (progress === 1) return after
+  const { currency } = before
+  const balances = before.balances.map(row => {
+    const target = after.balances.find(next => next.participantId === row.participantId)
+    if (!target) throw new Error('A roommate is missing from the payment result.')
+    const start = minorOf(row.net, currency)
+    const delta = minorOf(target.net, currency) - start
+    const change = BigInt(Math.round(Math.abs(Number(delta)) * progress))
+    const amount = minor(start + (delta < 0n ? -change : change))
+    return { ...row, net: formatMinor({ amount, currency }) }
+  })
+  return { ...before, balances }
+}
+
+export function Settlement({ first, second }: { first: number; second: number }) {
+  const current = second > 0
+    ? countDown({ before: sam.remaining, after: alex.remaining, progress: second })
+    : countDown({ before: summary, after: sam.remaining, progress: first })
+  const suggestions = Math.max(0, 1 - 2 * first)
+  return <DemoRouter>
+    <BalancesCard currencies={[current]} names={NAMES} />
+    {suggestions > 0 && <div className="suggestions" style={{ opacity: suggestions, transform: `translateY(${24 * (1 - suggestions)}px)` }}>
+      <SuggestedPayments currencies={[summary]} names={NAMES} group={GROUP.slug} viewer={VIEWER_ID} />
+    </div>}
+    {payments.map(({ expense }, index) => {
+      const reveal = index === 0 ? Math.max(0, 2 * first - 1) : second
+      return reveal > 0 && <section key={expense.id} className="rounded-2xl border bg-card"
+        style={{ opacity: reveal, transform: `translateY(${24 * (1 - reveal)}px)` }}>
+        <ExpenseRow expense={expense} viewer={VIEWER_ID} names={NAMES} attribution={attributionLine(expense)}
+          link={editorLink({ group: GROUP.slug, expenseId: expense.id, kind: expense.kind })} />
+      </section>
+    })}
   </DemoRouter>
 }

@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { AgentCard, TURNS } from '~/client/components/agent-demo'
 import { ease, phase, plane, rise, type Pose } from './motion'
 import { End } from './setup'
-import { Balances, Ledger, Payments, RecordedPayment, payment, split } from './ledger'
+import { Dashboard, Ledger, Settlement, payments, split } from './ledger'
 import { dinnerTitle } from './dinner'
 import './film.css'
 
@@ -39,8 +39,14 @@ const receipt: Item[] = [
   { ...save, kind: 'tool', id: 4, done: true },
   { kind: 'answer', id: 5, text: `Added ${dinnerTitle} for ${split.total}. ${split.answer}`, words: Infinity },
 ]
-const recordAt = 5.68
-const recordedAt = recordAt + 1.09
+const turns = payments.map((payment, index) => {
+  const send = 5.04 + index * 3.16
+  return { payment, send, start: send - 1.09, recorded: send + 0.9, id: 6 + 4 * index }
+})
+
+function scroll(time: number, send: number) {
+  return ease({ time, start: send, end: send + 0.56 })
+}
 
 function conversation({ time: t, followUp }: { time: number; followUp: boolean }): Chat {
   const turn = followUp ? question : dinner
@@ -54,13 +60,14 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
   else if (followUp) {
     items.push({ ...balances, kind: 'tool', id: 2, result: split.result, done: elapsed >= 1.28 })
     if (elapsed >= 1.48) items.push({ kind: 'answer', id: 3, text: split.answer, words: Math.floor((elapsed - 1.48) * 10) })
-    if (t >= 4.08) {
-      const progress = phase({ time: t, start: 4.08, end: 5.32 })
-      if (t < recordAt) return { input: payment.ask.slice(0, Math.ceil(progress * payment.ask.length)), items }
-      items.push({ kind: 'ask', id: 6, text: payment.ask })
-      if (t < recordAt + 0.42) items.push({ kind: 'thinking', id: 7 })
-      else items.push({ kind: 'tool', id: 8, name: save.name, args: payment.args, result: save.result, done: t >= recordedAt })
-      if (t >= recordedAt) items.push({ kind: 'answer', id: 9, text: payment.answer, words: Math.floor((t - recordedAt) * 12) })
+    for (const { payment, send, start, recorded, id } of turns) {
+      if (t < start) break
+      const progress = phase({ time: t, start, end: send - 0.28 })
+      if (t < send) return { input: payment.ask.slice(0, Math.ceil(progress * payment.ask.length)), items }
+      items.push({ kind: 'ask', id, text: payment.ask })
+      if (t < send + 0.38) items.push({ kind: 'thinking', id: id + 1 })
+      else items.push({ kind: 'tool', id: id + 2, name: save.name, args: payment.args, result: save.result, done: t >= recorded })
+      if (t >= recorded) items.push({ kind: 'answer', id: id + 3, text: payment.answer, words: Math.floor((t - recorded) * 12) })
     }
   } else {
     items.push({ ...groups, kind: 'tool', id: 2, done: elapsed >= 1.4 })
@@ -71,7 +78,7 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
 
 function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: boolean; pose: Pose }) {
   const open = followUp ? 1 : ease({ time: t, start: 2.54, end: 3.12 })
-  const send = followUp ? (t >= 4.08 ? recordAt : 1.48) : 2.95
+  const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : 2.95
   const press = phase({ time: t, start: send - 0.19, end: send + 0.11 })
   const elapsed = t - (followUp ? 1.48 : 2.95)
   const style = {
@@ -81,7 +88,8 @@ function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: b
     '--angle': `${t * 460}deg`,
     '--ask': ease({ time: elapsed, start: 0, end: 0.22 }),
     '--scroll': followUp ? ease({ time: elapsed, start: 0.31, end: 0.9 }) : 0,
-    '--record': followUp ? ease({ time: t, start: recordAt, end: recordAt + 0.56 }) : 0,
+    '--first': followUp ? scroll(t, turns[0]!.send) : 0,
+    '--second': followUp ? scroll(t, turns[1]!.send) : 0,
     '--lookup': ease({ time: elapsed, start: 0.57, end: 0.83 }),
     '--save': ease({ time: elapsed, start: 1.75, end: 2 }),
     '--light': `${100 - 200 * phase({ time: elapsed, start: 0, end: 0.6 })}%`,
@@ -125,13 +133,11 @@ function Books({ time: t }: { time: number }) {
   const leave = ease({ time: t, start: 14.28, end: 15.39 })
   const style = {
     ...plane({
-      x: 1195 + 260 * (1 - swap) - 290 * leave,
+      x: 1215 + 260 * (1 - swap) - 290 * leave,
       y: 540 + 1120 * (1 - swap) - 1220 * leave,
-      scale: 2.22 + 0.06 * draw,
+      scale: 1.76 + 0.06 * draw,
       pitch: 12 * (1 - swap) + 2 - leave * 14, yaw: -7 + 7 * draw,
     }),
-    '--draw': draw,
-    '--figures': ease({ time: t, start: 12.14, end: 12.68 }),
   }
   return <>
     <Title time={t} start={8.65} end={11.56}>View<br />expenses<br />at a glance</Title>
@@ -143,7 +149,7 @@ function Books({ time: t }: { time: number }) {
     })}><Ledger progress={ease({ time: t, start: 7.46, end: 8.29 })} /></div>}
     {t >= 10.86 && <>
       <Title time={t} start={11.48} end={14.95}>View<br />balances</Title>
-      <div className="plane balances" style={style}><Balances /></div>
+      <div className="plane dashboard" style={style}><Dashboard /></div>
     </>}
   </>
 }
@@ -151,23 +157,27 @@ function Books({ time: t }: { time: number }) {
 function Answer({ time: t }: { time: number }) {
   const enter = ease({ time: t, start: -0.78, end: 0.24 })
   const slide = ease({ time: t, start: 2.04, end: 3.11 })
-  const update = ease({ time: t, start: recordedAt, end: recordedAt + 0.56 })
-  const out = ease({ time: t, start: 8.69, end: 9.36 })
+  const progress = turns.map(({ recorded }) => ease({ time: t, start: recorded, end: recorded + 0.84 }))
+  const first = progress[0]!
+  const second = progress[1]!
+  const out = ease({ time: t, start: 10.98, end: 11.65 })
+  const style = {
+    ...plane({
+      x: 1443 + 1110 * (1 - slide), y: 580, scale: 1.57,
+      yaw: -9 + 5 * ease({ time: t, start: 2.79, end: 4.27 }), pitch: 2, roll: -0.8,
+    }),
+    // Hold the chart scale across both equal payments so the bars shrink with the amounts.
+    '--remaining': 1 - (first + second) / 2,
+  }
   return <div style={{ opacity: 1 - out, transform: `translateY(${-400 * out}px)` }}>
     <div className="settle font-display" style={rise({ time: t, start: 0.02 })}>Settle up with your agent</div>
     <Agent time={t} followUp pose={{
-      x: 960 - 473 * slide, y: 540 + 1070 * (1 - enter),
-      scale: 2.34 - 0.84 * slide, yaw: 9 * slide, pitch: 13 * (1 - enter) + 2, roll: slide * 0.8,
+      x: 960 - 466 * slide, y: 540 + 1070 * (1 - enter),
+      scale: 2.34 - 0.77 * slide, yaw: 9 * slide, pitch: 13 * (1 - enter) + 2, roll: slide * 0.8,
     }} />
-    {update < 1 && <div className="plane payments" style={{ opacity: 1 - update, ...plane({
-      x: 1443 + 1110 * (1 - slide), y: 540 - 210 * update, scale: 1.86,
-      yaw: -9 + 5 * ease({ time: t, start: 2.79, end: 4.27 }), pitch: 2, roll: -0.8,
-    }) }}>
-      <Payments />
-    </div>}
-    {update > 0 && <div className="recorded" style={{ opacity: update, ...plane({
-      x: 1443, y: 540 + 210 * (1 - update), scale: 1.59, yaw: -4, pitch: 2, roll: -0.8,
-    }) }}><RecordedPayment /></div>}
+    <div className="settlement" style={style}>
+      <Settlement first={first} second={second} />
+    </div>
   </div>
 }
 
@@ -177,7 +187,7 @@ export function Film({ time }: { time: number }) {
     {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
     {time < 9.16 && <Opening time={time} />}
     {time >= 5.77 && time < 15.4 && <Books time={time} />}
-    {time >= 14.32 && time < 24.46 && <Answer time={time - 15.1} />}
-    {time >= 24.26 && <End time={time - 24.26} />}
+    {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
+    {time >= 26.55 && <End time={time - 26.55} />}
   </div>
 }
