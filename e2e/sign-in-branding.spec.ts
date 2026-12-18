@@ -82,13 +82,15 @@ for (const pointer of ['mouse', 'touch'] as const) {
             expect.soft([g.paddingLeft, g.paddingRight], 'same horizontal padding').toEqual([a.paddingLeft, a.paddingRight])
             expect.soft(g.gap, 'same icon-to-label gap').toBe(a.gap)
 
-            // Shared white pill: white fill, black text, medium weight, 1 px #747775 stroke in light mode and no visible outline in dark mode.
+            // Shared white pill: white fill, black 14/20 medium text, 1 px #747775 stroke in light mode and no visible outline in dark mode.
             for (const [name, button] of [
               ['Google', g],
               ['Apple', a],
             ] as const) {
               expect.soft(button.background, `${name} fill`).toBe('rgb(255, 255, 255)')
               expect.soft(button.color, `${name} text`).toBe('rgb(0, 0, 0)')
+              expect.soft(button.fontSize, `${name} font size`).toBe(14)
+              expect.soft(button.lineHeight, `${name} line height`).toBe('20px')
               expect.soft(button.fontWeight, `${name} font weight`).toBe('500')
               for (const border of button.borders) {
                 if (colorScheme === 'light') expect.soft(border, `${name} stroke on a light page`).toEqual({ width: '1px', color: 'rgb(116, 119, 117)' })
@@ -96,28 +98,29 @@ for (const pointer of ['mouse', 'touch'] as const) {
               }
             }
 
-            // Google: standard four-color G at 20 px, at least 12 px outer padding, 10 px from G to text, centred.
+            // Google: standard four-color G at 18 px, at least 12 px outer padding, 10 px from G to text, centred.
             expect.soft(g.fills, 'the G in its four colors').toEqual(G_COLORS)
-            expect.soft([g.mark.width, g.mark.height], 'the G size').toEqual([20, 20])
+            expect.soft([g.mark.width, g.mark.height], 'the G size').toEqual([18, 18])
             expect.soft(g.mark.left - g.box.left, 'the G at least 12 px from the leading edge').toBeGreaterThanOrEqual(12)
             expect.soft(Math.abs(g.mark.left - g.box.left - (g.box.right - g.label.right)), 'the G and the text centred').toBeLessThanOrEqual(1)
             expect.soft(Math.abs(g.label.left - g.mark.right - 10), 'the G 10 px from the text').toBeLessThanOrEqual(1)
             expect.soft(g.box.right - g.label.right, 'Google space after the text').toBeGreaterThanOrEqual(12)
 
-            // Apple: black logo, title at 43% of the height (17 px on 40 px), logo glyph about as tall, at least 8% of the width after the title.
+            // Apple: black logo in an 18 px box, title at 43% of the height (14 px on 32 px), logo glyph about as tall, at least 8% of the width after the title.
             expect.soft(a.glyph.fill, 'Apple logo').toBe('rgb(0, 0, 0)')
+            expect.soft([a.mark.width, a.mark.height], 'Apple mark size').toEqual([18, 18])
             expect.soft(Math.abs(a.fontSize - Math.round(0.43 * a.box.height)), `Apple title ${a.fontSize}px on a ${a.box.height}px button`).toBeLessThanOrEqual(0.5)
-            expect.soft(a.glyph.height, 'Apple logo height').toBeGreaterThanOrEqual(15)
-            expect.soft(a.glyph.height, 'Apple logo height').toBeLessThanOrEqual(19)
+            expect.soft(a.glyph.height, 'Apple logo height').toBeGreaterThanOrEqual(13)
+            expect.soft(a.glyph.height, 'Apple logo height').toBeLessThanOrEqual(17)
             expect.soft(a.box.right - a.label.right, 'Apple space after the title').toBeGreaterThanOrEqual(0.08 * a.box.width)
 
             // The same size and rank for both, Apple's minimum size, and both in view without a scroll.
-            expect.soft(g.box.height, 'Google height').toBe(40)
-            expect.soft(a.box.height, 'Apple height').toBe(40)
+            expect.soft(g.box.height, 'Google height').toBe(32)
+            expect.soft(a.box.height, 'Apple height').toBe(32)
             expect.soft(Math.abs(g.box.width - a.box.width), 'equal widths').toBeLessThanOrEqual(1)
             expect.soft(a.box.width, 'Apple minimum width').toBeGreaterThanOrEqual(140)
             expect.soft(a.box.height, 'Apple minimum height').toBeGreaterThanOrEqual(30)
-            // On a touch screen each button keeps its 40 px pill inside a 44 px touch target. The exact
+            // On a touch screen each button keeps its 32 px pill inside a 44 px touch target. The exact
             // height also shows the button positions the target: without that, it covers the viewport.
             if (pointer === 'touch') for (const button of [g, a]) expect.soft(button.targetHeight, 'touch target height').toBe(44)
             const viewport = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight, scrolled: window.scrollY }))

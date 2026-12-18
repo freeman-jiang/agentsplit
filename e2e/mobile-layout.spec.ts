@@ -72,7 +72,7 @@ async function expectButtonPair(data: { page: Page; google: Locator; apple: Loca
       return { scroll: element.scrollWidth, client: element.clientWidth, height: element.getBoundingClientRect().height, lines }
     })
     expect.soft(label.scroll).toBeLessThanOrEqual(label.client)
-    expect.soft(label.height).toBe(40)
+    expect.soft(label.height).toBe(32)
     expect.soft(label.lines).toBe(1)
   }
   return { g, a, viewport }
