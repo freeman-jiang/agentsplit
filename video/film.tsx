@@ -1,6 +1,7 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import { AgentCard, TURNS } from '~/client/components/agent-demo'
-import { ease, phase, plane, rise, type Pose } from './motion'
+import { World } from './world'
+import { ease, phase, plane, type Pose } from './motion'
 import { Setup, End } from './setup'
 import { Balances, Ledger, Payments, split } from './ledger'
 import { dinnerTitle } from './dinner'
@@ -8,12 +9,6 @@ import './film.css'
 
 type Chat = ComponentProps<typeof AgentCard>['chat']
 type Item = Chat['items'][number]
-
-function Title({ time, start, end, children }: { time: number; start: number; end: number; children: ReactNode }) {
-  const out = ease({ time, start: end - 0.48, end })
-  const enter = rise({ time, start, duration: 0.75 })
-  return <div className="title font-display" style={{ ...enter, opacity: enter.opacity * (1 - out), left: 132 - out * 135 }}>{children}</div>
-}
 
 function script() {
   const dinner = TURNS.find(turn => turn.tools[1]?.name === 'create_expense')
@@ -57,7 +52,7 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
 }
 
 function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: boolean; pose: Pose }) {
-  const open = followUp ? 1 : ease({ time: t, start: 2.54, end: 3.12 })
+  const open = t >= (followUp ? 1.48 : 2.95) ? 1 : 0
   const press = phase({ time: t, start: followUp ? 1.29 : 2.76, end: followUp ? 1.59 : 3.06 })
   const elapsed = t - (followUp ? 1.48 : 2.95)
   const style = {
@@ -74,94 +69,78 @@ function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: b
   return <div className="plane agent" data-follow={followUp} style={style}><AgentCard chat={conversation({ time: t, followUp })} /></div>
 }
 
-function Opening({ time: t }: { time: number }) {
-  const pull = ease({ time: t, start: 2.22, end: 3.68 })
-  const glide = ease({ time: t, start: -0.9, end: 3.8 })
-  const wide = ease({ time: t, start: 5.77, end: 7.12 })
-  const push = ease({ time: t, start: 7.9, end: 9.15 })
+function Dinner({ time }: { time: number }) {
+  const title = ease({ time, start: 0.55, end: 1.38 }) - ease({ time, start: 2.72, end: 3.35 })
+  const submit = 6.85
+  const enter = ease({ time, start: submit, end: submit + 0.62 })
+  const depart = ease({ time, start: 10.11, end: 11.06 })
+  const typing = time < submit
+  const show = typing ? ease({ time, start: 3.48, end: 3.97 }) : enter
+  const zoom = typing ? 2.94 : 2.48 + 0.26 * enter
   return <>
-    <Title time={t} start={3.2} end={6.18}>Your<br />agent.</Title>
-    <Agent time={t} pose={{
-      x: 933 + glide * 27 + pull * 252 - wide * 762 - push * 1300,
-      y: 546 - (1 - pull) * 124 * (3.1 - glide * 0.10) + wide * 14,
-      scale: 3.1 - glide * 0.10 - pull * 1.03 - wide * 0.55,
-      yaw: -5 + glide * 5 - pull * 12 + wide * 24,
-      pitch: 7 - 3 * pull, roll: -2 + glide * 2 - pull * 1.6 + wide * 3,
-    }} />
+    <div className="intro font-display" style={{ opacity: title, letterSpacing: `${-0.03 + time * 0.007}em` }}>AgentSplit</div>
+    {time >= 3.48 && <div className="layer" style={{ opacity: show * (1 - depart) }}>
+      <Agent time={time - submit + 2.95} pose={{
+        x: 960, y: typing ? 170 - 124 * zoom + 64 * (1 - show) : 540 + 88 * (1 - enter),
+        scale: zoom + depart * 1.64, yaw: typing ? 0 : 9 * (1 - enter), pitch: typing ? 0 : 4 * (1 - enter),
+      }} />
+    </div>}
   </>
 }
 
-function Transfer({ time: t }: { time: number }) {
-  const trace = ease({ time: t, start: 6.73, end: 7.76 })
-  const opacity = ease({ time: t, start: 6.68, end: 7.04 }) - ease({ time: t, start: 7.79, end: 8.12 })
-  const curve = 'M 790 590 C 1006 590 912 482 1130 482'
-  return <svg width="1920" height="1080" style={{ position: 'absolute', opacity }}>
-    <path d={curve} fill="none" stroke="#c6c6c6" strokeWidth="3" />
-    <path d={curve} fill="none" stroke="#181818" strokeWidth="6" pathLength="1"
-      strokeDasharray=".19 1" strokeDashoffset={0.19 - trace * 1.19} strokeLinecap="round" />
-  </svg>
-}
-
-function Books({ time: t }: { time: number }) {
-  const wide = ease({ time: t, start: 5.77, end: 7.12 })
-  const push = ease({ time: t, start: 7.9, end: 9.15 })
-  const swap = ease({ time: t, start: 10.86, end: 12.06 })
-  const draw = ease({ time: t, start: 11.86, end: 13.11 })
-  const leave = ease({ time: t, start: 14.28, end: 15.39 })
-  const style = {
-    ...plane({
-      x: 1195 + 260 * (1 - swap) - 290 * leave,
-      y: 540 + 1120 * (1 - swap) - 1220 * leave,
-      scale: 2.22 + 0.06 * draw,
-      pitch: 12 * (1 - swap) + 2 - leave * 14, yaw: -7 + 7 * draw,
-    }),
-    '--draw': draw,
-    '--figures': ease({ time: t, start: 12.14, end: 12.68 }),
-  }
-  return <>
-    <Title time={t} start={8.65} end={11.56}>Your<br />ledger.</Title>
-    {t < 12.1 && <div className="plane ledger" style={plane({
-      x: 1445 + 1230 * (1 - wide) - 218 * push,
-      y: 540 - swap * 1200,
-      scale: 1.31 + 0.54 * push,
-      yaw: -13 + push * 6, pitch: 4 - swap * 18, roll: -1.4 + push * 1.4,
-    })}><Ledger progress={ease({ time: t, start: 7.46, end: 8.29 })} /></div>}
-    {t >= 10.86 && <>
-      <Title time={t} start={11.48} end={14.95}>
-        <span className="credit">You get back</span><br />
-        <span className="num text-owed" style={{ opacity: ease({ time: t, start: 12.18, end: 12.83 }) }}>{split.credit}</span>
-      </Title>
-      <div className="plane balances" style={style}><Balances /></div>
-    </>}
-  </>
-}
-
-function Answer({ time: t }: { time: number }) {
-  const enter = ease({ time: t, start: -0.78, end: 0.24 })
-  const slide = ease({ time: t, start: 2.04, end: 3.11 })
-  const out = ease({ time: t, start: 4.97, end: 5.5 })
-  return <div style={{ opacity: 1 - out, transform: `translateY(${-400 * out}px)` }}>
-    <Agent time={t} followUp pose={{
-      x: 960 - 473 * slide, y: 540 + 1070 * (1 - enter),
-      scale: 2.34 - 0.84 * slide, yaw: 9 * slide, pitch: 13 * (1 - enter) + 2, roll: slide * 0.8,
-    }} />
-    <div className="plane payments" style={plane({
-      x: 1443 + 1110 * (1 - slide), y: 540, scale: 1.86,
-      yaw: -9 + 5 * ease({ time: t, start: 2.79, end: 4.27 }), pitch: 2, roll: -0.8,
-    })}>
-      <Payments />
-    </div>
+function LedgerShot({ time }: { time: number }) {
+  const enter = ease({ time, start: 11.35, end: 12.12 })
+  const exit = ease({ time, start: 14.22, end: 14.93 })
+  return <div className="plane ledger" style={{
+    ...plane({ x: 960, y: 540 - exit * 1160, scale: 1.3 + 1.28 * enter, yaw: -24 * (1 - enter), pitch: 4 * (1 - enter) }),
+    opacity: enter,
+  }}>
+    <Ledger progress={ease({ time, start: 12.1, end: 12.69 })} />
   </div>
 }
 
+function BalanceShot({ time }: { time: number }) {
+  const enter = ease({ time, start: 14.23, end: 14.96 })
+  const draw = ease({ time, start: 14.74, end: 15.71 })
+  const figures = ease({ time, start: 14.96, end: 15.48 })
+  const style = {
+    ...plane({ x: 960, y: 644 + (1 - enter) * 1090, scale: 3.02, yaw: 0, pitch: 0 }),
+    '--draw': draw, '--figures': figures,
+  }
+  return <>
+    <div className="credit" style={{ opacity: figures }}>You get back <span className="num text-owed">{split.credit}</span></div>
+    <div className="plane balances" style={style}><Balances /></div>
+  </>
+}
+
+function Answer({ time }: { time: number }) {
+  const local = time - 17.15
+  const typing = local < 1.48
+  const enter = ease({ time: local, start: 1.48, end: 1.85 })
+  const next = ease({ time: local, start: 4.28, end: 5 })
+  return <>
+    {next < 1 && <div className="layer">
+      <Agent time={local + 0.54 * ease({ time: local, start: 1.48, end: 3.18 })} followUp pose={{
+        x: 960 - next * 1900, y: typing ? 540 - 124 * 3 : 540 + 60 * (1 - enter),
+        scale: typing ? 3 : 2.64 + 0.18 * enter, yaw: -next * 13, pitch: 0,
+      }} />
+    </div>}
+    {next > 0 && <div className="plane payments" style={plane({
+      x: 960 + 1740 * (1 - next), y: 540, scale: 3.15, yaw: 12 * (1 - next), pitch: 0,
+    })}><Payments /></div>}
+  </>
+}
+
 export function Film({ time }: { time: number }) {
+  const flash = Math.exp(-(((time - 11.16) * 7) ** 2))
   return <div className="film">
-    <div className="light" style={{ transform: `translateX(${-1.7 * time}%)` }} />
-    {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
-    {time < 9.16 && <Opening time={time} />}
-    {time >= 5.77 && time < 15.4 && <Books time={time} />}
-    {time >= 14.32 && time < 20.9 && <Answer time={time - 15.1} />}
-    {time >= 20.54 && time < 26.6 && <Setup time={time - 20.54} />}
-    {time >= 26.55 && <End time={time - 26.55} />}
+    {time < 23.87 && <World time={time} />}
+    {time < 11.1 && <Dinner time={time} />}
+    {time >= 11.35 && time < 15 && <LedgerShot time={time} />}
+    {time >= 14.23 && time < 17.15 && <BalanceShot time={time} />}
+    {time >= 17.15 && time < 23.87 && <Answer time={time} />}
+    {time >= 23.87 && time < 28.52 && <Setup time={time - 23.87} />}
+    {time >= 28.52 && <End time={time - 28.52} />}
+    {flash > 0.001 && <div className="layer" style={{ background: 'white', opacity: flash }} />}
   </div>
 }

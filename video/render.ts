@@ -8,6 +8,7 @@ const WIDTH = 1920
 const HEIGHT = 1080
 const DEFAULT_FRAME_TIMEOUT_MS = 20_000
 const BUILD_TIMEOUT_MS = 60_000
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 type Scale = 1 | 2
 
 type CommonOptions = {
@@ -19,6 +20,7 @@ type CommonOptions = {
 type VideoConfig = CommonOptions & {
   mode: 'video'
   outPath: string
+  masterPath: string | undefined
   startSeconds: number
   durationSeconds: number
   fps: number
@@ -41,7 +43,11 @@ type WorkerHandle = {
 function parseCli(args: string[]): RenderConfig {
   const { positionals, values } = parseArgs({
     args, allowPositionals: true,
-    options: { stills: { type: 'boolean' }, workers: { type: 'string', default: '4' } },
+    options: {
+      stills: { type: 'boolean' },
+      workers: { type: 'string', default: '4' },
+      master: { type: 'string' },
+    },
   })
   const workers = Number(values.workers)
   if (!Number.isInteger(workers) || workers < 1 || workers > 8) throw new Error('Choose 1 to 8 workers.')
@@ -51,6 +57,7 @@ function parseCli(args: string[]): RenderConfig {
   if (scale !== 1 && scale !== 2) throw new Error('Choose a scale of 1 or 2.')
   const timeoutMs = DEFAULT_FRAME_TIMEOUT_MS
   if (values.stills) {
+    if (values.master !== undefined) throw new Error('--master is only supported in video mode.')
     const times = start.split(',').map(Number)
     if (positionals.length > 3 || times.some(time => !Number.isFinite(time) || time < 0)) {
       throw new Error('Supply comma-separated timestamps and an optional scale.')
@@ -65,7 +72,15 @@ function parseCli(args: string[]): RenderConfig {
     || startSeconds < 0 || durationSeconds <= 0 || fps <= 0 || fps > 240) {
     throw new Error('Expected <output.mp4> <start seconds> <duration seconds> <fps> <scale>.')
   }
-  return { mode: 'video', outPath: path.resolve(output), startSeconds, durationSeconds, fps, scale, workers, timeoutMs }
+  const outPath = path.resolve(output)
+  let masterPath: string | undefined
+  if (values.master !== undefined) {
+    if (scale !== 2) throw new Error('--master requires scale 2.')
+    if (!values.master.endsWith('.mp4')) throw new Error('--master must be an .mp4 path.')
+    masterPath = path.resolve(values.master)
+    if (masterPath === outPath) throw new Error('--master path must differ from the output path.')
+  }
+  return { mode: 'video', outPath, masterPath, startSeconds, durationSeconds, fps, scale, workers, timeoutMs }
 }
 
 async function withTimeout<T>(data: { promise: Promise<T>; ms: number; label: string }): Promise<T> {
@@ -212,6 +227,21 @@ async function createWorkers(data: {
   )
 }
 
+function readPngDimensions(png: Buffer): { width: number; height: number } {
+  if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new Error('Captured buffer is not a valid PNG.')
+  }
+  const ihdrLength = png.readUInt32BE(8)
+  const chunkType = png.toString('ascii', 12, 16)
+  if (ihdrLength !== 13 || chunkType !== 'IHDR') {
+    throw new Error(`Captured PNG has invalid IHDR header (type=${chunkType}, length=${ihdrLength}).`)
+  }
+  return {
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+  }
+}
+
 async function captureFrame(data: {
   worker: WorkerHandle
   time: number
@@ -230,7 +260,16 @@ async function captureFrame(data: {
         optimizeForSpeed: true,
         clip: { x: 0, y: 0, width: WIDTH, height: HEIGHT, scale: data.scale },
       })
-      return Buffer.from(shot.data, 'base64')
+      const png = Buffer.from(shot.data, 'base64')
+      const expectedWidth = WIDTH * data.scale
+      const expectedHeight = HEIGHT * data.scale
+      const actual = readPngDimensions(png)
+      if (actual.width !== expectedWidth || actual.height !== expectedHeight) {
+        throw new Error(
+          `Captured PNG dimensions ${actual.width}x${actual.height} do not match expected ${expectedWidth}x${expectedHeight} at t=${data.time.toFixed(3)}s`,
+        )
+      }
+      return png
     })(),
     ms: data.timeoutMs,
     label: `capture t=${data.time.toFixed(3)}s`,
@@ -293,51 +332,46 @@ async function runStills(data: {
   }
 }
 
-async function runVideo(data: {
-  config: VideoConfig
-  workers: readonly WorkerHandle[]
-  getFatal: () => Error | null
-  setFatal: (error: Error) => void
-  onFatalSignal: (listener: () => void) => () => void
-}): Promise<void> {
-  const { config, workers, getFatal, setFatal, onFatalSignal } = data
-  if (!Bun.which('ffmpeg')) {
-    throw new Error('ffmpeg not found on PATH; run inside `nix shell --inputs-from . nixpkgs#ffmpeg`')
+function computeFfmpegThreads(hasMaster: boolean): {
+  decoder: number
+  filter: number
+  output1080: number
+  output4k: number
+} {
+  // Bound FFmpeg threads so dual x264 encodes and Chromium workers do not oversubscribe CPU or RAM.
+  const cpus = Math.max(1, os.availableParallelism())
+  return {
+    decoder: Math.min(2, cpus),
+    filter: Math.min(2, cpus),
+    output1080: hasMaster ? Math.max(1, Math.min(3, Math.floor(cpus / 4))) : Math.max(1, Math.min(4, Math.floor(cpus / 2))),
+    output4k: Math.max(1, Math.min(4, Math.floor(cpus / 3))),
   }
+}
 
-  await mkdir(path.dirname(config.outPath), { recursive: true })
-
-  const totalFrames = Math.max(1, Math.round(config.durationSeconds * config.fps))
-  const outWidth = WIDTH
-  const outHeight = HEIGHT
-  const vf =
-    config.scale > 1
-      ? `scale=${WIDTH}:${HEIGHT}:flags=lanczos:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`
-      : 'scale=out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'
-
-  const ffmpegArgs = [
-    'ffmpeg',
-    '-y',
-    '-hide_banner',
-    '-loglevel',
-    'error',
-    '-framerate',
-    String(config.fps),
-    '-f',
-    'image2pipe',
-    '-vcodec',
-    'png',
-    '-i',
-    'pipe:0',
-    '-vf',
-    vf,
+function buildH264OutputArgs(data: {
+  fps: number
+  preset: 'medium' | 'veryfast'
+  crf: number
+  threads: number
+  outPath: string
+  maxrate?: string
+  bufsize?: string
+}): string[] {
+  const rateArgs =
+    data.maxrate !== undefined && data.bufsize !== undefined
+      ? ['-maxrate', data.maxrate, '-bufsize', data.bufsize]
+      : []
+  return [
     '-an',
     '-c:v',
     'libx264',
     '-preset',
-    'medium',
+    data.preset,
     '-crf',
-    '16',
+    String(data.crf),
+    ...rateArgs,
+    '-threads',
+    String(data.threads),
     '-pix_fmt',
     'yuv420p',
     '-colorspace',
@@ -351,9 +385,112 @@ async function runVideo(data: {
     '-movflags',
     '+faststart',
     '-r',
-    String(config.fps),
-    config.outPath,
+    String(data.fps),
+    data.outPath,
   ]
+}
+
+function buildFfmpegArgs(config: VideoConfig): string[] {
+  const threads = computeFfmpegThreads(config.masterPath !== undefined)
+  const vf1080 =
+    config.scale > 1
+      ? `scale=${WIDTH}:${HEIGHT}:flags=lanczos:out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`
+      : 'scale=out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'
+
+  const baseArgs = [
+    'ffmpeg',
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-filter_threads',
+    String(threads.filter),
+  ]
+
+  const inputArgs = [
+    '-threads',
+    String(threads.decoder),
+    '-framerate',
+    String(config.fps),
+    '-f',
+    'image2pipe',
+    '-vcodec',
+    'png',
+    '-i',
+    'pipe:0',
+  ]
+
+  if (config.masterPath === undefined) {
+    return [
+      ...baseArgs,
+      ...inputArgs,
+      '-vf',
+      vf1080,
+      ...buildH264OutputArgs({
+        fps: config.fps,
+        preset: 'medium',
+        crf: 16,
+        threads: threads.output1080,
+        outPath: config.outPath,
+      }),
+    ]
+  }
+
+  const vf4k = 'scale=out_color_matrix=bt709,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv'
+  const filterComplex = `[0:v]split=2[src1080][src4k];[src1080]${vf1080}[v1080];[src4k]${vf4k}[v4k]`
+
+  return [
+    ...baseArgs,
+    '-filter_complex_threads',
+    String(threads.filter),
+    ...inputArgs,
+    '-filter_complex',
+    filterComplex,
+    '-map',
+    '[v1080]',
+    ...buildH264OutputArgs({
+      fps: config.fps,
+      preset: 'medium',
+      crf: 16,
+      threads: threads.output1080,
+      outPath: config.outPath,
+    }),
+    '-map',
+    '[v4k]',
+    ...buildH264OutputArgs({
+      fps: config.fps,
+      preset: 'veryfast',
+      crf: 15,
+      // Cap 4K bitrate so a 30s master stays within 95 MiB.
+      maxrate: '22M',
+      bufsize: '20M',
+      threads: threads.output4k,
+      outPath: config.masterPath,
+    }),
+  ]
+}
+
+async function runVideo(data: {
+  config: VideoConfig
+  workers: readonly WorkerHandle[]
+  getFatal: () => Error | null
+  setFatal: (error: Error) => void
+  onFatalSignal: (listener: () => void) => () => void
+}): Promise<void> {
+  const { config, workers, getFatal, setFatal, onFatalSignal } = data
+  if (!Bun.which('ffmpeg')) {
+    throw new Error('ffmpeg not found on PATH; run inside `nix shell --inputs-from . nixpkgs#ffmpeg`')
+  }
+
+  await mkdir(path.dirname(config.outPath), { recursive: true })
+  if (config.masterPath !== undefined) {
+    await mkdir(path.dirname(config.masterPath), { recursive: true })
+  }
+
+  const totalFrames = Math.max(1, Math.round(config.durationSeconds * config.fps))
+  const outWidth = WIDTH
+  const outHeight = HEIGHT
+  const ffmpegArgs = buildFfmpegArgs(config)
 
   const ffmpeg = Bun.spawn(ffmpegArgs, {
     stdin: 'pipe',
@@ -485,6 +622,12 @@ async function runVideo(data: {
     process.stderr.write(
       `[render] Done: ${config.outPath} (${outWidth}x${outHeight}, ${totalFrames} frames @ ${config.fps} fps, scale=${config.scale}, ${(info.size / (1024 * 1024)).toFixed(2)} MB in ${elapsedSec.toFixed(1)}s)\n`,
     )
+    if (config.masterPath !== undefined) {
+      const masterInfo = await stat(config.masterPath)
+      process.stderr.write(
+        `[render] Master: ${config.masterPath} (${WIDTH * config.scale}x${HEIGHT * config.scale}, ${totalFrames} frames @ ${config.fps} fps, ${(masterInfo.size / (1024 * 1024)).toFixed(2)} MB)\n`,
+      )
+    }
   } catch (error) {
     try {
       ffmpeg.kill()
