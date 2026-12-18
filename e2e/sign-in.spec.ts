@@ -44,6 +44,7 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
     'Each agent’s provider applies its own privacy terms.',
     'We keep your account data until you delete your account.',
     'When it can, deletion also asks Apple to end Sign in with Apple.',
+    'To remove receipt images you uploaded, delete them under Storage and limits on the web Account page before you delete your account.',
     'Balances show you as “Deleted person”, but some records and exports, such as activity history, invitations and ungrouped expenses, can still contain your earlier name or email address.',
     'Deleted data can stay in encrypted backups for up to about five months.',
   ])

@@ -243,8 +243,12 @@ describe('the Privacy page', () => {
 
   it('explains the limits of account deletion before confirmation on the web', () => {
     const settings = read('src/client/routes/settings.index.tsx').replace(/\s+/g, ' ')
+    const receiptNotice = 'To remove receipt images you uploaded, delete them under Storage and limits on the web Account page before you delete your account.'
+    expect(section('Retention')).toContain(receiptNotice)
+    expect(page).toContain(receiptNotice)
     expect(settings).toContain('You leave every group and your agents lose access.')
     expect(settings).toContain('Some records can still contain your name or email address.')
+    expect(settings).toContain('To remove your receipt images, delete them under Storage and limits on the web Account page first.')
     expect(settings).not.toContain('agent connections are deleted')
   })
 
