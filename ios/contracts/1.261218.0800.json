@@ -1,0 +1,7745 @@
+{
+ "procedures": {
+  "account.delete": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "kind": "null"
+   },
+   "success": {
+    "fields": {
+     "appleSignIn": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "none",
+        "revoked",
+        "manual"
+       ]
+      }
+     },
+     "deleted": {
+      "required": true,
+      "shape": {
+       "kind": "boolean",
+       "values": [
+        true
+       ]
+      }
+     },
+     "groupsLeft": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "account.get": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "kind": "null"
+   },
+   "success": {
+    "fields": {
+     "apiKeys": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "createdAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "start": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "connections": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "canWrite": {
+          "required": true,
+          "shape": {
+           "kind": "boolean"
+          }
+         },
+         "clientId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "profile": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "email": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "emailVerified": {
+         "required": true,
+         "shape": {
+          "kind": "boolean"
+         }
+        },
+        "id": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "name": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "signInMethods": {
+      "required": false,
+      "shape": {
+       "items": {
+        "kind": "string",
+        "values": [
+         "google",
+         "apple"
+        ]
+       },
+       "kind": "array"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "account.updateProfile": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "name": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 200
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "profile": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "email": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "emailVerified": {
+         "required": true,
+         "shape": {
+          "kind": "boolean"
+         }
+        },
+        "id": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "name": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "balances.list": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "currency": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "currencies": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "balances": {
+          "required": true,
+          "shape": {
+           "items": {
+            "fields": {
+             "net": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "owed": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "paid": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "participantId": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             }
+            },
+            "kind": "object"
+           },
+           "kind": "array"
+          }
+         },
+         "currency": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "settlements": {
+          "required": true,
+          "shape": {
+           "items": {
+            "fields": {
+             "amount": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "from": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "to": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             }
+            },
+            "kind": "object"
+           },
+           "kind": "array"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "expenses.create": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "expense": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "amount": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 32
+          }
+         }
+        },
+        "categoryId": {
+         "required": true,
+         "shape": {
+          "kind": "integer",
+          "limits": {
+           "maximum": 9007199254740991,
+           "minimum": 0
+          }
+         }
+        },
+        "currency": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "documents": {
+         "required": false,
+         "shape": {
+          "items": {
+           "fields": {
+            "height": {
+             "required": true,
+             "shape": {
+              "kind": "integer",
+              "limits": {
+               "maximum": 9007199254740991,
+               "minimum": 1
+              }
+             }
+            },
+            "id": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            },
+            "url": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "format": "uri",
+               "maxLength": 2000,
+               "minLength": 1
+              }
+             }
+            },
+            "width": {
+             "required": true,
+             "shape": {
+              "kind": "integer",
+              "limits": {
+               "maximum": 9007199254740991,
+               "minimum": 1
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 100
+          }
+         }
+        },
+        "expenseDate": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "kind": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "expense",
+           "payment"
+          ]
+         }
+        },
+        "notes": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 5000
+          }
+         }
+        },
+        "payers": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 32
+              }
+             }
+            },
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 50,
+           "minItems": 1
+          }
+         }
+        },
+        "recurrence": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "none",
+           "daily",
+           "weekly",
+           "monthly"
+          ]
+         }
+        },
+        "shares": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            },
+            "weight": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 32
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 50,
+           "minItems": 1
+          }
+         }
+        },
+        "splitMode": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "evenly",
+           "shares",
+           "percentage",
+           "amount"
+          ]
+         }
+        },
+        "title": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 200,
+           "minLength": 1
+          }
+         }
+        },
+        "vendor": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 100
+          },
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "expenseId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "addedBy": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "amount": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "categoryId": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "createdAt": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "currency": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "documentCount": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "editedBy": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "expenseDate": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "kind": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "expense",
+        "payment"
+       ]
+      }
+     },
+     "notes": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "payers": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "recurrence": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "none",
+        "daily",
+        "weekly",
+        "monthly"
+       ]
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "shares": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "weight": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "splitMode": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "evenly",
+        "shares",
+        "percentage",
+        "amount"
+       ]
+      }
+     },
+     "title": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "updatedAt": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "vendor": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "expenses.delete": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "expectedRevision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "expenseId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "expenses.detail": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "expenseId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "attribution": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "createdAt": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "createdBy": {
+         "required": true,
+         "shape": {
+          "fields": {
+           "name": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           },
+           "source": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           },
+           "userId": {
+            "required": true,
+            "shape": {
+             "kind": "string",
+             "nullable": true
+            }
+           }
+          },
+          "kind": "object",
+          "nullable": true
+         }
+        },
+        "lastEditedByYouAt": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "updatedAt": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "updatedBy": {
+         "required": true,
+         "shape": {
+          "fields": {
+           "name": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           },
+           "source": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           },
+           "userId": {
+            "required": true,
+            "shape": {
+             "kind": "string",
+             "nullable": true
+            }
+           }
+          },
+          "kind": "object",
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "documents": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "deleted": {
+          "required": true,
+          "shape": {
+           "fields": {
+            "at": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "by": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object",
+           "nullable": true
+          }
+         },
+         "downloadUrl": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "height": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "url": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "width": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "expense": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "addedBy": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "amount": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "categoryId": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "createdAt": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "currency": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "documentCount": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "editedBy": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "expenseDate": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "groupId": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "id": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "kind": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "expense",
+           "payment"
+          ]
+         }
+        },
+        "notes": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "payers": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array"
+         }
+        },
+        "recurrence": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "none",
+           "daily",
+           "weekly",
+           "monthly"
+          ]
+         }
+        },
+        "revision": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "shares": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "weight": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array"
+         }
+        },
+        "splitMode": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "evenly",
+           "shares",
+           "percentage",
+           "amount"
+          ]
+         }
+        },
+        "title": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "updatedAt": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "vendor": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "nextOccurrence": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "expenses.list": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "cursor": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "filter": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "categoryId": {
+         "required": false,
+         "shape": {
+          "kind": "integer",
+          "limits": {
+           "maximum": 9007199254740991,
+           "minimum": 0
+          }
+         }
+        },
+        "currency": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "from": {
+         "required": false,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "kind": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "expense",
+           "payment"
+          ]
+         }
+        },
+        "participantId": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 64,
+           "minLength": 1
+          }
+         }
+        },
+        "payerId": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 64,
+           "minLength": 1
+          }
+         }
+        },
+        "recurrence": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "none",
+           "daily",
+           "weekly",
+           "monthly"
+          ]
+         }
+        },
+        "search": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 200
+          }
+         }
+        },
+        "sort": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "date",
+           "updated"
+          ]
+         }
+        },
+        "to": {
+         "required": false,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "vendor": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 200
+          }
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "limit": {
+      "required": true,
+      "shape": {
+       "kind": "integer",
+       "limits": {
+        "maximum": 100,
+        "minimum": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "expenses": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "addedBy": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "categoryId": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "createdAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "currency": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "documentCount": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "editedBy": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "expenseDate": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "groupId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "kind": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "expense",
+            "payment"
+           ]
+          }
+         },
+         "notes": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "payers": {
+          "required": true,
+          "shape": {
+           "items": {
+            "fields": {
+             "amount": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "participantId": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             }
+            },
+            "kind": "object"
+           },
+           "kind": "array"
+          }
+         },
+         "recurrence": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "none",
+            "daily",
+            "weekly",
+            "monthly"
+           ]
+          }
+         },
+         "revision": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "shares": {
+          "required": true,
+          "shape": {
+           "items": {
+            "fields": {
+             "amount": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "participantId": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             },
+             "weight": {
+              "required": true,
+              "shape": {
+               "kind": "string"
+              }
+             }
+            },
+            "kind": "object"
+           },
+           "kind": "array"
+          }
+         },
+         "splitMode": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "evenly",
+            "shares",
+            "percentage",
+            "amount"
+           ]
+          }
+         },
+         "title": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "updatedAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "vendor": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "nextCursor": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "expenses.update": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "expectedRevision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "expense": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "amount": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 32
+          }
+         }
+        },
+        "categoryId": {
+         "required": true,
+         "shape": {
+          "kind": "integer",
+          "limits": {
+           "maximum": 9007199254740991,
+           "minimum": 0
+          }
+         }
+        },
+        "currency": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "documents": {
+         "required": false,
+         "shape": {
+          "items": {
+           "fields": {
+            "height": {
+             "required": true,
+             "shape": {
+              "kind": "integer",
+              "limits": {
+               "maximum": 9007199254740991,
+               "minimum": 1
+              }
+             }
+            },
+            "id": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            },
+            "url": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "format": "uri",
+               "maxLength": 2000,
+               "minLength": 1
+              }
+             }
+            },
+            "width": {
+             "required": true,
+             "shape": {
+              "kind": "integer",
+              "limits": {
+               "maximum": 9007199254740991,
+               "minimum": 1
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 100
+          }
+         }
+        },
+        "expenseDate": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "kind": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "expense",
+           "payment"
+          ]
+         }
+        },
+        "notes": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 5000
+          }
+         }
+        },
+        "payers": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 32
+              }
+             }
+            },
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 50,
+           "minItems": 1
+          }
+         }
+        },
+        "recurrence": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "none",
+           "daily",
+           "weekly",
+           "monthly"
+          ]
+         }
+        },
+        "shares": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "participantId": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            },
+            "weight": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 32
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 50,
+           "minItems": 1
+          }
+         }
+        },
+        "splitMode": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "evenly",
+           "shares",
+           "percentage",
+           "amount"
+          ]
+         }
+        },
+        "title": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 200,
+           "minLength": 1
+          }
+         }
+        },
+        "vendor": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 100
+          },
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "expenseId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "addedBy": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "amount": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "categoryId": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "createdAt": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "currency": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "documentCount": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "editedBy": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "expenseDate": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "kind": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "expense",
+        "payment"
+       ]
+      }
+     },
+     "notes": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "payers": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "recurrence": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "none",
+        "daily",
+        "weekly",
+        "monthly"
+       ]
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "shares": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "weight": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "splitMode": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "evenly",
+        "shares",
+        "percentage",
+        "amount"
+       ]
+      }
+     },
+     "title": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "updatedAt": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "vendor": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "feed.balances": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "kind": "null"
+   },
+   "success": {
+    "fields": {
+     "balances": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "amount": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "currency": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "groupId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "groupName": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "kind": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "named",
+            "private"
+           ]
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantName": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "totals": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "currency": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "net": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "unboundGroupIds": {
+      "required": true,
+      "shape": {
+       "items": {
+        "kind": "string"
+       },
+       "kind": "array"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.access": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     },
+     "request": {
+      "required": true,
+      "shape": {
+       "branches": {
+        "bind_member": {
+         "fields": {
+          "email": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 254
+            }
+           }
+          },
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "participantId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "userId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "invite": {
+         "fields": {
+          "email": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 254
+            }
+           }
+          },
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "participantId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "join": {
+         "fields": {
+          "shareUrl": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 2000
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "leave": {
+         "fields": {
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "remove_member": {
+         "fields": {
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "userId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "revoke_invitation": {
+         "fields": {
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "invitationId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        },
+        "set_role": {
+         "fields": {
+          "groupId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          },
+          "role": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "values": [
+             "admin",
+             "member"
+            ]
+           }
+          },
+          "userId": {
+           "required": true,
+           "shape": {
+            "kind": "string",
+            "limits": {
+             "maxLength": 64,
+             "minLength": 1
+            }
+           }
+          }
+         },
+         "kind": "object"
+        }
+       },
+       "key": "action",
+       "kind": "union"
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "invitation": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "email": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "expiresAt": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "id": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "participantId": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "participantName": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "url": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object",
+       "nullable": true
+      }
+     },
+     "joined": {
+      "required": true,
+      "shape": {
+       "kind": "boolean"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.create": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "group": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "defaultCurrency": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "information": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 10000
+          }
+         }
+        },
+        "name": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 50,
+           "minLength": 1,
+           "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$"
+          }
+         }
+        },
+        "participants": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "email": {
+             "required": false,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 254
+              }
+             }
+            },
+            "name": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 50,
+               "minLength": 1,
+               "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$"
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 49
+          }
+         }
+        },
+        "slug": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 63
+          },
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "invitations": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "email": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "expiresAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "participantName": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "url": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "slug": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.deletePerson": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "expectedRevision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     },
+     "participantId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "slug": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.details": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "defaultCurrency": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "information": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "invitations": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "email": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "expiresAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "participantName": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "kind": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "named",
+        "private"
+       ]
+      }
+     },
+     "name": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "participantId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "people": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "deletedAt": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "email": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "inExpenses": {
+          "required": true,
+          "shape": {
+           "kind": "boolean"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "reserved": {
+          "required": true,
+          "shape": {
+           "kind": "boolean"
+          }
+         },
+         "role": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true,
+           "values": [
+            "admin",
+            "member"
+           ]
+          }
+         },
+         "status": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "joined",
+            "invited",
+            "none"
+           ]
+          }
+         },
+         "userId": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "role": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "admin",
+        "member"
+       ]
+      }
+     },
+     "slug": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "unboundMembers": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "email": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "role": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "admin",
+            "member"
+           ]
+          }
+         },
+         "userId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.directory": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "offset": {
+      "required": true,
+      "shape": {
+       "kind": "integer",
+       "limits": {
+        "maximum": 9007199254740991,
+        "minimum": 0
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "groups": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "createdAt": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantCount": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "slug": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "nextOffset": {
+      "required": true,
+      "shape": {
+       "kind": "number",
+       "nullable": true
+      }
+     },
+     "totals": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "currency": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "net": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "unboundGroupCount": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.get": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "contextExpenseId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "defaultCurrency": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "information": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "name": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "participantId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "participants": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "deletedAt": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "role": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "admin",
+        "member"
+       ]
+      }
+     },
+     "slug": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "groups.update": {
+   "error": {
+    "branches": {
+     "Conflict": {
+      "fields": {
+       "currentRevision": {
+        "required": true,
+        "shape": {
+         "kind": "number"
+        }
+       },
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "message": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "changes": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "defaultCurrency": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "values": [
+           "AUD",
+           "BGN",
+           "BRL",
+           "CAD",
+           "CHF",
+           "CNY",
+           "COP",
+           "CZK",
+           "DKK",
+           "EUR",
+           "GBP",
+           "HKD",
+           "HUF",
+           "IDR",
+           "ILS",
+           "INR",
+           "ISK",
+           "JPY",
+           "KRW",
+           "MKD",
+           "MXN",
+           "MYR",
+           "NOK",
+           "NZD",
+           "PHP",
+           "PLN",
+           "RON",
+           "SEK",
+           "SGD",
+           "THB",
+           "TRY",
+           "USD",
+           "VND",
+           "ZAR"
+          ]
+         }
+        },
+        "information": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 10000
+          }
+         }
+        },
+        "name": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 50,
+           "minLength": 1,
+           "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$"
+          }
+         }
+        },
+        "participants": {
+         "required": false,
+         "shape": {
+          "items": {
+           "fields": {
+            "id": {
+             "required": false,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 64,
+               "minLength": 1
+              }
+             }
+            },
+            "name": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "limits": {
+               "maxLength": 50,
+               "minLength": 1,
+               "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$"
+              }
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array",
+          "limits": {
+           "maxItems": 50,
+           "minItems": 1
+          }
+         }
+        },
+        "slug": {
+         "required": false,
+         "shape": {
+          "kind": "string",
+          "limits": {
+           "maxLength": 63
+          },
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "expectedRevision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "idempotencyKey": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 128,
+        "minLength": 4
+       }
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "id": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "revision": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     },
+     "slug": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "history.activities": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "asOf": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "atActivityId": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "cursor": {
+      "required": false,
+      "shape": {
+       "kind": "integer",
+       "limits": {
+        "maximum": 9007199254740991,
+        "minimum": 0
+       }
+      }
+     },
+     "expenseId": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "from": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "limit": {
+      "required": true,
+      "shape": {
+       "kind": "integer",
+       "limits": {
+        "maximum": 100,
+        "minimum": 1
+       }
+      }
+     },
+     "order": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "asc",
+        "desc"
+       ]
+      }
+     },
+     "recordedFrom": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "recordedTo": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "to": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "type": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "create_group",
+        "join_group",
+        "leave_group",
+        "update_group",
+        "create_expense",
+        "update_expense",
+        "delete_expense"
+       ]
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "activities": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "actorName": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "agent": {
+          "required": true,
+          "shape": {
+           "kind": "boolean"
+          }
+         },
+         "data": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "expense": {
+          "required": true,
+          "shape": {
+           "fields": {
+            "kind": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "values": [
+               "expense",
+               "payment"
+              ]
+             }
+            }
+           },
+           "kind": "object",
+           "nullable": true
+          }
+         },
+         "expenseId": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "expenseRevision": {
+          "required": true,
+          "shape": {
+           "kind": "number",
+           "nullable": true
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "previousSnapshot": {
+          "required": true,
+          "shape": {
+           "branches": {
+            "expense": {
+             "fields": {
+              "expense": {
+               "required": true,
+               "shape": {
+                "fields": {
+                 "amount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "category": {
+                  "required": true,
+                  "shape": {
+                   "fields": {
+                    "grouping": {
+                     "required": true,
+                     "shape": {
+                      "kind": "string"
+                     }
+                    },
+                    "name": {
+                     "required": true,
+                     "shape": {
+                      "kind": "string"
+                     }
+                    }
+                   },
+                   "kind": "object",
+                   "nullable": true
+                  }
+                 },
+                 "categoryId": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "conversionRate": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "createdAt": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "currency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "AUD",
+                    "BGN",
+                    "BRL",
+                    "CAD",
+                    "CHF",
+                    "CNY",
+                    "COP",
+                    "CZK",
+                    "DKK",
+                    "EUR",
+                    "GBP",
+                    "HKD",
+                    "HUF",
+                    "IDR",
+                    "ILS",
+                    "INR",
+                    "ISK",
+                    "JPY",
+                    "KRW",
+                    "MKD",
+                    "MXN",
+                    "MYR",
+                    "NOK",
+                    "NZD",
+                    "PHP",
+                    "PLN",
+                    "RON",
+                    "SEK",
+                    "SGD",
+                    "THB",
+                    "TRY",
+                    "USD",
+                    "VND",
+                    "ZAR"
+                   ]
+                  }
+                 },
+                 "documentCount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "documents": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "deleted": {
+                      "required": false,
+                      "shape": {
+                       "fields": {
+                        "at": {
+                         "required": true,
+                         "shape": {
+                          "kind": "string"
+                         }
+                        },
+                        "by": {
+                         "required": true,
+                         "shape": {
+                          "kind": "string"
+                         }
+                        }
+                       },
+                       "kind": "object",
+                       "nullable": true
+                      }
+                     },
+                     "id": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "url": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "expenseDate": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "id": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "kind": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "expense",
+                    "payment"
+                   ]
+                  }
+                 },
+                 "notes": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "originalAmount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "originalCurrency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "payers": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "amount": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "participantId": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "recurrence": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "none",
+                    "daily",
+                    "weekly",
+                    "monthly"
+                   ]
+                  }
+                 },
+                 "revision": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "schemaVersion": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "shares": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "amount": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "participantId": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "weight": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "splitMode": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "evenly",
+                    "shares",
+                    "percentage",
+                    "amount"
+                   ]
+                  }
+                 },
+                 "title": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "vendor": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 }
+                },
+                "kind": "object"
+               }
+              }
+             },
+             "kind": "object"
+            },
+            "group": {
+             "fields": {
+              "group": {
+               "required": true,
+               "shape": {
+                "fields": {
+                 "currency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "information": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "name": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "participants": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "id": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "schemaVersion": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "slug": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 }
+                },
+                "kind": "object"
+               }
+              }
+             },
+             "kind": "object"
+            }
+           },
+           "key": "_tag",
+           "kind": "union",
+           "nullable": true
+          }
+         },
+         "snapshot": {
+          "required": true,
+          "shape": {
+           "branches": {
+            "expense": {
+             "fields": {
+              "expense": {
+               "required": true,
+               "shape": {
+                "fields": {
+                 "amount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "category": {
+                  "required": true,
+                  "shape": {
+                   "fields": {
+                    "grouping": {
+                     "required": true,
+                     "shape": {
+                      "kind": "string"
+                     }
+                    },
+                    "name": {
+                     "required": true,
+                     "shape": {
+                      "kind": "string"
+                     }
+                    }
+                   },
+                   "kind": "object",
+                   "nullable": true
+                  }
+                 },
+                 "categoryId": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "conversionRate": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "createdAt": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "currency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "AUD",
+                    "BGN",
+                    "BRL",
+                    "CAD",
+                    "CHF",
+                    "CNY",
+                    "COP",
+                    "CZK",
+                    "DKK",
+                    "EUR",
+                    "GBP",
+                    "HKD",
+                    "HUF",
+                    "IDR",
+                    "ILS",
+                    "INR",
+                    "ISK",
+                    "JPY",
+                    "KRW",
+                    "MKD",
+                    "MXN",
+                    "MYR",
+                    "NOK",
+                    "NZD",
+                    "PHP",
+                    "PLN",
+                    "RON",
+                    "SEK",
+                    "SGD",
+                    "THB",
+                    "TRY",
+                    "USD",
+                    "VND",
+                    "ZAR"
+                   ]
+                  }
+                 },
+                 "documentCount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "documents": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "deleted": {
+                      "required": false,
+                      "shape": {
+                       "fields": {
+                        "at": {
+                         "required": true,
+                         "shape": {
+                          "kind": "string"
+                         }
+                        },
+                        "by": {
+                         "required": true,
+                         "shape": {
+                          "kind": "string"
+                         }
+                        }
+                       },
+                       "kind": "object",
+                       "nullable": true
+                      }
+                     },
+                     "id": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "url": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "expenseDate": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "id": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "kind": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "expense",
+                    "payment"
+                   ]
+                  }
+                 },
+                 "notes": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "originalAmount": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "originalCurrency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 },
+                 "payers": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "amount": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "participantId": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "recurrence": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "none",
+                    "daily",
+                    "weekly",
+                    "monthly"
+                   ]
+                  }
+                 },
+                 "revision": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "schemaVersion": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "shares": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "amount": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "participantId": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "weight": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "splitMode": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "values": [
+                    "evenly",
+                    "shares",
+                    "percentage",
+                    "amount"
+                   ]
+                  }
+                 },
+                 "title": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "vendor": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 }
+                },
+                "kind": "object"
+               }
+              }
+             },
+             "kind": "object"
+            },
+            "group": {
+             "fields": {
+              "group": {
+               "required": true,
+               "shape": {
+                "fields": {
+                 "currency": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "information": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "name": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string"
+                  }
+                 },
+                 "participants": {
+                  "required": true,
+                  "shape": {
+                   "items": {
+                    "fields": {
+                     "id": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     },
+                     "name": {
+                      "required": true,
+                      "shape": {
+                       "kind": "string"
+                      }
+                     }
+                    },
+                    "kind": "object"
+                   },
+                   "kind": "array"
+                  }
+                 },
+                 "schemaVersion": {
+                  "required": true,
+                  "shape": {
+                   "kind": "number"
+                  }
+                 },
+                 "slug": {
+                  "required": true,
+                  "shape": {
+                   "kind": "string",
+                   "nullable": true
+                  }
+                 }
+                },
+                "kind": "object"
+               }
+              }
+             },
+             "kind": "object"
+            }
+           },
+           "key": "_tag",
+           "kind": "union",
+           "nullable": true
+          }
+         },
+         "source": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "time": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "type": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "create_group",
+            "join_group",
+            "leave_group",
+            "update_group",
+            "create_expense",
+            "update_expense",
+            "delete_expense"
+           ]
+          }
+         },
+         "verified": {
+          "required": true,
+          "shape": {
+           "kind": "boolean"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "asOf": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "atActivityId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "hasMore": {
+      "required": true,
+      "shape": {
+       "kind": "boolean"
+      }
+     },
+     "nextCursor": {
+      "required": true,
+      "shape": {
+       "kind": "number"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "reference.get": {
+   "error": {
+    "branches": {
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "kind": "null"
+   },
+   "success": {
+    "fields": {
+     "attachments": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "contentTypes": {
+         "required": true,
+         "shape": {
+          "items": {
+           "kind": "string",
+           "values": [
+            "image/jpeg",
+            "image/png"
+           ]
+          },
+          "kind": "array"
+         }
+        },
+        "enabled": {
+         "required": true,
+         "shape": {
+          "kind": "boolean"
+         }
+        },
+        "maxBytes": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "categories": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "grouping": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "id": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "currencies": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "code": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "values": [
+            "AUD",
+            "BGN",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KRW",
+            "MKD",
+            "MXN",
+            "MYR",
+            "NOK",
+            "NZD",
+            "PHP",
+            "PLN",
+            "RON",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "USD",
+            "VND",
+            "ZAR"
+           ]
+          }
+         },
+         "decimals": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "symbol": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "limits": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "apiKeys": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "clientRegistrationsPerHour": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "fairUse": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "groupsCreated": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "participantsPerGroup": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "receiptBytes": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "receiptStorageBytes": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "receiptsPerRequest": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "writesPerMinute": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "recurrence": {
+      "required": true,
+      "shape": {
+       "items": {
+        "kind": "string",
+        "values": [
+         "none",
+         "daily",
+         "weekly",
+         "monthly"
+        ]
+       },
+       "kind": "array"
+      }
+     },
+     "signInProviders": {
+      "required": false,
+      "shape": {
+       "items": {
+        "kind": "string",
+        "values": [
+         "google",
+         "apple"
+        ]
+       },
+       "kind": "array"
+      }
+     },
+     "splitModes": {
+      "required": true,
+      "shape": {
+       "items": {
+        "kind": "string",
+        "values": [
+         "evenly",
+         "shares",
+         "percentage",
+         "amount"
+        ]
+       },
+       "kind": "array"
+      }
+     }
+    },
+    "kind": "object"
+   }
+  },
+  "session.me": {
+   "error": {
+    "branches": {
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "kind": "null"
+   },
+   "success": {
+    "fields": {
+     "email": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "name": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "userId": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     }
+    },
+    "kind": "object",
+    "nullable": true
+   }
+  },
+  "stats.overview": {
+   "error": {
+    "branches": {
+     "Forbidden": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Invalid": {
+      "fields": {
+       "field": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true
+        }
+       },
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       },
+       "reason": {
+        "required": false,
+        "shape": {
+         "kind": "string",
+         "nullable": true,
+         "values": [
+          "state",
+          "rate",
+          "precondition",
+          "busy",
+          "update"
+         ]
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "NotFound": {
+      "fields": {
+       "entity": {
+        "required": true,
+        "shape": {
+         "kind": "string",
+         "values": [
+          "expense",
+          "group",
+          "invitation",
+          "pendingInvitation",
+          "member",
+          "account",
+          "apiKey",
+          "receipt",
+          "boundary",
+          "revision",
+          "groupAtTime"
+         ]
+        }
+       },
+       "id": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     },
+     "Unauthorized": {
+      "fields": {},
+      "kind": "object"
+     },
+     "Unavailable": {
+      "fields": {
+       "message": {
+        "required": true,
+        "shape": {
+         "kind": "string"
+        }
+       }
+      },
+      "kind": "object"
+     }
+    },
+    "key": "_tag",
+    "kind": "union"
+   },
+   "payload": {
+    "fields": {
+     "currency": {
+      "required": false,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "from": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "groupId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "limits": {
+        "maxLength": 64,
+        "minLength": 1
+       }
+      }
+     },
+     "to": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "today": {
+      "required": false,
+      "shape": {
+       "kind": "string"
+      }
+     }
+    },
+    "kind": "object"
+   },
+   "success": {
+    "fields": {
+     "categories": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "categoryId": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "grouping": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "percent": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "total": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "currencies": {
+      "required": true,
+      "shape": {
+       "items": {
+        "kind": "string",
+        "values": [
+         "AUD",
+         "BGN",
+         "BRL",
+         "CAD",
+         "CHF",
+         "CNY",
+         "COP",
+         "CZK",
+         "DKK",
+         "EUR",
+         "GBP",
+         "HKD",
+         "HUF",
+         "IDR",
+         "ILS",
+         "INR",
+         "ISK",
+         "JPY",
+         "KRW",
+         "MKD",
+         "MXN",
+         "MYR",
+         "NOK",
+         "NZD",
+         "PHP",
+         "PLN",
+         "RON",
+         "SEK",
+         "SGD",
+         "THB",
+         "TRY",
+         "USD",
+         "VND",
+         "ZAR"
+        ]
+       },
+       "kind": "array"
+      }
+     },
+     "currency": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "values": [
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "MKD",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "USD",
+        "VND",
+        "ZAR"
+       ]
+      }
+     },
+     "monthly": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "categories": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "categoryId": {
+             "required": true,
+             "shape": {
+              "kind": "number",
+              "nullable": true
+             }
+            },
+            "expense": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "grouping": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "income": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "key": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "name": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array"
+         }
+        },
+        "maxExpense": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "months": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "amount": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "categories": {
+             "required": true,
+             "shape": {
+              "items": {
+               "fields": {
+                "amount": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                },
+                "categoryId": {
+                 "required": true,
+                 "shape": {
+                  "kind": "number",
+                  "nullable": true
+                 }
+                },
+                "expense": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                },
+                "grouping": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                },
+                "income": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                },
+                "key": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                },
+                "name": {
+                 "required": true,
+                 "shape": {
+                  "kind": "string"
+                 }
+                }
+               },
+               "kind": "object"
+              },
+              "kind": "array"
+             }
+            },
+            "expense": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "income": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            },
+            "key": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "months": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "month": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "total": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "participantId": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "participants": {
+      "required": true,
+      "shape": {
+       "items": {
+        "fields": {
+         "count": {
+          "required": true,
+          "shape": {
+           "kind": "number"
+          }
+         },
+         "deletedAt": {
+          "required": true,
+          "shape": {
+           "kind": "string",
+           "nullable": true
+          }
+         },
+         "name": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "paid": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "participantId": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         },
+         "share": {
+          "required": true,
+          "shape": {
+           "kind": "string"
+          }
+         }
+        },
+        "kind": "object"
+       },
+       "kind": "array"
+      }
+     },
+     "recurring": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "byPeriod": {
+         "required": true,
+         "shape": {
+          "items": {
+           "fields": {
+            "count": {
+             "required": true,
+             "shape": {
+              "kind": "number"
+             }
+            },
+            "period": {
+             "required": true,
+             "shape": {
+              "kind": "string",
+              "values": [
+               "daily",
+               "weekly",
+               "monthly"
+              ]
+             }
+            },
+            "total": {
+             "required": true,
+             "shape": {
+              "kind": "string"
+             }
+            }
+           },
+           "kind": "object"
+          },
+          "kind": "array"
+         }
+        },
+        "count": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "monthly": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "yearly": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "summary": {
+      "required": true,
+      "shape": {
+       "fields": {
+        "average": {
+         "required": true,
+         "shape": {
+          "kind": "string"
+         }
+        },
+        "count": {
+         "required": true,
+         "shape": {
+          "kind": "number"
+         }
+        },
+        "firstDate": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        },
+        "largest": {
+         "required": true,
+         "shape": {
+          "fields": {
+           "amount": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           },
+           "title": {
+            "required": true,
+            "shape": {
+             "kind": "string"
+            }
+           }
+          },
+          "kind": "object",
+          "nullable": true
+         }
+        },
+        "lastDate": {
+         "required": true,
+         "shape": {
+          "kind": "string",
+          "nullable": true
+         }
+        }
+       },
+       "kind": "object"
+      }
+     },
+     "total": {
+      "required": true,
+      "shape": {
+       "kind": "string"
+      }
+     },
+     "yourPaid": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     },
+     "yourShare": {
+      "required": true,
+      "shape": {
+       "kind": "string",
+       "nullable": true
+      }
+     }
+    },
+    "kind": "object"
+   }
+  }
+ }
+}

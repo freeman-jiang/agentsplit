@@ -86,6 +86,9 @@ if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(plistString({ xml: inf
 }
 const fonts = fontProblem(built)
 if (fonts) throw new Error(fonts)
+if (!readFileSync(join(built, 'LICENSE.txt')).equals(readFileSync(join(repository, 'LICENSE')))) {
+  throw new Error('The app license differs from LICENSE. Regenerate the iOS resources and rebuild.')
+}
 const version = plistString({ xml: info, key: 'CFBundleShortVersionString' })
 const build = plistString({ xml: info, key: 'CFBundleVersion' })
 
