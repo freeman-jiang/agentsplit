@@ -14,8 +14,8 @@ The landing page shows the endpoint and the OAuth steps for Claude Code, ChatGPT
 
 Each request needs one credential. Both kinds act as the same AgentSplit account, with its current group memberships and roles.
 
-- **API key.** Create a key on `/settings` (Account & keys). Send it unchanged in `X-API-Key: <key>` or `Authorization: Bearer <key>`. If a request sends both headers, they must contain the same key. A malformed or conflicting header is refused. API keys have no scope limit.
-- **OAuth.** The client signs in through Google and the consent page. The scopes are `agentsplit:read` (reads), `agentsplit:write` (changes) and `offline_access` (a refresh token). Access tokens live 300 seconds; refresh tokens live 30 days and rotate. DPoP-bound tokens are supported.
+- **API key.** Create a key on `/settings` (Account). Send it unchanged in `X-API-Key: <key>` or `Authorization: Bearer <key>`. If a request sends both headers, they must contain the same key. A malformed or conflicting header is refused. API keys have no scope limit.
+- **OAuth.** The user signs in to AgentSplit and approves access on the consent page. The scopes are `agentsplit:read` (reads), `agentsplit:write` (changes) and `offline_access` (a refresh token). Access tokens live 300 seconds; refresh tokens live 30 days and rotate. DPoP-bound tokens are supported.
 
 A request without a valid credential gets HTTP 401:
 
@@ -33,7 +33,7 @@ The endpoint also checks that `Host` (and `Origin`, when sent) match the app ori
 
 1. Add the server: `claude mcp add --transport http agentsplit https://agentsplit.net/api/mcp`.
 2. In Claude Code, run `/mcp`, select `agentsplit`, and authenticate.
-3. Sign in with Google and click **Allow access**. Clear **Allow changes** for read-only access.
+3. Sign in to AgentSplit and click **Allow access**. Clear **Allow changes** for read-only access.
 
 Claude Code registers through its Client ID Metadata Document (CIMD), so it needs no client ID. With `offline_access` it gets a refresh token and stays connected after the 300-second access token expires.
 
@@ -58,15 +58,15 @@ Claude Code registers through its Client ID Metadata Document (CIMD), so it need
 
 ### Codex
 
-Add this to the private `~/.codex/config.toml`, and set `AGENTSPLIT_API_KEY` as above:
+With OAuth, run `codex mcp add agentsplit --url https://agentsplit.net/api/mcp` and finish sign-in in the browser. In the ChatGPT desktop app, open **Settings → MCP servers → Add server**, choose **Streamable HTTP**, enter the endpoint URL, save, restart, and select **Authenticate**.
+
+With an API key, add this to the private `~/.codex/config.toml` (shared by the Codex CLI, ChatGPT desktop app and IDE extension), and set `AGENTSPLIT_API_KEY` as above:
 
 ```toml
 [mcp_servers.agentsplit]
 url = "https://agentsplit.net/api/mcp"
 env_http_headers = { "X-API-Key" = "AGENTSPLIT_API_KEY" }
 ```
-
-In the Codex app, add an HTTP MCP server with the endpoint URL and a header `X-API-Key` whose value is the key, with no prefix or quotes.
 
 ### ChatGPT, Claude and other OAuth clients
 

@@ -59,7 +59,7 @@ Production ran the bootstrap in the old app. The import copied the `auth_bootstr
 
 ## API keys
 
-- A signed-in user creates and revokes keys on `/settings` (Account & keys). The key starts with `agentsplit_`, has no expiry, and is shown once. The database stores only its hash.
+- A signed-in user creates and revokes keys on `/settings` (Account). The key starts with `agentsplit_`, has no expiry, and is shown once. The database stores only its hash.
 - A key acts as its owner, with the owner's current memberships and roles. Removing a membership affects every key at once.
 - A key cannot create another key and cannot open a browser session.
 - A key allows 120 requests in 60 seconds. Over it, MCP, receipt downloads and exports answer 429 with `Retry-After`. MCP also applies a per-user limit (MCP.md).
