@@ -10,8 +10,8 @@ import { offerApple } from './providers'
 const PAGES = ['/', '/sign-in'] as const
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1280, height: 800 }
-// Google's standard G: red, blue, yellow and green, as Google draws it.
-const G_COLORS = ['rgb(234, 67, 53)', 'rgb(66, 133, 244)', 'rgb(251, 188, 5)', 'rgb(52, 168, 83)']
+// Google's 2026 gradient Super G core palette stops (red, orange, green, teal, yellow, blue).
+const G_GRADIENT_STOPS = ['#FF4641', '#FF6A2B', '#0EBC5F', '#00A5B7', '#FFD314', '#FFCC00', '#3186FF']
 
 /** A button's box, its computed styles, its mark (the SVG's square and the drawn glyph) and its label as rendered. */
 function measure(button: Locator) {
@@ -19,7 +19,7 @@ function measure(button: Locator) {
     const style = getComputedStyle(element)
     // Google's G fills its square, so the SVG's box places it. Apple's glyph is one path inside a larger square.
     const mark = element.querySelector('svg')
-    const glyph = element.querySelector('svg path')
+    const glyph = element.querySelector('svg > path') ?? element.querySelector('svg path')
     const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)
     const range = document.createRange()
     const [first, last] = [texts[0], texts.at(-1)]
@@ -30,11 +30,18 @@ function measure(button: Locator) {
     const round = (value: number) => Math.round(value * 100) / 100
     const rect = (box: DOMRect) => ({ left: round(box.left), right: round(box.right), top: round(box.top), bottom: round(box.bottom), width: round(box.width), height: round(box.height) })
     const sides = ['Top', 'Right', 'Bottom', 'Left'] as const
+    const maskId = mark.querySelector('mask')?.getAttribute('id') ?? ''
+    const maskedGroup = mark.querySelector('g[mask]')?.getAttribute('mask') ?? ''
+    const gradIds = new Set([...mark.querySelectorAll('radialGradient')].map((g) => g.getAttribute('id') ?? '').filter(Boolean))
+    const gradUrls = [...mark.querySelectorAll('g[mask] [fill^="url(#"]')].map((el) => el.getAttribute('fill')?.slice(5, -1) ?? '')
+    const fullBase = [...mark.querySelectorAll('g[mask] rect')].some((r) => r.getAttribute('width') === '20' && r.getAttribute('height') === '20' && !r.getAttribute('x') && !r.getAttribute('y') && r.getAttribute('fill') === '#3186FF')
+    const stops = [...new Set([...mark.querySelectorAll('radialGradient stop')].map((stop) => (stop.getAttribute('stop-color') ?? '').toUpperCase()))]
     return {
       box: rect(element.getBoundingClientRect()),
       mark: rect(mark.getBoundingClientRect()),
       glyph: { ...rect(glyph.getBoundingClientRect()), fill: getComputedStyle(glyph).fill },
-      fills: [...mark.querySelectorAll('path')].map((part) => getComputedStyle(part).fill),
+      maskLinked: maskId.length > 0 && maskedGroup === `url(#${maskId})` && fullBase && gradUrls.length === 4 && gradUrls.every((id) => gradIds.has(id)),
+      gradientStops: stops,
       // The invisible touch target that hit-area adds on a touch screen; 0 without one.
       targetHeight: parseFloat(getComputedStyle(element, '::after').height) || 0,
       label: rect(range.getBoundingClientRect()),
@@ -98,17 +105,42 @@ for (const pointer of ['mouse', 'touch'] as const) {
               }
             }
 
-            // Google: standard four-color G at 18 px, at least 12 px outer padding, 10 px from G to text, centred.
-            expect.soft(g.fills, 'the G in its four colors').toEqual(G_COLORS)
+            // Google: 2026 gradient Super G at 18 px, full-coverage radial gradients (no gaps or crossbar bleed), at least 12 px outer padding, 10 px from G to text, centred.
+            expect.soft(g.maskLinked, 'the G gradient mask and full-coverage radial fills are wired to unique ids').toBe(true)
+            expect.soft(g.gradientStops, 'the G gradient palette stops').toEqual(G_GRADIENT_STOPS)
+            const gPixels = await page.getByRole('button', { name: 'Continue with Google' }).evaluate(async (button) => {
+              const svg = button.querySelector('svg')!
+              const clone = svg.cloneNode(true) as SVGSVGElement
+              clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+              clone.setAttribute('width', '200')
+              clone.setAttribute('height', '200')
+              const img = new Image()
+              img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`
+              await img.decode()
+              const canvas = document.createElement('canvas')
+              canvas.width = 200
+              canvas.height = 200
+              const ctx = canvas.getContext('2d')!
+              ctx.drawImage(img, 0, 0, 200, 200)
+              const px = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data]
+              // Sample the upper-left arc (where the old polygon gap sat) and the inner-left crossbar corner (where green bled).
+              return { upperLeftArc: px(28, 60), crossbarCorner: px(103, 117) }
+            })
+            expect.soft(gPixels.upperLeftArc[3], 'upper-left G arc is opaque (no transparent wedge)').toBe(255)
+            expect.soft(gPixels.upperLeftArc[0], 'upper-left G arc has warm red/orange channel').toBeGreaterThan(200)
+            expect.soft(gPixels.crossbarCorner[3], 'G crossbar inner-left corner is opaque').toBe(255)
+            expect.soft(gPixels.crossbarCorner[2], 'G crossbar inner-left corner is solid Google blue (no green bleed)').toBeGreaterThan(220)
+            expect.soft(gPixels.crossbarCorner[1], 'G crossbar inner-left corner green channel stays blue').toBeLessThan(150)
             expect.soft([g.mark.width, g.mark.height], 'the G size').toEqual([18, 18])
             expect.soft(g.mark.left - g.box.left, 'the G at least 12 px from the leading edge').toBeGreaterThanOrEqual(12)
             expect.soft(Math.abs(g.mark.left - g.box.left - (g.box.right - g.label.right)), 'the G and the text centred').toBeLessThanOrEqual(1)
             expect.soft(Math.abs(g.label.left - g.mark.right - 10), 'the G 10 px from the text').toBeLessThanOrEqual(1)
             expect.soft(g.box.right - g.label.right, 'Google space after the text').toBeGreaterThanOrEqual(12)
 
-            // Apple: black logo in an 18 px box, title at 43% of the height (14 px on 32 px), logo glyph about as tall, at least 8% of the width after the title.
+            // Apple: official black logo in an 18 px box (aspect ratio ~0.8137), title at 43% of the height (14 px on 32 px), at least 8% of the width after the title.
             expect.soft(a.glyph.fill, 'Apple logo').toBe('rgb(0, 0, 0)')
             expect.soft([a.mark.width, a.mark.height], 'Apple mark size').toEqual([18, 18])
+            expect.soft(Math.abs(a.glyph.width / a.glyph.height - 0.8137), 'Apple official logo aspect ratio').toBeLessThanOrEqual(0.003)
             expect.soft(Math.abs(a.fontSize - Math.round(0.43 * a.box.height)), `Apple title ${a.fontSize}px on a ${a.box.height}px button`).toBeLessThanOrEqual(0.5)
             expect.soft(a.glyph.height, 'Apple logo height').toBeGreaterThanOrEqual(13)
             expect.soft(a.glyph.height, 'Apple logo height').toBeLessThanOrEqual(17)
