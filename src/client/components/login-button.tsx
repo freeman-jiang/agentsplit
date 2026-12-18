@@ -23,7 +23,7 @@ function GoogleMark() {
   const yellowId = `${id}-y`
   const blueId = `${id}-b`
   return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4.5 shrink-0">
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 shrink-0">
       <defs>
         <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">
           <path
@@ -74,33 +74,33 @@ function GoogleMark() {
  */
 function AppleMark() {
   return (
-    <svg aria-hidden="true" viewBox="4.48 9 22 22" className="size-4.5 shrink-0" fill="currentColor">
+    <svg aria-hidden="true" viewBox="4.48 9 22 22" className="size-5 shrink-0" fill="currentColor">
       <path d="M15.7099491,14.8846154 C16.5675461,14.8846154 17.642562,14.3048315 18.28274,13.5317864 C18.8625238,12.8312142 19.2852829,11.852829 19.2852829,10.8744437 C19.2852829,10.7415766 19.2732041,10.6087095 19.2490464,10.5 C18.2948188,10.5362365 17.1473299,11.140178 16.4588366,11.9494596 C15.9152893,12.56548 15.4200572,13.5317864 15.4200572,14.5222505 C15.4200572,14.6671964 15.4442149,14.8121424 15.4562937,14.8604577 C15.5166879,14.8725366 15.6133185,14.8846154 15.7099491,14.8846154 Z M12.6902416,29.5 C13.8618881,29.5 14.3812778,28.714876 15.8428163,28.714876 C17.3285124,28.714876 17.6546408,29.4758423 18.9591545,29.4758423 C20.2395105,29.4758423 21.0971074,28.292117 21.9063891,27.1325493 C22.8123013,25.8038779 23.1867451,24.4993643 23.2109027,24.4389701 C23.1263509,24.4148125 20.6743484,23.4122695 20.6743484,20.5979021 C20.6743484,18.1579784 22.6069612,17.0588048 22.7156707,16.974253 C21.4353147,15.1382708 19.490623,15.0899555 18.9591545,15.0899555 C17.5217737,15.0899555 16.3501271,15.9596313 15.6133185,15.9596313 C14.8161157,15.9596313 13.7652575,15.1382708 12.521138,15.1382708 C10.1536872,15.1382708 7.75,17.0950413 7.75,20.7911634 C7.75,23.0861411 8.64383344,25.513986 9.74300699,27.0842339 C10.6851558,28.4129053 11.5065162,29.5 12.6902416,29.5 Z" />
     </svg>
   )
 }
 
 /**
- * What every sign-in button shares: a 32 px white pill so both providers have
+ * What every sign-in button shares: a 40 px white pill so both providers have
  * the same size, typography, border, padding and visual weight, and only the
- * logos differ. Both Google's and Apple's guidelines allow a white pill:
+ * logos differ.
+ * - Height is 40 px with 20 px marks, matching Google's standard web button.
  * - Light pages use a 1 px #747775 stroke (Google's Light stroke and Apple's
  *   white-with-outline bezel); dark pages drop the visible outline (Apple's
  *   white style) with a transparent border so hover draws no ring.
  * - Text is 14 px (0.875 rem, 20 px line height) medium black: Google's
- *   standard 14/20 medium label, 43% of the 32 px height (rounded to 14 px)
- *   for Apple's custom-button ratio, strictly black for Apple's logo/title
- *   rule, and matched across both buttons for Google's equal-prominence rule.
- * - Logos sit in an 18 px square (Google's 2026 gradient Super G and an
- *   optically balanced ~15.5 px official Apple glyph).
+ *   standard 14/20 medium label, strictly black for Apple's logo/title rule,
+ *   and matched across both buttons for Google's equal-prominence rule.
+ * - Logos sit in a 20 px square (Google's 2026 gradient Super G and an
+ *   optically balanced ~17.3 px official Apple glyph).
  * - Padding and gap (16 px horizontal inside the 1 px border, 10 px gap) keep
  *   at least 12 px outer padding and 10 px after the G for Google, and at
  *   least 8% trailing space after the title for Apple.
- * - On a touch screen the pill stays 32 px tall inside an invisible 44 px
+ * - On a touch screen the pill stays 40 px tall inside an invisible 44 px
  *   touch target (hit-area).
  */
 const BUTTON =
-  'relative hit-area inline-flex h-8 items-center justify-center gap-2.5 rounded-full whitespace-nowrap border border-[#747775] bg-white px-4 text-sm leading-5 font-medium text-black transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] active:bg-[#E6E6E6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 dark:border-transparent'
+  'relative hit-area inline-flex h-10 items-center justify-center gap-2.5 rounded-full whitespace-nowrap border border-[#747775] bg-white px-4 text-sm leading-5 font-medium text-black transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] active:bg-[#E6E6E6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 dark:border-transparent'
 
 /**
  * Each provider's mark and its own parameters for a sign-in that must let the

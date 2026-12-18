@@ -40,7 +40,7 @@ function measure(button: Locator) {
       box: rect(element.getBoundingClientRect()),
       mark: rect(mark.getBoundingClientRect()),
       glyph: { ...rect(glyph.getBoundingClientRect()), fill: getComputedStyle(glyph).fill },
-      maskLinked: maskId.length > 0 && maskedGroup === `url(#${maskId})` && fullBase && gradUrls.length === 4 && gradUrls.every((id) => gradIds.has(id)),
+      maskLinked: maskId.length > 0 && maskedGroup === `url(#${maskId})` && fullBase && gradUrls.length === 4 && new Set(gradUrls).size === 4 && gradUrls.every((id) => gradIds.has(id)),
       gradientStops: stops,
       // The invisible touch target that hit-area adds on a touch screen; 0 without one.
       targetHeight: parseFloat(getComputedStyle(element, '::after').height) || 0,
@@ -105,7 +105,7 @@ for (const pointer of ['mouse', 'touch'] as const) {
               }
             }
 
-            // Google: 2026 gradient Super G at 18 px, full-coverage radial gradients (no gaps or crossbar bleed), at least 12 px outer padding, 10 px from G to text, centred.
+            // Google: 2026 gradient Super G at 20 px, full-coverage radial gradients (no gaps or crossbar bleed), at least 12 px outer padding, 10 px from G to text, centred.
             expect.soft(g.maskLinked, 'the G gradient mask and full-coverage radial fills are wired to unique ids').toBe(true)
             expect.soft(g.gradientStops, 'the G gradient palette stops').toEqual(G_GRADIENT_STOPS)
             const gPixels = await page.getByRole('button', { name: 'Continue with Google' }).evaluate(async (button) => {
@@ -131,30 +131,35 @@ for (const pointer of ['mouse', 'touch'] as const) {
             expect.soft(gPixels.crossbarCorner[3], 'G crossbar inner-left corner is opaque').toBe(255)
             expect.soft(gPixels.crossbarCorner[2], 'G crossbar inner-left corner is solid Google blue (no green bleed)').toBeGreaterThan(220)
             expect.soft(gPixels.crossbarCorner[1], 'G crossbar inner-left corner green channel stays blue').toBeLessThan(150)
-            expect.soft([g.mark.width, g.mark.height], 'the G size').toEqual([18, 18])
+            expect.soft([g.mark.width, g.mark.height], 'the G size').toEqual([20, 20])
             expect.soft(g.mark.left - g.box.left, 'the G at least 12 px from the leading edge').toBeGreaterThanOrEqual(12)
             expect.soft(Math.abs(g.mark.left - g.box.left - (g.box.right - g.label.right)), 'the G and the text centred').toBeLessThanOrEqual(1)
             expect.soft(Math.abs(g.label.left - g.mark.right - 10), 'the G 10 px from the text').toBeLessThanOrEqual(1)
             expect.soft(g.box.right - g.label.right, 'Google space after the text').toBeGreaterThanOrEqual(12)
 
-            // Apple: official black logo in an 18 px box (aspect ratio ~0.8137), title at 43% of the height (14 px on 32 px), at least 8% of the width after the title.
+            // Apple: official black logo in a 20 px box (aspect ratio ~0.8137), at least 8% of the width after the title.
+            // Both buttons keep Google's 40 px height with matched 14/20 text (35% ratio rather than Apple's 43%).
             expect.soft(a.glyph.fill, 'Apple logo').toBe('rgb(0, 0, 0)')
-            expect.soft([a.mark.width, a.mark.height], 'Apple mark size').toEqual([18, 18])
+            expect.soft([a.mark.width, a.mark.height], 'Apple mark size').toEqual([20, 20])
             expect.soft(Math.abs(a.glyph.width / a.glyph.height - 0.8137), 'Apple official logo aspect ratio').toBeLessThanOrEqual(0.003)
-            expect.soft(Math.abs(a.fontSize - Math.round(0.43 * a.box.height)), `Apple title ${a.fontSize}px on a ${a.box.height}px button`).toBeLessThanOrEqual(0.5)
-            expect.soft(a.glyph.height, 'Apple logo height').toBeGreaterThanOrEqual(13)
-            expect.soft(a.glyph.height, 'Apple logo height').toBeLessThanOrEqual(17)
+            expect.soft(a.glyph.height, 'Apple logo height').toBeGreaterThanOrEqual(16)
+            expect.soft(a.glyph.height, 'Apple logo height').toBeLessThanOrEqual(19)
             expect.soft(a.box.right - a.label.right, 'Apple space after the title').toBeGreaterThanOrEqual(0.08 * a.box.width)
 
             // The same size and rank for both, Apple's minimum size, and both in view without a scroll.
-            expect.soft(g.box.height, 'Google height').toBe(32)
-            expect.soft(a.box.height, 'Apple height').toBe(32)
+            expect.soft(g.box.height, 'Google height').toBe(40)
+            expect.soft(a.box.height, 'Apple height').toBe(40)
             expect.soft(Math.abs(g.box.width - a.box.width), 'equal widths').toBeLessThanOrEqual(1)
             expect.soft(a.box.width, 'Apple minimum width').toBeGreaterThanOrEqual(140)
             expect.soft(a.box.height, 'Apple minimum height').toBeGreaterThanOrEqual(30)
-            // On a touch screen each button keeps its 32 px pill inside a 44 px touch target. The exact
-            // height also shows the button positions the target: without that, it covers the viewport.
-            if (pointer === 'touch') for (const button of [g, a]) expect.soft(button.targetHeight, 'touch target height').toBe(44)
+            // On a touch screen each button keeps its 40 px pill inside a 44 px touch target without overlapping its neighbour.
+            // The exact height also shows the button positions the target: without that, it covers the viewport.
+            if (pointer === 'touch') {
+              for (const button of [g, a]) expect.soft(button.targetHeight, 'touch target height').toBe(44)
+              const gTargetBottom = g.box.bottom + (g.targetHeight - g.box.height) / 2
+              const aTargetTop = a.box.top - (a.targetHeight - a.box.height) / 2
+              expect.soft(aTargetTop, 'stacked touch targets do not overlap').toBeGreaterThanOrEqual(gTargetBottom)
+            }
             const viewport = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: window.innerHeight, scrolled: window.scrollY }))
             expect.soft(viewport.scrolled, 'no scroll').toBe(0)
             for (const box of [g.box, a.box]) {
