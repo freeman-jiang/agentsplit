@@ -198,6 +198,16 @@ describe('the Privacy page', () => {
         'the server counts sign-in requests per IP address or network prefix to limit abuse.',
       ],
     },
+    {
+      what: 'the hourly app-version request counts',
+      heading: 'External services and browser',
+      inProfile: [
+        'Each hour, the server logs counts of signed-in requests by app version without account or device IDs.',
+      ],
+      onPage: [
+        'Each hour, the server logs counts of signed-in requests by app version without account or device IDs.',
+      ],
+    },
   ]
 
   it.each(DISCLOSURES)('states $what, as PRIVACY.md does', ({ heading, inProfile, onPage }) => {
