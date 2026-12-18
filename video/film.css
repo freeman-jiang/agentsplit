@@ -42,6 +42,8 @@
 .agent figure > :nth-child(2) > :first-child { top: 0; bottom: auto }
 .agent figure > :nth-child(2) > :last-child { display: none }
 .agent figure > :last-child { background: white; position: relative }
+.agent[data-follow=false] figure > :nth-child(2) { overflow: visible; z-index: 1 }
+.agent[data-follow=false] figure > :last-child { background: transparent; z-index: 0 }
 .agent figure > :last-child > div { min-height: 44px; align-items: end; border-radius: 22px }
 .agent figure > :last-child > div > :first-child { padding-block: 3px; line-height: 22px }
 .agent .font-mono { font-size: 14px; line-height: 19px }
@@ -57,16 +59,24 @@
 .agent[data-follow=false] figure > :last-child > div {
   position: relative;
   border-radius: 21px;
-  padding-top: calc(6px + 100px * var(--tray));
-  height: calc(104px + 100px * var(--tray));
-  margin-top: calc(-60px - 100px * var(--tray));
+  padding-top: calc(6px + 230px * var(--tray));
+  height: calc(104px + 230px * var(--tray));
+  margin-top: calc(-60px - 230px * var(--tray));
 }
 .agent[data-attached=true] figure > :last-child > div > :last-child {
   background: var(--color-primary);
   color: var(--color-primary-foreground);
 }
 .agent[data-follow=false] figure > :last-child > div > :first-child { white-space: normal; align-self: start }
-.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 96%; text-wrap: wrap }
+.agent[data-follow=false] .animate-fade-in.ml-auto {
+  width: 342px;
+  max-width: 100%;
+  opacity: 1;
+  padding-top: 240px;
+  text-wrap: wrap;
+  transform: translate3d(calc(-19px * var(--lift)), calc(312px * var(--lift)), 0);
+}
+.agent[data-follow=false] .text-shimmer { opacity: var(--thinking) }
 .agent[data-follow=false] p { opacity: var(--breakdown); white-space: pre-line; font-weight: 550; font-size: 16px }
 .agent .animate-fade-in.ml-auto {
   text-wrap: balance;
@@ -103,23 +113,27 @@
 .attachment {
   position: absolute;
   width: 342px;
+  z-index: 2;
   aspect-ratio: 8 / 5;
   top: 0;
   left: 0;
   transform-origin: top left;
-  overflow: hidden;
-  border-radius: 16px;
-  box-shadow: 0 0 0 5px var(--color-secondary), 0 7px 20px -6px #0002;
 }
-.photo-caption {
+.attachment img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.attachment-name {
   position: absolute;
-  right: 18px;
-  top: 271px;
-  border-radius: 16px;
-  background: var(--color-secondary);
-  padding: 8px 14px;
+  bottom: calc(100% + 5px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--color-muted-foreground);
 }
-.agent[data-follow=false] figure > :nth-child(2) > :first-child { padding-top: 286px }
 .agent[data-follow=false] figure > :last-child > div > :first-child { flex-basis: 100%; padding-right: 4px }
 .agent:has(.dictation) figure > :last-child .animate-pulse { display: none }
 .agent:has(.dictation) figure > :last-child > div > .text-muted-foreground:first-child { font-size: 0 }

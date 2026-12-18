@@ -24,7 +24,6 @@ const tip = minorOf(bill.tip.amount, currency)
 const total = bill.tip.printed ? receipt : sumMinor([receipt, tip])
 export const amountPaid = formatMinor({ amount: total, currency })
 const tipText = money(bill.tip.amount, currency).replace(/\.00$/, '')
-export const photoCaption = `${bill.restaurant}. I paid${bill.tip.printed ? '' : ` and tipped ${tipText}`}.`
 const subtotal = sumMinor(items.map(item => minorOf(item.price, currency)))
 if (subtotal + minorOf(bill.tax, currency) + tip !== total) throw new Error('The receipt does not add up.')
 
@@ -36,9 +35,10 @@ export const dinnerShares = resolveShares({
 if (sumMinor(dinnerShares.values()) !== total) throw new Error('The shares do not cover the receipt.')
 const [you, bob, alice] = items
 export const phrases = [
-  `I got the ${you.dish}.`,
-  `${bob.name} got the ${bob.dish}.`,
-  `${alice.name} got the ${alice.dish}.`,
+  bill.tip.printed ? 'I paid.' : `I tipped ${tipText}.`,
+  `I had ${you.dish},`,
+  `${bob.name} had ${bob.dish},`,
+  `${alice.name} had ${alice.dish}.`,
 ] as const
 export const breakdown = items.map(item =>
   `${item.name} ${money(formatMinor({ amount: dinnerShares.get(item.id)!, currency }), currency)}`

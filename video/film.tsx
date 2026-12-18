@@ -4,7 +4,7 @@ import { ease, phase, rise, type Pose } from './motion'
 import { End } from './setup'
 import { Laptop, Phone } from './devices'
 import { Dictation, orderSend, transcript } from './dictation'
-import { Attachment, photoReady, photoSend, tray } from './receipt'
+import { Attachment, attachmentMotion, photoReady } from './receipt'
 import { Dashboard, Ledger, Settlement, groupResult, payments, split } from './ledger'
 import { breakdown, dinnerTitle, phrases } from './dinner'
 import './film.css'
@@ -80,16 +80,19 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
 }
 
 function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: boolean; pose: Pose }) {
-  const attached = !followUp && t >= photoReady && t < photoSend
-  const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : t < photoSend + 0.11 ? photoSend : orderSend
+  const motion = attachmentMotion(t)
+  const attached = !followUp && t >= photoReady && t < orderSend
+  const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : orderSend
   const press = phase({ time: t, start: send - 0.19, end: send + 0.11 })
   const elapsed = t - (followUp ? 1.48 : orderSend)
   const style = {
-    '--tray': tray(t),
+    '--tray': motion.attach - motion.send,
+    '--lift': 1 - motion.send,
     '--breakdown': ease({ time: elapsed, start: 0.57, end: 0.87 }),
     '--press': 1 - 0.18 * Math.sin(Math.PI * press) ** 2,
     '--angle': `${t * 460}deg`,
     '--ask': ease({ time: elapsed, start: 0, end: 0.22 }),
+    '--thinking': ease({ time: elapsed, start: 0.34, end: 0.46 }),
     '--scroll': followUp ? ease({ time: elapsed, start: 0.31, end: 0.9 }) : 0,
     '--lookup': ease({ time: elapsed, start: followUp ? 0.57 : 1.02, end: followUp ? 0.83 : 1.25 }),
     '--save': ease({ time: elapsed, start: 1.75, end: 2 }),
@@ -98,17 +101,17 @@ function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: b
   return <Phone pose={pose}><div className="agent" data-follow={followUp} data-attached={attached} style={style as CSSProperties}>
     <AgentCard chat={conversation({ time: t, followUp })} />
     {!followUp && <>
-      <Attachment time={t} />
+      <Attachment {...motion} />
       <Dictation time={t} />
     </>}
   </div></Phone>
 }
 
-function Opening({ time: t, scene }: { time: number; scene: number }) {
+function Opening({ time: t }: { time: number }) {
   const reveal = ease({ time: t, start: -0.92, end: -0.25 })
-  const tilt = ease({ time: scene, start: 3.27, end: 4.61 })
-  const wide = ease({ time: scene, start: 5.77, end: 7.12 })
-  const push = ease({ time: scene, start: 7.9, end: 9.15 })
+  const tilt = ease({ time: t, start: 3.27, end: 4.61 })
+  const wide = ease({ time: t, start: 5.77, end: 7.12 })
+  const push = ease({ time: t, start: 7.9, end: 9.15 })
   const enter = rise({ time: t, start: -0.34, duration: 0.75 })
   const fade = ease({ time: t, start: orderSend - 0.84, end: orderSend - 0.26 })
   return <>
@@ -116,7 +119,7 @@ function Opening({ time: t, scene }: { time: number; scene: number }) {
       opacity: enter.opacity * (1 - fade),
       transform: `translate3d(0,-50%,0) ${enter.transform}`,
     }}>Your agent<br />handles expense<br />splitting.</div>
-    <Title time={scene} start={2.69} end={6.13}>
+    <Title time={t} start={2.69} end={6.13}>
       <span className="proportional">(including tax and tip,<br />proportionally)</span>
     </Title>
     <Agent time={t} pose={{
@@ -188,13 +191,11 @@ function Answer({ time: t }: { time: number }) {
 
 export function Film({ time: clock }: { time: number }) {
   const rate = 1.08
-  const opening = clock * rate - 1.92
-  // Cue the remaining camera moves from the send, regardless of the length of the dictation.
-  const time = opening - orderSend + 2.95
+  const time = clock * rate - 1.92
   return <div className="film">
     <div className="light" style={{ transform: `translateX(${-1.7 * clock}%)` }} />
     {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
-    {time < 9.16 && <Opening time={opening} scene={time} />}
+    {time < 9.16 && <Opening time={time} />}
     {time >= 5.77 && time < 15.4 && <Books time={time} />}
     {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
     {time >= 26.55 && <End time={(time - 26.55) / rate} />}

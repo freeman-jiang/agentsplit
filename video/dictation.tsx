@@ -2,9 +2,9 @@ import { Mic } from 'lucide-react'
 import { phrases } from './dinner'
 import { ease } from './motion'
 
-const start = 0.62
-const recognized = [1.65, 2.83, 4.31] as const
-export const orderSend = 4.84
+const start = 0.02
+const recognized = [0.56, 1.16, 1.76, 2.57] as const
+export const orderSend = 2.95
 
 export function transcript(time: number) {
   return phrases.slice(0, recognized.filter(at => time >= at).length).join(' ')
@@ -12,20 +12,21 @@ export function transcript(time: number) {
 
 // Each phrase has a short pause. Move the level history left as the next phrase arrives.
 const syllables = [
-  [0.76, 0.54], [0.98, 0.83], [1.16, 0.38], [1.36, 1], [1.55, 0.71],
-  [1.91, 0.95], [2.13, 0.72], [2.31, 0.36], [2.51, 1], [2.73, 0.61],
-  [3.03, 0.93], [3.21, 0.65], [3.43, 0.83], [3.57, 0.39], [3.72, 0.57], [3.89, 0.69], [4.06, 1], [4.26, 0.63],
+  [0.13, 0.51], [0.26, 0.91], [0.39, 0.68], [0.51, 0.79],
+  [0.67, 0.48], [0.78, 0.67], [0.96, 1], [1.1, 0.72],
+  [1.29, 0.88], [1.42, 0.45], [1.56, 0.91], [1.7, 0.62],
+  [1.88, 0.92], [2.02, 0.49], [2.15, 0.72], [2.27, 0.78], [2.42, 1], [2.55, 0.65],
 ] as const
 
 function level(time: number) {
-  const beat = (center: number) => Math.exp(-(((time - center) / 0.105) ** 2))
+  const beat = (center: number) => Math.exp(-(((time - center) / 0.072) ** 2))
   return Math.min(1, syllables.reduce((sum, [at, weight]) => sum + weight * beat(at), 0))
 }
 
 export function Dictation({ time }: { time: number }) {
   if (time < start || time >= orderSend) return null
   const enter = ease({ time, start, end: start + 0.16 })
-  const exit = ease({ time, start: orderSend - 0.27, end: orderSend })
+  const exit = ease({ time, start: 2.6, end: 2.72 })
   return <div className="dictation" style={{ opacity: enter * (1 - exit) }}>
     <span className="microphone"><Mic size={21} strokeWidth={2.2} /></span>
     <svg width="218" height="34" aria-hidden="true">
