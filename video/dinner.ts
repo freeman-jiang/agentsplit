@@ -11,8 +11,8 @@ export const bill = {
   tax: '4.45',
   total: '52.45',
   items: [
-    { id: 'you', name: 'You', dish: 'polpette', price: '14.00' },
-    { id: 'sam', name: 'Sam', dish: 'Margherita', price: '22.00' },
+    { id: 'you', name: 'You', dish: 'meatballs', price: '14.00' },
+    { id: 'sam', name: 'Sam', dish: 'pizza', price: '22.00' },
     { id: 'alex', name: 'Alex', dish: 'tiramisu', price: '12.00' },
   ],
 } as const
@@ -29,7 +29,7 @@ export const dinnerShares = resolveShares({
 })
 if (sumMinor(dinnerShares.values()) !== total) throw new Error('The shares do not cover the receipt.')
 const [you, sam, alex] = items
-export const order = `${bill.restaurant}. I paid. ${sam.name} had ${sam.dish}, ${alex.name} had ${alex.dish}, I had ${you.dish}.`
+export const phrases = [`${sam.name}, ${sam.dish}.`, `${alex.name}, ${alex.dish}.`, `Me, ${you.dish}.`] as const
 export const breakdown = items.map(item =>
   `${item.name} ${money(formatMinor({ amount: dinnerShares.get(item.id)!, currency }), currency)}`
 ).join(' · ')

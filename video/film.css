@@ -43,16 +43,16 @@
 .agent figure > :last-child { background: white; position: relative }
 .agent figure > :last-child > div { min-height: 44px; align-items: end; border-radius: 22px }
 .agent figure > :last-child > div > :first-child { padding-block: 3px; line-height: 22px }
-.agent .font-mono { font-size: 13px; line-height: 18px }
-.agent .font-mono .flex { flex-wrap: wrap; row-gap: 1px }
-.agent .font-mono .truncate { white-space: normal; width: 100%; padding-left: 22px }
+.agent .font-mono { font-size: 14px; line-height: 19px }
+.agent[data-follow=true] .font-mono { font-size: 15.5px; line-height: 21px }
+.agent[data-follow=true] .font-mono .text-muted-foreground { color: #505050 }
+.agent[data-follow=true] .font-mono > :last-child { white-space: pre-line }
 .agent figure > :last-child > div > :last-child { transform: scale(var(--press)) }
 .agent .bg-owed { background-color: currentColor }
 .agent .text-owed { color: currentColor }
 .agent .animate-spin { transform: rotate(var(--angle)) }
 .agent .text-shimmer { background-position: var(--light) 0 }
 
-.agent[data-follow=false] figure > :nth-child(2) > :first-child { padding-top: 280px }
 .agent[data-follow=false] figure > :last-child > div {
   position: relative;
   border-radius: 21px;
@@ -75,7 +75,7 @@
 .agent .text-shimmer { opacity: var(--ask) }
 .agent[data-follow=false] .font-mono:nth-child(3) { opacity: var(--lookup) }
 .agent[data-follow=false] .font-mono:nth-child(4) { opacity: var(--save) }
-.agent[data-follow=true] figure > :nth-child(2) > :first-child { transform: translateY(calc(-122px * var(--scroll))) }
+.agent[data-follow=true] figure > :nth-child(2) > :first-child { transform: translateY(calc(-135px * var(--scroll))) }
 .agent[data-follow=true] .animate-fade-in:nth-child(-n+2) { opacity: calc(1 - var(--scroll)) }
 
 .agent[data-follow=true] .animate-fade-in:nth-child(n+3):nth-child(-n+5) { opacity: var(--ask) }
@@ -87,7 +87,6 @@
 .settlement [data-testid="balance-row"] [aria-hidden] { transform: scaleX(var(--remaining)); transform-origin: left }
 .settlement [data-testid="balance-row"] .right-0 { transform-origin: right }
 
-.settlement [data-testid="balance-row"]:not(:has([aria-hidden])) .num { color: var(--color-muted-foreground) }
 
 .end { position: absolute; inset: 0; text-align: center; padding-top: 340px }
 .end .font-display { font-size: 150px; letter-spacing: -.035em; gap: 35px; line-height: 1.2 }
@@ -110,5 +109,38 @@
   overflow: hidden;
   border-radius: 16px;
   box-shadow: 0 0 0 5px var(--color-secondary), 0 7px 20px -6px #0002;
+}
+.photo-caption {
+  position: absolute;
+  right: 18px;
+  top: 271px;
+  border-radius: 16px;
+  background: var(--color-secondary);
+  padding: 8px 14px;
+}
+.agent[data-follow=false] figure > :nth-child(2) > :first-child { padding-top: 286px }
+.agent[data-follow=false] figure > :last-child > div > :first-child { flex-basis: 100%; padding-right: 4px }
+.agent:has(.dictation) figure > :last-child .animate-pulse { display: none }
+.agent:has(.dictation) figure > :last-child > div > .text-muted-foreground:first-child { font-size: 0 }
+.agent:has(.dictation) figure > :last-child > div > .text-muted-foreground:first-child::before {
+  content: 'Listening…';
+  font-size: 16px;
+}
+.dictation {
+  position: absolute;
+  left: 25px;
+  bottom: 19px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.microphone {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: #141414;
+  color: white;
+  border-radius: 50%;
 }
 .end .terms { position: absolute; top: 659px; width: 100%; font-size: 36px; color: #555 }

@@ -3,9 +3,10 @@ import { AgentCard, TURNS } from '~/client/components/agent-demo'
 import { ease, phase, rise, type Pose } from './motion'
 import { End } from './setup'
 import { Laptop, Phone } from './devices'
-import { Attachment, photoSend } from './receipt'
+import { Dictation, orderSend, transcript } from './dictation'
+import { Attachment, photoReady, photoSend, tray } from './receipt'
 import { Dashboard, Ledger, Settlement, payments, split } from './ledger'
-import { breakdown, dinnerTitle, order } from './dinner'
+import { breakdown, dinnerTitle, phrases } from './dinner'
 import './film.css'
 
 type Chat = ComponentProps<typeof AgentCard>['chat']
@@ -30,7 +31,7 @@ function script() {
     throw new Error('The landing demo no longer matches the film.')
   }
   return {
-    dinner: { ask: order },
+    dinner: { ask: phrases.join(' ') },
     question, groups, balances,
     save: { ...save, args: `${dinnerTitle} · ${split.total} · BY_AMOUNT` },
   }
@@ -48,11 +49,14 @@ const turns = payments.map((payment, index) => {
 
 function conversation({ time: t, followUp }: { time: number; followUp: boolean }): Chat {
   const turn = followUp ? question : dinner
-  const send = followUp ? 1.48 : 2.95
+  const send = followUp ? 1.48 : orderSend
   const elapsed = t - send
-  const typed = followUp ? phase({ time: t, start: 0.18, end: 1.12 }) : phase({ time: t, start: 0, end: 2.46 })
   const items: Item[] = followUp ? [...receipt] : []
-  if (elapsed < 0) return { input: turn.ask.slice(0, Math.ceil(typed * turn.ask.length)), items }
+  if (elapsed < 0) {
+    if (!followUp) return { input: transcript(t), items }
+    const typed = phase({ time: t, start: 0.18, end: 1.12 })
+    return { input: turn.ask.slice(0, Math.ceil(typed * turn.ask.length)), items }
+  }
   items.push({ kind: 'ask', id: 0, text: turn.ask })
   if (elapsed < 0.57) items.push({ kind: 'thinking', id: 1 })
   else if (followUp) {
@@ -76,12 +80,12 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
 }
 
 function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: boolean; pose: Pose }) {
-  const attached = !followUp && t >= -0.98 && t < photoSend
-  const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : t < 0 ? photoSend : 2.95
+  const attached = !followUp && t >= photoReady && t < photoSend
+  const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : t < photoSend + 0.11 ? photoSend : orderSend
   const press = phase({ time: t, start: send - 0.19, end: send + 0.11 })
-  const elapsed = t - (followUp ? 1.48 : 2.95)
+  const elapsed = t - (followUp ? 1.48 : orderSend)
   const style = {
-    '--tray': ease({ time: t, start: -1.68, end: -1.01 }) - ease({ time: t, start: photoSend, end: -0.14 }),
+    '--tray': tray(t),
     '--breakdown': ease({ time: elapsed, start: 0.57, end: 0.87 }),
     '--press': 1 - 0.18 * Math.sin(Math.PI * press) ** 2,
     '--angle': `${t * 460}deg`,
@@ -93,17 +97,20 @@ function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: b
   }
   return <Phone pose={pose}><div className="agent" data-follow={followUp} data-attached={attached} style={style as CSSProperties}>
     <AgentCard chat={conversation({ time: t, followUp })} />
-    {!followUp && <Attachment time={t} />}
+    {!followUp && <>
+      <Attachment time={t} />
+      <Dictation time={t} />
+    </>}
   </div></Phone>
 }
 
 function Opening({ time: t }: { time: number }) {
-  const reveal = ease({ time: t, start: -1.91, end: -0.79 })
+  const reveal = ease({ time: t, start: -0.92, end: -0.25 })
   const tilt = ease({ time: t, start: 3.27, end: 4.61 })
   const wide = ease({ time: t, start: 5.77, end: 7.12 })
   const push = ease({ time: t, start: 7.9, end: 9.15 })
   return <>
-    <Title time={t} start={-1.03} end={6.13}>Your agent<br />handles expense<br />splitting.</Title>
+    <Title time={t} start={-0.34} end={6.13}>Your agent<br />handles expense<br />splitting.</Title>
     <Agent time={t} pose={{
       x: 960 + 416 * reveal - 44 * tilt - wide * 1030 - push * 710,
       y: 540 - 7 * tilt + wide * 8,
@@ -173,7 +180,7 @@ function Answer({ time: t }: { time: number }) {
 
 export function Film({ time: clock }: { time: number }) {
   const rate = 1.08
-  const time = clock * rate - 3
+  const time = clock * rate - 1.92
   return <div className="film">
     <div className="light" style={{ transform: `translateX(${-1.7 * clock}%)` }} />
     {time >= 6.68 && time < 8.12 && <Transfer time={time} />}

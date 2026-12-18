@@ -204,7 +204,7 @@ function describeSplit() {
   const answer = settlements.map(row => `${NAMES.get(row.from)} owes you ${money(row.amount, currency)}`).join(' and ')
   const result = [...balances.filter(row => row !== viewer), viewer].map(({ participantId, net }) =>
     `${NAMES.get(participantId)} ${net.startsWith('-') ? '' : '+'}${money(net, currency)}`
-  ).join(' · ')
+  ).join('\n')
   return {
     result,
     answer: `${answer}.`,
