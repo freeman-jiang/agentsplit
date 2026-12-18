@@ -2,18 +2,18 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Bot, Users } from 'lucide-react'
 
 const STEPS = [
-  { to: '/groups/create', icon: Users, title: 'Create a group', text: 'Share costs with a home, a trip or a partner. Invite people by their email.' },
-  { to: '/agents', icon: Bot, title: 'Connect an agent', text: 'Let Claude, ChatGPT or another agent add expenses and read balances for you.' },
+  { to: '/groups/create', icon: Users, title: 'Create a group', text: 'Share costs with a home, a trip or a partner. Invitations by email are optional.' },
+  { to: '/agents', icon: Bot, title: 'Connect an agent', text: 'Optional. Let Claude, ChatGPT or another agent add expenses and read balances for you.' },
 ] as const
 
-/** The dashboard's empty state for an account with no group and no expense: the two first steps. */
+/** The dashboard's empty state for an account with no groups or expenses. */
 export function FirstRun() {
   return (
     <section aria-labelledby="first-run-title" className="rounded-2xl border border-dashed p-4 sm:p-6">
       <h2 id="first-run-title" className="text-xl font-semibold tracking-tight">
         Start here
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">You have no groups or expenses yet. Do these two steps first.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Add an expense on its own or create a group to share costs.</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {STEPS.map(({ to, icon: Icon, title, text }) => (
           <Link key={to} to={to} className="relative space-y-2 rounded-2xl border bg-card p-4 transition-colors hover:bg-accent">
