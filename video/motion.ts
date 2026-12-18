@@ -21,7 +21,8 @@ export function plane({ x, y, scale, yaw, pitch, roll = 0 }: Pose): CSSPropertie
   // Rasterize the text near its final size. Compensate in the camera to keep the same framing.
   const zoom = 3
   return {
-    zoom, left: x / zoom, top: y / zoom,
-    transform: `translate(-50%, -50%) perspective(${3100 / zoom}px) rotateZ(${roll}deg) rotateY(${yaw}deg) rotateX(${pitch}deg) scale(${scale / zoom})`,
+    // Keep the layout origin fixed. Chromium rounds moving left/top before it applies the camera.
+    zoom, left: 0, top: 0,
+    transform: `translate3d(${x / zoom}px, ${y / zoom}px, 0) translate(-50%, -50%) perspective(${3100 / zoom}px) rotateZ(${roll}deg) rotateY(${yaw}deg) rotateX(${pitch}deg) scale(${scale / zoom})`,
   }
 }

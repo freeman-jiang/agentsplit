@@ -7,6 +7,7 @@ import { SuggestedPayments } from '~/client/components/balance/settlements'
 import { attributionLine, type RowExpense } from '~/client/components/expense-row/figures'
 import { ExpenseRow } from '~/client/components/expense-row/row'
 import { money } from '~/client/components/money'
+import { paymentDraft } from '~/client/components/payment-draft'
 import { labelsOf } from '~/client/components/people'
 import { editorLink } from '~/client/editor-link'
 import { groupByDate } from '~/client/routes/$group/-date-groups'
@@ -164,12 +165,44 @@ function describeSplit() {
   return {
     result,
     answer: `${names} each owe you ${money(first.amount, currency)}.`,
-    credit: money(viewer.net, currency),
     total: money(NEW_EXPENSE.amount, currency),
   }
 }
 
 export const split = describeSplit()
+
+function recordPayment() {
+  const suggestion = summary.settlements.find(row => row.from === 'sam')
+  if (!suggestion) throw new Error('Sam needs a payment to record.')
+  const { currency } = summary
+  const checked = paymentDraft({
+    fields: { ...suggestion, currency, date: TODAY, note: '' },
+    saved: null, participantIds: new Set(NAMES.keys()), separator: '.',
+  })
+  if (!checked.ok) throw new Error(checked.message)
+  const { resolved } = checked
+  const part = ({ participantId, amount }: { participantId: string; amount: Minor }) =>
+    ({ participantId, amount: formatMinor({ amount, currency }) })
+  const expense: DemoExpense = {
+    ...resolved, id: 'payment-sam', documentCount: 0, addedBy: 'You', editedBy: null,
+    amount: formatMinor({ amount: resolved.amount, currency }),
+    payers: resolved.payers.map(part), shares: resolved.shares.map(part),
+  }
+  const remaining = computeCurrencyBalances([...ALL_EXPENSES, expense])
+  const [debt] = remaining.settlements
+  if (remaining.settlements.length !== 1 || !debt || debt.from !== 'alex' || debt.to !== VIEWER_ID) {
+    throw new Error('Only Alex should owe the dinner payer after Sam pays.')
+  }
+  const amount = money(expense.amount, currency)
+  return {
+    expense, remaining,
+    ask: `Sam paid me ${amount.replace(/\.00$/, '')}. Record it.`,
+    args: `Sam → You · ${amount} · isReimbursement=true`,
+    answer: `Payment recorded. Alex still owes you ${money(debt.amount, currency)}.`,
+  }
+}
+
+export const payment = recordPayment()
 
 // Static memory router so real <Link> elements in ExpenseRow and SuggestedPayments resolve hrefs without navigation or requests.
 const rootRoute = createRootRoute()
@@ -272,4 +305,15 @@ export function Payments() {
       <SuggestedPayments currencies={CURRENCIES} names={NAMES} group={GROUP.slug} viewer={VIEWER_ID} />
     </DemoRouter>
   )
+}
+
+export function RecordedPayment() {
+  const { expense, remaining } = payment
+  return <DemoRouter>
+    <section className="rounded-2xl border bg-card">
+      <ExpenseRow expense={expense} viewer={VIEWER_ID} names={NAMES} attribution={attributionLine(expense)}
+        link={editorLink({ group: GROUP.slug, expenseId: expense.id, kind: expense.kind })} />
+    </section>
+    <BalancesCard currencies={[remaining]} names={NAMES} />
+  </DemoRouter>
 }
