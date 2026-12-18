@@ -25,7 +25,8 @@
   white-space: nowrap;
 }
 
-.title:has(+ .phone) { left: 248px; font-size: 111px }
+.title.intro { left: 248px; font-size: 111px }
+.title:has(.proportional) { left: 248px; font-size: 84px; letter-spacing: -.04em; line-height: 1.08; color: #444 }
 .agent { position: relative }
 .agent figure {
   max-width: none;
@@ -57,15 +58,15 @@
   position: relative;
   border-radius: 21px;
   padding-top: calc(6px + 100px * var(--tray));
-  height: calc(90px + 100px * var(--tray));
-  margin-top: calc(-46px - 100px * var(--tray));
+  height: calc(104px + 100px * var(--tray));
+  margin-top: calc(-60px - 100px * var(--tray));
 }
 .agent[data-attached=true] figure > :last-child > div > :last-child {
   background: var(--color-primary);
   color: var(--color-primary-foreground);
 }
 .agent[data-follow=false] figure > :last-child > div > :first-child { white-space: normal; align-self: start }
-.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 96% }
+.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 96%; text-wrap: wrap }
 .agent[data-follow=false] p { opacity: var(--breakdown); white-space: pre-line; font-weight: 550; font-size: 16px }
 .agent .animate-fade-in.ml-auto {
   text-wrap: balance;

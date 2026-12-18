@@ -3,23 +3,29 @@ import { phrases } from './dinner'
 import { ease } from './motion'
 
 const start = 0.62
-const recognized = [1.12, 1.98, 2.54] as const
-export const orderSend = 2.95
+const recognized = [1.65, 2.83, 4.31] as const
+export const orderSend = 4.84
 
 export function transcript(time: number) {
   return phrases.slice(0, recognized.filter(at => time >= at).length).join(' ')
 }
 
 // Each phrase has a short pause. Move the level history left as the next phrase arrives.
+const syllables = [
+  [0.76, 0.54], [0.98, 0.83], [1.16, 0.38], [1.36, 1], [1.55, 0.71],
+  [1.91, 0.95], [2.13, 0.72], [2.31, 0.36], [2.51, 1], [2.73, 0.61],
+  [3.03, 0.93], [3.21, 0.65], [3.43, 0.83], [3.57, 0.39], [3.72, 0.57], [3.89, 0.69], [4.06, 1], [4.26, 0.63],
+] as const
+
 function level(time: number) {
   const beat = (center: number) => Math.exp(-(((time - center) / 0.105) ** 2))
-  return Math.min(1, beat(0.79) + beat(1.04) + beat(1.33) + beat(1.6) + beat(1.82) + beat(2.11) + beat(2.39))
+  return Math.min(1, syllables.reduce((sum, [at, weight]) => sum + weight * beat(at), 0))
 }
 
 export function Dictation({ time }: { time: number }) {
   if (time < start || time >= orderSend) return null
   const enter = ease({ time, start, end: start + 0.16 })
-  const exit = ease({ time, start: 2.69, end: orderSend })
+  const exit = ease({ time, start: orderSend - 0.27, end: orderSend })
   return <div className="dictation" style={{ opacity: enter * (1 - exit) }}>
     <span className="microphone"><Mic size={21} strokeWidth={2.2} /></span>
     <svg width="218" height="34" aria-hidden="true">

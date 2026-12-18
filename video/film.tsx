@@ -5,7 +5,7 @@ import { End } from './setup'
 import { Laptop, Phone } from './devices'
 import { Dictation, orderSend, transcript } from './dictation'
 import { Attachment, photoReady, photoSend, tray } from './receipt'
-import { Dashboard, Ledger, Settlement, payments, split } from './ledger'
+import { Dashboard, Ledger, Settlement, groupResult, payments, split } from './ledger'
 import { breakdown, dinnerTitle, phrases } from './dinner'
 import './film.css'
 
@@ -32,7 +32,7 @@ function script() {
   }
   return {
     dinner: { ask: phrases.join(' ') },
-    question, groups, balances,
+    question, groups: { ...groups, result: groupResult }, balances,
     save: { ...save, args: `${dinnerTitle} · ${split.total} · BY_AMOUNT` },
   }
 }
@@ -72,7 +72,7 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
       if (t >= recorded) items.push({ kind: 'answer', id: id + 3, text: payment.answer, words: Math.floor((t - recorded) * 12) })
     }
   } else {
-    items.push({ kind: 'answer', id: 4, text: `Including tax\n${breakdown}`, words: Infinity })
+    items.push({ kind: 'answer', id: 4, text: `Including tax and tip\n${breakdown}`, words: Infinity })
     if (elapsed >= 1.02) items.push({ ...groups, kind: 'tool', id: 2, done: elapsed >= 1.4 })
     if (elapsed >= 1.75) items.push({ ...save, kind: 'tool', id: 3, done: elapsed >= 2.75 })
   }
@@ -104,13 +104,21 @@ function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: b
   </div></Phone>
 }
 
-function Opening({ time: t }: { time: number }) {
+function Opening({ time: t, scene }: { time: number; scene: number }) {
   const reveal = ease({ time: t, start: -0.92, end: -0.25 })
-  const tilt = ease({ time: t, start: 3.27, end: 4.61 })
-  const wide = ease({ time: t, start: 5.77, end: 7.12 })
-  const push = ease({ time: t, start: 7.9, end: 9.15 })
+  const tilt = ease({ time: scene, start: 3.27, end: 4.61 })
+  const wide = ease({ time: scene, start: 5.77, end: 7.12 })
+  const push = ease({ time: scene, start: 7.9, end: 9.15 })
+  const enter = rise({ time: t, start: -0.34, duration: 0.75 })
+  const fade = ease({ time: t, start: orderSend - 0.84, end: orderSend - 0.26 })
   return <>
-    <Title time={t} start={-0.34} end={6.13}>Your agent<br />handles expense<br />splitting.</Title>
+    <div className="title intro font-display" style={{
+      opacity: enter.opacity * (1 - fade),
+      transform: `translate3d(0,-50%,0) ${enter.transform}`,
+    }}>Your agent<br />handles expense<br />splitting.</div>
+    <Title time={scene} start={2.69} end={6.13}>
+      <span className="proportional">(including tax and tip,<br />proportionally)</span>
+    </Title>
     <Agent time={t} pose={{
       x: 960 + 416 * reveal - 44 * tilt - wide * 1030 - push * 710,
       y: 540 - 7 * tilt + wide * 8,
@@ -180,11 +188,13 @@ function Answer({ time: t }: { time: number }) {
 
 export function Film({ time: clock }: { time: number }) {
   const rate = 1.08
-  const time = clock * rate - 1.92
+  const opening = clock * rate - 1.92
+  // Cue the remaining camera moves from the send, regardless of the length of the dictation.
+  const time = opening - orderSend + 2.95
   return <div className="film">
     <div className="light" style={{ transform: `translateX(${-1.7 * clock}%)` }} />
     {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
-    {time < 9.16 && <Opening time={time} />}
+    {time < 9.16 && <Opening time={opening} scene={time} />}
     {time >= 5.77 && time < 15.4 && <Books time={time} />}
     {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
     {time >= 26.55 && <End time={(time - 26.55) / rate} />}

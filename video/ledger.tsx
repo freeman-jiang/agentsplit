@@ -1,4 +1,4 @@
-import { bill, dinnerShares, dinnerTitle } from './dinner'
+import { amountPaid, bill, dinnerShares, dinnerTitle } from './dinner'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -34,12 +34,9 @@ function daysEarlier(days: number) {
   return date.toISOString().slice(0, 10)
 }
 
-const PARTICIPANTS: ReadonlyArray<typeof Participant.Type> = [
-  { id: 'you', name: 'You', deletedAt: null },
-  { id: 'sam', name: 'Sam', deletedAt: null },
-  { id: 'alex', name: 'Alex', deletedAt: null },
-]
-
+const PARTICIPANTS: ReadonlyArray<typeof Participant.Type> = bill.items.map(({ id, name }) => ({ id, name, deletedAt: null }))
+export const groupResult = `${GROUP.name} · ${PARTICIPANTS.map(person => person.name).join(', ')}`
+const [, bob, alice] = bill.items
 const NAMES = labelsOf(PARTICIPANTS)
 
 type DemoExpense = RowExpense & {
@@ -101,7 +98,7 @@ const NEW_EXPENSE = buildExpense({
   title: dinnerTitle,
   categoryId: 7,
   expenseDate: TODAY,
-  amount: bill.total,
+  amount: amountPaid,
   shares: dinnerShares,
   payerId: 'you',
   addedBy: 'You',
@@ -125,8 +122,8 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     categoryId: 9,
     expenseDate: daysEarlier(4),
     amount: earlierAmount,
-    payerId: 'sam',
-    addedBy: 'Sam',
+    payerId: bob.id,
+    addedBy: bob.name,
   }),
   buildExpense({
     id: 'exp-internet',
@@ -134,8 +131,8 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     categoryId: 41,
     expenseDate: daysEarlier(6),
     amount: earlierAmount,
-    payerId: 'alex',
-    addedBy: 'Alex',
+    payerId: alice.id,
+    addedBy: alice.name,
   }),
 ]
 
@@ -166,7 +163,7 @@ const groups = [
   { id: GROUP.slug, name: GROUP.name, expenses: ALL_EXPENSES },
   { id: 'paris', name: 'Paris trip', expenses: [buildExpense({
     id: 'exp-train', title: 'Train tickets', categoryId: 29, expenseDate: daysEarlier(1),
-    currency: 'EUR', amount: '108.00', payerId: 'sam', addedBy: 'Sam',
+    currency: 'EUR', amount: '108.00', payerId: bob.id, addedBy: bob.name,
   })] },
   { id: 'london', name: 'London weekend', expenses: [buildExpense({
     id: 'exp-music', title: 'Concert tickets', categoryId: 5, expenseDate: daysEarlier(2),
@@ -245,12 +242,12 @@ function recordPayment({ from, expenses }: { from: string; expenses: readonly De
   }
 }
 
-const sam = recordPayment({ from: 'sam', expenses: ALL_EXPENSES })
-const alex = recordPayment({ from: 'alex', expenses: sam.rows })
-if (sam.remaining.settlements.length !== 1 || alex.remaining.settlements.length !== 0) {
+const firstPayment = recordPayment({ from: bob.id, expenses: ALL_EXPENSES })
+const secondPayment = recordPayment({ from: alice.id, expenses: firstPayment.rows })
+if (firstPayment.remaining.settlements.length !== 1 || secondPayment.remaining.settlements.length !== 0) {
   throw new Error('Two repayments must settle Roommates.')
 }
-export const payments = [sam, alex] as const
+export const payments = [firstPayment, secondPayment] as const
 
 // Static memory router so real <Link> elements in ExpenseRow and SuggestedPayments resolve hrefs without navigation or requests.
 const rootRoute = createRootRoute()
@@ -387,8 +384,8 @@ function countDown({ before, after, progress }: {
 
 export function Settlement({ first, second }: { first: number; second: number }) {
   const current = second > 0
-    ? countDown({ before: sam.remaining, after: alex.remaining, progress: second })
-    : countDown({ before: summary, after: sam.remaining, progress: first })
+    ? countDown({ before: firstPayment.remaining, after: secondPayment.remaining, progress: second })
+    : countDown({ before: summary, after: firstPayment.remaining, progress: first })
   const suggestions = Math.max(0, 1 - 2 * first)
   const credit = (statement: typeof current) => Number(statement.balances.find(row => row.participantId === VIEWER_ID)!.net)
   const scale = credit(current) / credit(summary)
