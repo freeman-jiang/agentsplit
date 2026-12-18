@@ -226,10 +226,16 @@ describe('tool advertisement', () => {
           expect({ path, closed: a.additionalProperties === false }).toEqual({ path, closed: b.additionalProperties === false })
           if (b.enum) expect({ path, enum: [...(a.enum ?? [])].sort() }).toEqual({ path, enum: [...b.enum].sort() })
           if (b.properties) {
-            // v2 adds `payers` beside paidBy; every current field stays.
+            // v2 adds `payers` beside paidBy and optional `idempotencyKey` on creating tools; every current field stays.
             const added = Object.keys(a.properties ?? {}).filter((k) => !(k in (b.properties ?? {})))
             expect({ path, missing: Object.keys(b.properties).filter((k) => !(k in (a.properties ?? {}))) }).toEqual({ path, missing: [] })
-            expect({ path, added }).toEqual({ path, added: path === 'create_expense.expense' || path === 'update_expense.changes' ? ['payers'] : [] })
+            const expectedAdded =
+              path === 'create_expense.expense' || path === 'update_expense.changes'
+                ? ['payers']
+                : path === 'create_expense' || path === 'create_group' || path === 'manage_group_access'
+                  ? ['idempotencyKey']
+                  : []
+            expect({ path, added }).toEqual({ path, added: expectedAdded })
             // paidBy became optional because payers can replace it; nothing else changed.
             const required = (b.required ?? []).filter((k) => k !== 'paidBy')
             expect({ path, required: [...(a.required ?? [])].sort() }).toEqual({ path, required: required.sort() })
