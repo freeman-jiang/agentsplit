@@ -35,7 +35,7 @@ export function LandingFree() {
           <Button asChild>
             <a href={REPOSITORY}>
               <GitHubMark />
-              See the code
+              agentsplit
             </a>
           </Button>
         </div>

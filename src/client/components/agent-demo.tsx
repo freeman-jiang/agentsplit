@@ -1,5 +1,5 @@
 import { ArrowUp, Check, LoaderCircle } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '~/client/cn'
 
 // The landing page's example of an agent using AgentSplit: a chat that never
@@ -17,12 +17,12 @@ type Turn = {
 
 export const TURNS: ReadonlyArray<Turn> = [
   {
-    ask: 'Add dinner at Nopa, $84. I paid, split it with Sam and Alex.',
+    ask: 'Add dinner at Dumpling Time, $84. I paid, split it with Sam and Alex.',
     tools: [
       { name: 'list_groups', args: '', result: 'Roommates · You, Sam, Alex' },
-      { name: 'create_expense', args: 'Dinner at Nopa · $84.00 · split evenly', result: 'Saved to Roommates' },
+      { name: 'create_expense', args: 'Dinner at Dumpling Time · $84.00 · split evenly', result: 'Saved to Roommates' },
     ],
-    answer: 'Added Dinner at Nopa for $84.00. Sam and Alex each owe you $28.00.',
+    answer: 'Added Dinner at Dumpling Time for $84.00. Sam and Alex each owe you $28.00.',
   },
   {
     ask: 'How much did we spend on groceries this month?',
@@ -151,14 +151,28 @@ function Row({ item }: { item: Item }) {
     case 'tool':
       return (
         <div className="animate-fade-in font-mono text-xs">
-          <div className="flex items-center gap-2">
-            {item.done ? (
-              <Check className="size-3.5 shrink-0 text-owed" />
-            ) : (
-              <LoaderCircle className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-5.5">
+            <span className="-ml-5.5 inline-flex shrink-0 items-center gap-2">
+              {item.done ? (
+                <Check className="size-3.5 shrink-0 text-owed" />
+              ) : (
+                <LoaderCircle className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+              )}
+              <span className="font-medium">{item.name}</span>
+            </span>
+            {item.args && (
+              <span className="min-w-0 text-balance text-muted-foreground">
+                {item.args.split(' · ').map((part, index, all) => (
+                  <Fragment key={index}>
+                    <span className="whitespace-nowrap">
+                      {part}
+                      {index < all.length - 1 ? ' ·' : ''}
+                    </span>
+                    {index < all.length - 1 ? ' ' : ''}
+                  </Fragment>
+                ))}
+              </span>
             )}
-            <span className="font-medium">{item.name}</span>
-            {item.args && <span className="truncate text-muted-foreground">{item.args}</span>}
           </div>
           <div className={cn('mt-0.5 pl-5.5 text-muted-foreground transition-opacity duration-200', !item.done && 'opacity-0')}>{item.result}</div>
         </div>

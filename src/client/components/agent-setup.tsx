@@ -48,19 +48,19 @@ function EndpointValue(props: { endpoint: string }) {
   )
 }
 
-function Guide(props: { title: string; open?: boolean; children: ReactNode }) {
+function Guide(props: { title: string; children: ReactNode }) {
   return (
-    <details className="py-1" open={props.open || undefined}>
+    <details className="py-1">
       <DisclosureSummary>{props.title}</DisclosureSummary>
       <div className="space-y-4 pt-2 pb-4 text-sm leading-relaxed">{props.children}</div>
     </details>
   )
 }
 
-export function ClaudeCodeGuide(props: { endpoint: string; open?: boolean }) {
+export function ClaudeCodeGuide(props: { endpoint: string }) {
   const command = claudeCodeCommand(props.endpoint)
   return (
-    <Guide title="Claude Code" open={props.open ?? false}>
+    <Guide title="Claude Code">
       <ol className="list-decimal space-y-3 ps-5">
         <li>
           Run this command:
@@ -115,7 +115,11 @@ export function ChatGptGuide(props: { endpoint: string }) {
           the agent to read.
         </li>
         <li>
-          Open AgentSplit in your personal plugins and install it with <strong>+</strong> if needed. Start a new <strong>Work</strong> chat, type{' '}
+          Open AgentSplit in{' '}
+          <a href="https://chatgpt.com/plugins?view=personal" className="underline">
+            your personal plugins
+          </a>{' '}
+          and install it with <strong>+</strong> if needed. Start a new chat (select <strong>Work</strong> if shown), type{' '}
           <strong>@</strong>, select <strong>AgentSplit</strong>, and ask it to show your groups.
         </li>
       </ol>
@@ -140,10 +144,10 @@ export function ClaudeGuide(props: { endpoint: string }) {
           <a href={claudeInstall} className="underline">
             Add custom connector
           </a>
-          . The link fills in the name and the URL. You can also open <strong>Customize → Connectors → + → Add custom connector</strong>.
+          . The link fills in the name and the URL. You can also open <strong>Customize → Connectors → + Add → Add custom connector</strong>.
         </li>
         <li>
-          Check these fields, then click <strong>Continue</strong>:
+          Check the URL (and name, if shown), then click <strong>Continue</strong>:
           <Fields
             rows={[
               ['Name', 'AgentSplit'],
@@ -152,16 +156,14 @@ export function ClaudeGuide(props: { endpoint: string }) {
           />
         </li>
         <li>
-          Use these authentication settings, then click <strong>Add</strong>:
+          Check the name and keep the detected settings, then click <strong>Add</strong>:
           <Fields
             rows={[
-              ['Authentication', 'Sign in now'],
-              ['OAuth client', 'Use Claude’s published identity (Recommended)'],
-              ['Client ID', 'Leave empty'],
-              ['Client secret', 'Leave empty'],
-              ['Request headers', 'Leave empty'],
+              ['Sign-in method', 'OAuth (or Sign in now)'],
+              ['OAuth client', 'Claude’s OAuth client (CIMD) (or Use Claude’s published identity)'],
             ]}
           />
+          <p className="mt-2 text-muted-foreground">Leave client credentials and extra headers empty.</p>
         </li>
         <li>
           Click <strong>Connect</strong> if prompted. Sign in to AgentSplit, review the permissions, and click <strong>Allow access</strong>. Uncheck{' '}
@@ -172,8 +174,7 @@ export function ClaudeGuide(props: { endpoint: string }) {
         </li>
       </ol>
       <p className="text-muted-foreground">
-        If you see the older one-page dialog, enter the name and URL, leave Advanced OAuth credentials empty, and click Add. For Team or Enterprise,
-        an owner first adds the connector in{' '}
+        For Team or Enterprise, an owner first adds the connector in{' '}
         <a href={claudeOrganizationInstall} className="underline">
           Organization settings → Connectors
         </a>

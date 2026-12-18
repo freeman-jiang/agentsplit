@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
-import { cn } from '~/client/cn'
 import { referenceQuery } from '~/client/queries/expenses'
 import { signInProvidersOf } from '~/shared/account'
 import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
@@ -10,70 +9,110 @@ import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabular
 const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER_LABELS[provider]} sign-in. Try again.`
 
 /**
- * Google's standard "G" in its four colors, unchanged, as Google's own
- * rendered button draws it. The button around it follows Google's Light theme
- * (PROVIDERS), with the approved label "Continue with Google".
+ * Google's 2026 standard color gradient "G" (from Google's Sign in with Google
+ * branding assets), rendered with full-coverage SVG radial gradients and
+ * per-instance IDs so it renders cleanly across browsers without foreignObject
+ * or polygon seams. The shared white button (BUTTON) frames it with the
+ * approved label "Continue with Google".
  */
 function GoogleMark() {
+  const id = useId()
+  const maskId = `${id}-m`
+  const redId = `${id}-r`
+  const greenId = `${id}-g`
+  const yellowId = `${id}-y`
+  const blueId = `${id}-b`
   return (
-    <svg aria-hidden="true" viewBox="0 0 48 48" className="size-5 shrink-0">
-      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5 shrink-0">
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">
+          <path
+            fill="#fff"
+            d="M19.3987 8.1814H9.9849V12.0445H15.3598C15.1286 13.294 14.4294 14.3596 13.3676 15.0712C12.4746 15.6716 11.3266 16.0211 9.9849 16.0211C7.3864 16.0211 5.1823 14.2666 4.3947 11.9004C4.1952 11.2989 4.0853 10.6599 4.0853 9.9983C4.0853 9.3367 4.1952 8.6966 4.3947 8.0962C5.1823 5.7311 7.3864 3.9755 9.9849 3.9755C11.4524 3.9755 12.767 4.4816 13.8039 5.4713L16.6653 2.6057C14.936 0.9908 12.6786 0 9.9849 0C6.0832 0 2.705 2.2414 1.0618 5.5076C0.383 6.8592 0 8.3834 0 9.9994C0 11.6155 0.383 13.1396 1.0618 14.4913C2.705 17.7597 6.0832 20 9.9849 20C12.6797 20 14.9485 19.1137 16.6018 17.5861C18.4887 15.8452 19.5732 13.2702 19.5732 10.2275C19.5732 9.5182 19.5131 8.835 19.3987 8.1825V8.1814Z"
+          />
+        </mask>
+        <radialGradient id={redId} cx="11.0" cy="-0.4" r="11.4" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF4641" />
+          <stop offset="56%" stopColor="#FF4641" />
+          <stop offset="78%" stopColor="#FF6A2B" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#FF6A2B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={greenId} cx="8.0" cy="19.8" r="10.8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0EBC5F" />
+          <stop offset="50%" stopColor="#0EBC5F" />
+          <stop offset="76%" stopColor="#00A5B7" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="#00A5B7" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={yellowId} cx="0.6" cy="10.8" r="9.4" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFD314" />
+          <stop offset="48%" stopColor="#FFCC00" />
+          <stop offset="76%" stopColor="#FFCC00" stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#FFCC00" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={blueId} cx="16.4" cy="11.8" r="6.8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3186FF" />
+          <stop offset="70%" stopColor="#3186FF" />
+          <stop offset="100%" stopColor="#3186FF" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        <rect width="20" height="20" fill="#3186FF" />
+        <rect width="20" height="20" fill={`url(#${redId})`} />
+        <rect width="20" height="20" fill={`url(#${greenId})`} />
+        <rect width="20" height="20" fill={`url(#${yellowId})`} />
+        <rect width="20" height="20" fill={`url(#${blueId})`} />
+        <rect x="9.5" y="7.8" width="10.5" height="4.8" fill="#3186FF" />
+      </g>
     </svg>
   )
 }
 
 /**
- * The Apple logo in the text color, as Apple's white button with an outline
- * shows it. Apple's guidelines allow a custom button of the same size as the
- * other sign-in buttons, with the logo and "Continue with Apple".
+ * Apple's official Sign in with Apple logo path (from Apple's Sign in with
+ * Apple JS / Design Resources, aspect ratio 0.8137) in the text color. Apple's
+ * guidelines require official Apple logo artwork on custom buttons.
  */
 function AppleMark() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0" fill="currentColor">
-      <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+    <svg aria-hidden="true" viewBox="4.48 9 22 22" className="size-5 shrink-0" fill="currentColor">
+      <path d="M15.7099491,14.8846154 C16.5675461,14.8846154 17.642562,14.3048315 18.28274,13.5317864 C18.8625238,12.8312142 19.2852829,11.852829 19.2852829,10.8744437 C19.2852829,10.7415766 19.2732041,10.6087095 19.2490464,10.5 C18.2948188,10.5362365 17.1473299,11.140178 16.4588366,11.9494596 C15.9152893,12.56548 15.4200572,13.5317864 15.4200572,14.5222505 C15.4200572,14.6671964 15.4442149,14.8121424 15.4562937,14.8604577 C15.5166879,14.8725366 15.6133185,14.8846154 15.7099491,14.8846154 Z M12.6902416,29.5 C13.8618881,29.5 14.3812778,28.714876 15.8428163,28.714876 C17.3285124,28.714876 17.6546408,29.4758423 18.9591545,29.4758423 C20.2395105,29.4758423 21.0971074,28.292117 21.9063891,27.1325493 C22.8123013,25.8038779 23.1867451,24.4993643 23.2109027,24.4389701 C23.1263509,24.4148125 20.6743484,23.4122695 20.6743484,20.5979021 C20.6743484,18.1579784 22.6069612,17.0588048 22.7156707,16.974253 C21.4353147,15.1382708 19.490623,15.0899555 18.9591545,15.0899555 C17.5217737,15.0899555 16.3501271,15.9596313 15.6133185,15.9596313 C14.8161157,15.9596313 13.7652575,15.1382708 12.521138,15.1382708 C10.1536872,15.1382708 7.75,17.0950413 7.75,20.7911634 C7.75,23.0861411 8.64383344,25.513986 9.74300699,27.0842339 C10.6851558,28.4129053 11.5065162,29.5 12.6902416,29.5 Z" />
     </svg>
   )
 }
 
 /**
- * What every sign-in button shares: a 40 px pill with a white fill, so the
- * buttons have the same size and rank. Google's and Apple's rules allow a pill.
- * The hover layer stays near-white, as both rules keep the fill white.
- * On a touch screen the pill stays 40 px tall, so Apple's title stays at 43% of
- * the height, and an invisible 44 px touch target surrounds it (hit-area).
+ * What every sign-in button shares: a 40 px white pill so both providers have
+ * the same size, typography, border, padding and visual weight, and only the
+ * logos differ.
+ * - Height is 40 px with 20 px marks, matching Google's standard web button.
+ * - Light pages use a 1 px #747775 stroke (Google's Light stroke and Apple's
+ *   white-with-outline bezel); dark pages drop the visible outline (Apple's
+ *   white style) with a transparent border so hover draws no ring.
+ * - Text is 14 px (0.875 rem, 20 px line height) medium black: Google's
+ *   standard 14/20 medium label, strictly black for Apple's logo/title rule,
+ *   and matched across both buttons for Google's equal-prominence rule.
+ * - Logos sit in a 20 px square (Google's 2026 gradient Super G and an
+ *   optically balanced ~17.3 px official Apple glyph).
+ * - Padding and gap (16 px horizontal inside the 1 px border, 10 px gap) keep
+ *   at least 12 px outer padding and 10 px after the G for Google, and at
+ *   least 8% trailing space after the title for Apple.
+ * - On a touch screen the pill stays 40 px tall inside an invisible 44 px
+ *   touch target (hit-area).
  */
 const BUTTON =
-  'relative hit-area inline-flex h-10 items-center justify-center rounded-full whitespace-nowrap border bg-white font-medium transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60'
+  'relative hit-area inline-flex h-10 items-center justify-center gap-2.5 rounded-full whitespace-nowrap border border-[#747775] bg-white px-4 text-sm leading-5 font-medium text-black transition-colors duration-150 ring-offset-background hover:bg-[#F2F2F2] active:bg-[#E6E6E6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 dark:border-transparent'
 
 /**
- * Each provider's mark, the class of its sign-in button, and its own parameters
- * for a sign-in that must let the person pick an account.
+ * Each provider's mark and its own parameters for a sign-in that must let the
+ * person pick an account.
  */
-const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readonly button: string; readonly selectAccount: Record<string, string> }> = {
+const PROVIDERS: Record<SignInProvider, { readonly mark: () => ReactNode; readonly selectAccount: Record<string, string> }> = {
   google: {
     mark: GoogleMark,
-    // Google's Light theme: fill #FFFFFF, a 1 px stroke #747775, text #1F1F1F.
-    // The white fill keeps the G on white, as the guidelines require.
-    // Google's web padding: 12 px before the G, 10 px from the G to the text, 12 px after the text,
-    // from the outer edge, as Google draws the stroke inside the shape: 11 px inside the 1 px border.
-    // The grid widens the button to match Apple's, so the G and the text sit in the middle, as Apple's do.
-    // The font is Google Sans Medium 14/20. Google Fonts does not serve Google Sans,
-    // so the button uses the app's sans at the same weight, size and line height.
-    button: 'gap-2.5 border-[#747775] px-[11px] text-sm leading-5 text-[#1F1F1F]',
     selectAccount: { prompt: 'select_account' },
   },
   apple: {
     mark: AppleMark,
-    // Apple's white style: a white fill with a black logo and title. On a light
-    // page it has a black outline (white with outline); on a dark page the
-    // border is transparent, so no outline shows (white), also over the hover fill.
-    // The title is 43% of the button height (17 px of 40 px). The glyph is about
-    // as tall: the path fills about 0.9 of its square, so a 19 px square draws it at about 17 px.
-    // The margins are 24 px, more than Apple's 8% of the width after the title.
-    button: 'gap-1.5 border-black px-6 text-[17px] text-black dark:border-transparent [&_svg]:size-[19px]',
     // Apple's sheet always shows the Apple ID it signs in with.
     selectAccount: {},
   },
@@ -124,7 +163,7 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
             aria-busy={pending === provider}
             disabled={pending !== null}
             onClick={() => void start(provider)}
-            className={cn(BUTTON, PROVIDERS[provider].button)}
+            className={BUTTON}
           >
             <ProviderMark provider={provider} />
             Continue with {SIGN_IN_PROVIDER_LABELS[provider]}

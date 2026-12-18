@@ -9,6 +9,7 @@ import { LONG_SIDE } from '../src/client/components/receipt-files'
 import { MCP_TOOLS } from '../src/server/mcp/tools'
 import { ERROR_ANSWERS } from '../src/shared/errors'
 import { FAIR_USE_LABELS, FAIR_USE_LIMITS, LIMITS, mebibytes, megabytes } from '../src/shared/limits'
+import { API_KEY_HEADER, MCP_PATH } from '../src/shared/mcp'
 
 const read = (file: string) => readFileSync(join(import.meta.dirname, '..', file), 'utf8')
 const doc = read('MCP.md')
@@ -251,5 +252,61 @@ describe('the Privacy page', () => {
     const retention = /deleted data can stay in an encrypted backup for (up to about \w+ months)\./.exec(section('Retention'))?.[1]
     expect(retention).toBeDefined()
     expect(page).toContain(`Deleted data can stay in encrypted backups for ${retention}.`)
+  })
+})
+
+describe('agent setup instructions', () => {
+  const strip = (file: string) =>
+    read(file)
+      .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+  const setup = strip('src/client/components/agent-setup.tsx')
+  const agents = strip('src/client/routes/agents.tsx')
+  const consent = strip('src/client/routes/settings.connections.consent.tsx')
+  const settings = strip('src/client/routes/settings.index.tsx')
+  const auth = read('AUTH.md')
+
+  it('match the consent labels and do not hard-code Google-only sign-in', () => {
+    expect(consent).toContain("'Allow access'")
+    expect(consent).toContain('Allow changes:')
+    for (const text of [setup, doc]) {
+      expect(text).toContain('Allow access')
+      expect(text).toContain('Allow changes')
+      expect(text).not.toContain('Sign in with Google')
+      expect(text).not.toContain('signs in through Google')
+    }
+  })
+
+  it('use the current Claude Code, ChatGPT and Claude setup steps', () => {
+    expect(setup).toContain('claude mcp add --transport http agentsplit ${endpoint}')
+    expect(doc).toContain(`claude mcp add --transport http agentsplit https://agentsplit.net${MCP_PATH}`)
+    // ChatGPT: personal plugins link and conditional Work chat selection.
+    expect(setup).toContain('https://chatgpt.com/plugins?view=personal')
+    expect(setup).toContain('select <strong>Work</strong> if shown')
+    expect(setup).not.toContain('Start a new <strong>Work</strong> chat')
+    // Claude: current two-step dialog labels, without removed one-page or blank client credential rows.
+    expect(setup).toContain("['Sign-in method', 'OAuth (or Sign in now)']")
+    expect(setup).toContain("['OAuth client', 'Claude’s OAuth client (CIMD) (or Use Claude’s published identity)']")
+    expect(setup).not.toContain("['Client ID'")
+    expect(setup).not.toContain("['Client secret'")
+    expect(setup).not.toContain('older one-page dialog')
+  })
+
+  it('use the current Codex and Settings labels in the app and docs', () => {
+    expect(settings).toContain('>Account</h1>')
+    expect(doc).toContain('on `/settings` (Account).')
+    expect(auth).toContain('on `/settings` (Account).')
+    expect(doc).not.toContain('Account & keys')
+    expect(auth).not.toContain('Account & keys')
+
+    expect(agents).toContain('Settings → MCP servers → Add server')
+    expect(agents).toContain('Streamable HTTP')
+    expect(agents).toContain('codex mcp add agentsplit --url')
+    expect(agents).not.toContain('Plugins → MCPs')
+    expect(doc).toContain(`codex mcp add agentsplit --url https://agentsplit.net${MCP_PATH}`)
+    expect(doc).toContain('Settings → MCP servers → Add server')
+    expect(doc).toContain('Streamable HTTP')
+    expect(doc).toContain(`env_http_headers = { "${API_KEY_HEADER}" = "AGENTSPLIT_API_KEY" }`)
+    expect(doc).not.toContain('In the Codex app, add an HTTP MCP server')
   })
 })
