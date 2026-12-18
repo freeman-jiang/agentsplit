@@ -291,7 +291,7 @@ function DeleteAccount() {
       </p>
       <DeleteDialog
         title="Delete your account?"
-        description="You leave every group and your agents lose access. Shared records stay. You cannot undo this."
+        description="You leave every group and your agents lose access. Shared records stay. To remove your receipt images, delete them under Storage and limits on the web Account page first. You cannot undo this."
         confirm="Delete account"
         pending="Deleting…"
         onConfirm={async () => {
