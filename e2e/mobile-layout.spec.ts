@@ -93,15 +93,36 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const right = Math.max(g.x + g.width, a.x + a.width)
       expect.soft(Math.abs((left + right) / 2 - viewport / 2)).toBeLessThanOrEqual(1)
 
-      // The demo's chat area holds messages from the first paint: at most the top fade is empty.
+      // The demo's chat area holds messages from the first paint: at most the top fade is empty,
+      // the Dumpling Time example stays exact, and no row or label clips horizontally.
       const demo = page.getByRole('figure', { name: 'An agent adds and looks up shared expenses with AgentSplit' })
-      const gap = await demo.evaluate((figure) => {
+      const chat = await demo.evaluate((figure) => {
         const area = figure.children[1]
-        const first = area?.firstElementChild?.firstElementChild
-        if (!area || !first || first.getBoundingClientRect().height === 0) return Number.POSITIVE_INFINITY
-        return first.getBoundingClientRect().top - area.getBoundingClientRect().top
+        const list = area?.firstElementChild
+        const first = list?.firstElementChild
+        if (!area || !list || !first || first.getBoundingClientRect().height === 0) {
+          return { gap: Number.POSITIVE_INFINITY, texts: [] as string[], clipped: ['missing chat'] }
+        }
+        const areaBox = area.getBoundingClientRect()
+        const clipped: string[] = []
+        for (const element of list.querySelectorAll('*')) {
+          const box = element.getBoundingClientRect()
+          const truncated = element instanceof HTMLElement && element.scrollWidth > element.clientWidth
+          if (truncated || box.left < areaBox.left - 1 || box.right > areaBox.right + 1) {
+            clipped.push(`${element.tagName}:${element.textContent?.trim() ?? ''}`)
+          }
+        }
+        return {
+          gap: first.getBoundingClientRect().top - areaBox.top,
+          texts: [...list.children].map((row) => row.textContent ?? ''),
+          clipped,
+        }
       })
-      expect.soft(gap).toBeLessThanOrEqual(64)
+      expect.soft(chat.gap).toBeLessThanOrEqual(64)
+      expect.soft(chat.texts).toContain('Add dinner at Dumpling Time, $84. I paid, split it with Sam and Alex.')
+      expect.soft(chat.texts.some((text) => text.includes('Dinner at Dumpling Time · $84.00 · split evenly'))).toBe(true)
+      expect.soft(chat.texts).toContain('Added Dinner at Dumpling Time for $84.00. Sam and Alex each owe you $28.00.')
+      expect.soft(chat.clipped).toEqual([])
 
       await expectNoSideScroll(page)
     })
