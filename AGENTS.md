@@ -1,6 +1,7 @@
 # Agent instructions
 
 Read [docs/BUILDING.md](docs/BUILDING.md) before you change AgentSplit. It has the commands, the rules and the checks.
+Cite [REVIEW.md](REVIEW.md) in every review brief. Follow it when reviewing a change.
 
 ## This repository is public
 
