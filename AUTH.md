@@ -32,7 +32,7 @@ Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.m
 - Without Apple, linking is off, as before Apple: a second identity with the email of an existing account is refused, and Settings offers nothing to link.
 - With Apple, at sign-in, a provider email that the provider marks verified, and that equals the email of an existing verified account, links to that account. An Apple relay address matches no existing account, so it makes a new one.
 - No provider is trusted by name. An unverified provider email never links, so it cannot take over an account. It never makes a new account either, so it cannot hold an address before its owner signs in.
-- The Better Auth endpoints that hand out provider tokens or unlink a sign-in (`/refresh-token`, `/get-access-token`, `/account-info`, `/unlink-account`) answer 404. An unlinked Apple sign-in would stay live at Apple.
+- Only the Better Auth routes that AgentSplit uses are reachable (`ALLOWED_AUTH_PATHS` in `src/server/auth/auth.ts`). Unused built-in and plugin routes, including token and unlink endpoints, answer 404. Authenticated auth writes share the account write budget, and auth request bodies are capped at 16 KiB.
 - On `/settings`, under Sign-in methods, a signed-in person can link the other provider, also with another email (Better Auth `/link-social`, which needs the session).
 - A link never changes the account's name or email. Invitations check that email.
 

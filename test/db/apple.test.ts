@@ -671,7 +671,7 @@ describe('the first-time Apple name', () => {
     const signedIn = await signInWith({
       provider: 'apple',
       token: await appleIdToken({ sub: 'apple-long-name', email: 'long-name@example.com' }),
-      name: { firstName: 'L'.repeat(100_000), lastName: 'Long' },
+      name: { firstName: 'L'.repeat(5_000), lastName: 'Long' },
     })
     expect(signedIn.status).toBe(200)
     const [stored] = await usersWithEmail('long-name@example.com')

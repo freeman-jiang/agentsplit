@@ -6,10 +6,12 @@ import { APIError } from 'better-call'
 import { eq, sql } from 'drizzle-orm'
 import * as authSchema from '../../../db/schema/auth'
 import { isSafeCallback } from '../../shared/account'
-import { apiKeyLimitMessage, LIMITS } from '../../shared/limits'
+import { apiKeyLimitMessage, LIMITS, tooManyWritesMessage } from '../../shared/limits'
+import { AUTH_PATH } from '../../shared/paths'
 import { bootstrapOwner } from './owner-bootstrap'
 import type { AuthSettings } from '../core/config'
 import type { Db } from '../core/db'
+import { takeWrite } from '../rate-limit'
 import { apiKeyCount } from './api-key'
 import { APPLE_ISSUER, applePlugin, appleProviderOptions, appleTokenClientOf, checkAppleIdTokenNonce, type AppleSignIn } from './apple'
 import { ACCOUNT_FIELDS, AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
@@ -23,13 +25,59 @@ async function checkApiKeyLimit(db: Db, userId: string) {
   if ((result.rows[0]?.keys ?? 0) >= LIMITS.apiKeys) throw new APIError('FORBIDDEN', { message: apiKeyLimitMessage })
 }
 
+/** Shares the account's per-minute write budget with authenticated Better Auth writes. */
+async function chargeWrite(db: Db, userId: string) {
+  const wait = await takeWrite(db, { userId })
+  if (wait > 0) throw new APIError('TOO_MANY_REQUESTS', { message: tooManyWritesMessage(wait) })
+}
+
 /**
- * Better Auth endpoints that AgentSplit does not use. Each would break a rule
- * about provider tokens: the token endpoints hand out the stored refresh token
- * in plain text, and unlinking removes an Apple sign-in without revoking it at
- * Apple. Nothing in the web or the iPhone app calls them.
+ * The only Better Auth routes AgentSplit exposes. Every other built-in or
+ * plugin endpoint answers 404.
  */
-const REFUSED_PATHS = new Set(['/refresh-token', '/get-access-token', '/account-info', '/unlink-account'])
+const ALLOWED_AUTH_PATHS = new Set([
+  '/.well-known/oauth-authorization-server',
+  '/jwks',
+  '/get-session',
+  '/error',
+  '/sign-in/social',
+  '/callback/:id',
+  '/link-social',
+  '/sign-out',
+  '/api-key/create',
+  '/oauth2/register',
+  '/oauth2/authorize',
+  '/oauth2/consent',
+  '/oauth2/token',
+  '/oauth2/revoke',
+  '/oauth2/delete-consent',
+  '/oauth2/userinfo',
+  '/apple/authorization-code',
+  '/apple/notifications',
+])
+
+/** Authenticated auth routes that write to the database and share the account write budget. */
+const WRITE_BUDGET_PATHS = new Set([
+  '/api-key/create',
+  '/oauth2/consent',
+  '/oauth2/delete-consent',
+  '/link-social',
+  '/apple/authorization-code',
+])
+
+/** True when a request pathname under /api/auth/ or /.well-known/ matches ALLOWED_AUTH_PATHS. */
+export function isAllowedAuthPathname(pathname: string): boolean {
+  if (pathname === '/.well-known/oauth-authorization-server' || pathname === `/.well-known/oauth-authorization-server${AUTH_PATH}`) return true
+  if (!pathname.startsWith(`${AUTH_PATH}/`)) return false
+  const subpath = pathname.slice(AUTH_PATH.length)
+  if (subpath === '/callback/:id') return false
+  if (ALLOWED_AUTH_PATHS.has(subpath)) return true
+  if (subpath.startsWith('/callback/')) {
+    const provider = subpath.slice('/callback/'.length)
+    return provider.length > 0 && !provider.includes('/')
+  }
+  return false
+}
 
 /** The paths where Better Auth takes a provider's ID token. */
 const ID_TOKEN_PATHS = new Set(['/sign-in/social', '/link-social'])
@@ -84,13 +132,16 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
       // browsers resolve to another host. Only same-origin targets pass here.
       before: createAuthMiddleware(async (ctx) => {
         const body: unknown = ctx.body
-        if (REFUSED_PATHS.has(ctx.path)) throw new APIError('NOT_FOUND', { message: 'Not found' })
+        if (ctx.request && !ALLOWED_AUTH_PATHS.has(ctx.path)) throw new APIError('NOT_FOUND', { message: 'Not found' })
         if (apple && ID_TOKEN_PATHS.has(ctx.path)) await checkAppleIdTokenNonce(body)
-        if (ctx.path === '/api-key/create') {
+        if (WRITE_BUDGET_PATHS.has(ctx.path)) {
           const session = await getSessionFromCtx(ctx)
-          const bodyUser = typeof body === 'object' && body !== null && 'userId' in body && typeof body.userId === 'string' ? body.userId : null
-          const userId = session?.user.id ?? bodyUser
-          if (userId) await checkApiKeyLimit(config.db, userId)
+          if (session) await chargeWrite(config.db, session.user.id)
+          if (ctx.path === '/api-key/create') {
+            const bodyUser = !ctx.request && typeof body === 'object' && body !== null && 'userId' in body && typeof body.userId === 'string' ? body.userId : null
+            const userId = session?.user.id ?? bodyUser
+            if (userId) await checkApiKeyLimit(config.db, userId)
+          }
         }
         if (typeof body !== 'object' || body === null) return
         for (const field of ['callbackURL', 'errorCallbackURL', 'newUserCallbackURL']) {
