@@ -6,9 +6,10 @@
 // so no Effect runtime ships in the bundle.
 import { attributionLine, expenseRowFigures } from '../src/client/components/expense-row/figures'
 import { isZero, magnitude, netLabel, netTone, totalBalanceNotes } from '../src/client/components/balance/net'
-import { amountInput, autoAmounts, check, editForm, isIncome, newExpenseState, payerRemainderText, saveSplitDefaults, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
+import { amountInput, autoAmounts, check, editForm, isIncome, keypads, newExpenseState, payerRemainderText, saveSplitDefaults, signControls, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
 import { money } from '../src/client/components/money'
-import { isSimplePayment, paymentDraft, unsigned } from '../src/client/components/payment-draft'
+import { checkEntry, entryText, keypad } from '../src/client/components/number-entry'
+import { isSimplePayment, paymentDraft } from '../src/client/components/payment-draft'
 import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
 import { alreadySavedText, describeError, UNCONFIRMED } from '../src/client/errors'
 import { afterPeopleSaved, reopensAfterSave } from '../src/client/routes/$group/-settings-revision'
@@ -50,12 +51,14 @@ const calls: BridgeCalls = {
   evaluate: (data) => {
     const state = toWeb(data.state)
     const order = ids(data.people)
-    const result = check(state, order)
+    const result = check(state, order, data.separator)
     const auto = state.splitMode === 'amount' ? autoAmounts(state, order) : new Map<string, string>()
     const names = new Map(data.people.map((p) => [p.id, personLabel(p)]))
     const shares = [...(result.preview ?? [])].map(([participantId, amount]) => ({ participantId, amount }))
     return {
-      issues: result.issues.map((i) => ({ message: i.message, field: i.field, row: i.row ?? null })),
+      issues: result.issues.map((i) => ({ message: i.message, field: i.field, row: i.row ?? null, live: i.live ?? false })),
+      keypads: keypads(state),
+      signs: signControls(state, order),
       preview: result.preview ? Object.fromEntries(result.preview) : null,
       amounts: Object.fromEntries(order.map((id) => [id, amountInput(state, auto, id)])),
       remainder: state.payerMode === 'several' ? payerRemainderText(state, order) : null,
@@ -69,8 +72,13 @@ const calls: BridgeCalls = {
     return true
   },
   payment: (data) => {
-    const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)) })
-    return checked.ok ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null } : { input: null, message: checked.message }
+    const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)), separator: data.separator })
+    const { currency } = data.fields
+    const entry = checkEntry({ text: data.fields.amount, kind: 'payment', currency, separator: data.separator })
+    const shared = { keypad: keypad({ kind: 'payment', currency }), amountText: entry.ok ? entry.text : null }
+    return checked.ok
+      ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null, amount: null, ...shared }
+      : { input: null, message: checked.message, amount: checked.amount, ...shared }
   },
   signInProviders: (data) => signInProvidersOf(data),
   updatePrompt: (data) => updatePrompt(data),
@@ -83,7 +91,7 @@ const calls: BridgeCalls = {
   selectable: (data) => ids(selectable({ people: data.people, keep: data.keep })),
   failure: (data) => describeError(data.error, data.write ? UNCONFIRMED : undefined),
   money: (data) => money(data.amount, data.currency),
-  unsigned: (text) => unsigned(text),
+  entryText: (data) => entryText(data),
   net: (data) => ({ label: netLabel(data.net, data.person), tone: netTone(data.net), zero: isZero(data.net), magnitude: magnitude(data.net) }),
   row: (data) => ({
     ...expenseRowFigures({ expense: data.expense, names: new Map(data.people.map((p) => [p.id, personLabel(p)])), viewer: data.viewer }),

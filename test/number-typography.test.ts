@@ -93,7 +93,12 @@ function isDecimalInput(element: Node): boolean {
   const opening = element['openingElement'] as Node
   const tag = (opening['name'] as Node)['name']
   if (tag !== 'Input' && tag !== 'input') return false
-  return (opening['attributes'] as Node[]).some((a) => a.type === 'JSXAttribute' && (a['name'] as Node)['name'] === 'inputMode' && (a['value'] as Node | null)?.['value'] === 'decimal')
+  // A literal decimal or numeric keypad, or one that the form's rules choose (`inputMode={pads.amount}`).
+  return (opening['attributes'] as Node[]).some((a) => {
+    if (a.type !== 'JSXAttribute' || (a['name'] as Node)['name'] !== 'inputMode') return false
+    const value = a['value'] as Node | null
+    return value?.type === 'JSXExpressionContainer' || value?.['value'] === 'decimal' || value?.['value'] === 'numeric'
+  })
 }
 
 /** Each figure that a JSX element shows without the `num` utility, or that leaves through another attribute, as "file:line". */
@@ -199,7 +204,9 @@ function swiftFigureViews(source: string): Array<{ view: View; line: number; cha
         found.push({ view: 'Text', line: frame.money, chain: modifierChain(source, i + 1) })
       } else if (frame?.callee === 'TextField') {
         const chain = modifierChain(source, i + 1)
-        if (chain.some((m) => m.name === 'keyboardType' && /^\(\.(?:numbersAndPunctuation|decimalPad)\)$/.test(m.argument))) found.push({ view: 'TextField', line: line(source, frame.start), chain })
+        // A numeric keyboard, or the keypad that the web's rules choose (`.keypad(...)` in Styles.swift).
+        if (chain.some((m) => m.name === 'keypad' || (m.name === 'keyboardType' && /^\(\.(?:numbersAndPunctuation|decimalPad|numberPad)\)$/.test(m.argument))))
+          found.push({ view: 'TextField', line: line(source, frame.start), chain })
       }
     }
   }

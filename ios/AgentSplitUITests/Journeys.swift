@@ -248,11 +248,17 @@ final class Journeys: Journey {
         wait(app.textFields["title"])
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Expense details")).count, 0)
         XCTAssertEqual(app.textFields["title"].placeholderValue, "Expense title")
-        enter(app.textFields["amount"], "-1")
+        enterAmount("-1")
         XCTAssertEqual(app.textFields["title"].placeholderValue, "Income title")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Income details")).count, 0)
         enter(app.textFields["title"], title)
-        enter(app.textFields["amount"], amount)
+        enterAmount(amount)
+    }
+
+    /// The decimal keypad has no minus key, so a negative amount takes the sign control after its digits.
+    private func enterAmount(_ amount: String) {
+        enter(app.textFields["amount"], amount.hasPrefix("-") ? String(amount.dropFirst()) : amount)
+        if amount.hasPrefix("-") { tap(app.buttons["sign-amount"]) }
     }
 }
 

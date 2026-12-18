@@ -3358,6 +3358,7 @@ enum Bridge {
         case select(Bridge.FormEdit.Select)
         case weight(Bridge.FormEdit.Weight)
         case payerAmount(Bridge.FormEdit.PayerAmount)
+        case negate(Bridge.FormEdit.Negate)
         case fields(Bridge.FormEdit.Fields)
         /** A kind this version does not know, from a newer server. */
         case unknown(String)
@@ -3373,6 +3374,7 @@ enum Bridge {
             case "select": self = .select(try Bridge.FormEdit.Select(from: decoder))
             case "weight": self = .weight(try Bridge.FormEdit.Weight(from: decoder))
             case "payerAmount": self = .payerAmount(try Bridge.FormEdit.PayerAmount(from: decoder))
+            case "negate": self = .negate(try Bridge.FormEdit.Negate(from: decoder))
             case "fields": self = .fields(try Bridge.FormEdit.Fields(from: decoder))
             default: self = .unknown(kind)
             }
@@ -3388,6 +3390,7 @@ enum Bridge {
             case .select(let value): try container.encode("select", forKey: .type); try value.encode(to: encoder)
             case .weight(let value): try container.encode("weight", forKey: .type); try value.encode(to: encoder)
             case .payerAmount(let value): try container.encode("payerAmount", forKey: .type); try value.encode(to: encoder)
+            case .negate(let value): try container.encode("negate", forKey: .type); try value.encode(to: encoder)
             case .fields(let value): try container.encode("fields", forKey: .type); try value.encode(to: encoder)
             case .unknown(let kind): try container.encode(kind, forKey: .type)
             }
@@ -3481,6 +3484,31 @@ enum Bridge {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 try container.encode(participantId, forKey: .participantId)
                 try container.encode(amount, forKey: .amount)
+            }
+        }
+
+        struct Negate: Codable, Hashable, Sendable {
+            var field: Bridge.FormEdit.Negate.Field
+            var participantId: String? = nil
+            private enum CodingKeys: String, CodingKey { case field = "field"; case participantId = "participantId" }
+            func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(field, forKey: .field)
+                try container.encodeIfPresent(participantId, forKey: .participantId)
+            }
+
+            struct Field: RawRepresentable, Codable, Hashable, Sendable {
+                let rawValue: String
+                init(rawValue: String) { self.rawValue = rawValue }
+                init(from decoder: any Decoder) throws {
+                    rawValue = try decoder.singleValueContainer().decode(String.self)
+                    if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                }
+                static let amount = Field(rawValue: "amount")
+                static let payers = Field(rawValue: "payers")
+                static let shares = Field(rawValue: "shares")
+                /** The values this version knows. A newer server may send others. */
+                static let known: [Field] = [.amount, .payers, .shares]
             }
         }
 
@@ -3698,28 +3726,34 @@ enum Bridge {
                 var people: [Api.Participant]
                 var viewer: String? = nil
                 var documents: [Bridge.FormDocument]
-                private enum CodingKeys: String, CodingKey { case state = "state"; case people = "people"; case viewer = "viewer"; case documents = "documents" }
+                var separator: String
+                private enum CodingKeys: String, CodingKey { case state = "state"; case people = "people"; case viewer = "viewer"; case documents = "documents"; case separator = "separator" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(state, forKey: .state)
                     try container.encode(people, forKey: .people)
                     try container.encode(viewer, forKey: .viewer)
                     try container.encode(documents, forKey: .documents)
+                    try container.encode(separator, forKey: .separator)
                 }
             }
 
             struct Output: Codable, Hashable, Sendable {
                 var issues: [Bridge.Calls.Evaluate.Output.Issue]
+                var keypads: Bridge.Calls.Evaluate.Output.Keypads
+                var signs: Bridge.Calls.Evaluate.Output.Signs
                 var preview: [String: String]? = nil
                 var amounts: [String: Bridge.Calls.Evaluate.Output.AmountsValue]
                 var remainder: String? = nil
                 var income: Bool
                 var figures: Bridge.Calls.Evaluate.Output.Figures? = nil
                 var input: Api.ExpenseInput? = nil
-                private enum CodingKeys: String, CodingKey { case issues = "issues"; case preview = "preview"; case amounts = "amounts"; case remainder = "remainder"; case income = "income"; case figures = "figures"; case input = "input" }
+                private enum CodingKeys: String, CodingKey { case issues = "issues"; case keypads = "keypads"; case signs = "signs"; case preview = "preview"; case amounts = "amounts"; case remainder = "remainder"; case income = "income"; case figures = "figures"; case input = "input" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(issues, forKey: .issues)
+                    try container.encode(keypads, forKey: .keypads)
+                    try container.encode(signs, forKey: .signs)
                     try container.encode(preview, forKey: .preview)
                     try container.encode(amounts, forKey: .amounts)
                     try container.encode(remainder, forKey: .remainder)
@@ -3732,12 +3766,14 @@ enum Bridge {
                     var message: String
                     var field: String? = nil
                     var row: Bridge.Calls.Evaluate.Output.Issue.Row? = nil
-                    private enum CodingKeys: String, CodingKey { case message = "message"; case field = "field"; case row = "row" }
+                    var live: Bool
+                    private enum CodingKeys: String, CodingKey { case message = "message"; case field = "field"; case row = "row"; case live = "live" }
                     func encode(to encoder: any Encoder) throws {
                         var container = encoder.container(keyedBy: CodingKeys.self)
                         try container.encode(message, forKey: .message)
                         try container.encode(field, forKey: .field)
                         try container.encode(row, forKey: .row)
+                        try container.encode(live, forKey: .live)
                     }
 
                     struct Row: Codable, Hashable, Sendable {
@@ -3762,6 +3798,69 @@ enum Bridge {
                             /** The values this version knows. A newer server may send others. */
                             static let known: [List] = [.payers, .shares]
                         }
+                    }
+                }
+
+                struct Keypads: Codable, Hashable, Sendable {
+                    var amount: Bridge.Calls.Evaluate.Output.Keypads.Amount
+                    var payers: Bridge.Calls.Evaluate.Output.Keypads.Payers
+                    var shares: Bridge.Calls.Evaluate.Output.Keypads.Shares
+                    private enum CodingKeys: String, CodingKey { case amount = "amount"; case payers = "payers"; case shares = "shares" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(amount, forKey: .amount)
+                        try container.encode(payers, forKey: .payers)
+                        try container.encode(shares, forKey: .shares)
+                    }
+
+                    struct Amount: RawRepresentable, Codable, Hashable, Sendable {
+                        let rawValue: String
+                        init(rawValue: String) { self.rawValue = rawValue }
+                        init(from decoder: any Decoder) throws {
+                            rawValue = try decoder.singleValueContainer().decode(String.self)
+                            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                        }
+                        static let decimal = Amount(rawValue: "decimal")
+                        static let numeric = Amount(rawValue: "numeric")
+                        /** The values this version knows. A newer server may send others. */
+                        static let known: [Amount] = [.decimal, .numeric]
+                    }
+
+                    struct Payers: RawRepresentable, Codable, Hashable, Sendable {
+                        let rawValue: String
+                        init(rawValue: String) { self.rawValue = rawValue }
+                        init(from decoder: any Decoder) throws {
+                            rawValue = try decoder.singleValueContainer().decode(String.self)
+                            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                        }
+                        static let decimal = Payers(rawValue: "decimal")
+                        static let numeric = Payers(rawValue: "numeric")
+                        /** The values this version knows. A newer server may send others. */
+                        static let known: [Payers] = [.decimal, .numeric]
+                    }
+
+                    struct Shares: RawRepresentable, Codable, Hashable, Sendable {
+                        let rawValue: String
+                        init(rawValue: String) { self.rawValue = rawValue }
+                        init(from decoder: any Decoder) throws {
+                            rawValue = try decoder.singleValueContainer().decode(String.self)
+                            if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                        }
+                        static let decimal = Shares(rawValue: "decimal")
+                        static let numeric = Shares(rawValue: "numeric")
+                        /** The values this version knows. A newer server may send others. */
+                        static let known: [Shares] = [.decimal, .numeric]
+                    }
+                }
+
+                struct Signs: Codable, Hashable, Sendable {
+                    var payers: [String: Bool]
+                    var shares: [String: Bool]
+                    private enum CodingKeys: String, CodingKey { case payers = "payers"; case shares = "shares" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(payers, forKey: .payers)
+                        try container.encode(shares, forKey: .shares)
                     }
                 }
 
@@ -3869,13 +3968,15 @@ enum Bridge {
                 var saved: Bridge.Calls.Payment.Input.Saved? = nil
                 var people: [Api.Participant]
                 var documents: [Bridge.FormDocument]
-                private enum CodingKeys: String, CodingKey { case fields = "fields"; case saved = "saved"; case people = "people"; case documents = "documents" }
+                var separator: String
+                private enum CodingKeys: String, CodingKey { case fields = "fields"; case saved = "saved"; case people = "people"; case documents = "documents"; case separator = "separator" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(fields, forKey: .fields)
                     try container.encode(saved, forKey: .saved)
                     try container.encode(people, forKey: .people)
                     try container.encode(documents, forKey: .documents)
+                    try container.encode(separator, forKey: .separator)
                 }
 
                 struct Fields: Codable, Hashable, Sendable {
@@ -3916,11 +4017,57 @@ enum Bridge {
             struct Output: Codable, Hashable, Sendable {
                 var input: Api.ExpenseInput? = nil
                 var message: String? = nil
-                private enum CodingKeys: String, CodingKey { case input = "input"; case message = "message" }
+                var amount: Bridge.Calls.Payment.Output.Amount? = nil
+                var amountText: String? = nil
+                var keypad: Bridge.Calls.Payment.Output.Keypad
+                private enum CodingKeys: String, CodingKey { case input = "input"; case message = "message"; case amount = "amount"; case amountText = "amountText"; case keypad = "keypad" }
                 func encode(to encoder: any Encoder) throws {
                     var container = encoder.container(keyedBy: CodingKeys.self)
                     try container.encode(input, forKey: .input)
                     try container.encode(message, forKey: .message)
+                    try container.encode(amount, forKey: .amount)
+                    try container.encode(amountText, forKey: .amountText)
+                    try container.encode(keypad, forKey: .keypad)
+                }
+
+                struct Amount: Codable, Hashable, Sendable {
+                    var message: String
+                    var live: Bool
+                    private enum CodingKeys: String, CodingKey { case message = "message"; case live = "live" }
+                    func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(message, forKey: .message)
+                        try container.encode(live, forKey: .live)
+                    }
+                }
+
+                struct Keypad: RawRepresentable, Codable, Hashable, Sendable {
+                    let rawValue: String
+                    init(rawValue: String) { self.rawValue = rawValue }
+                    init(from decoder: any Decoder) throws {
+                        rawValue = try decoder.singleValueContainer().decode(String.self)
+                        if !Self.known.contains(self) { (decoder.userInfo[OpenValues.key] as? OpenValues)?.saw(Self.self, rawValue) }
+                    }
+                    static let decimal = Keypad(rawValue: "decimal")
+                    static let numeric = Keypad(rawValue: "numeric")
+                    /** The values this version knows. A newer server may send others. */
+                    static let known: [Keypad] = [.decimal, .numeric]
+                }
+            }
+        }
+
+        enum EntryText: BridgeCall {
+            static let tag = "entryText"
+            typealias Output = String
+
+            struct Input: Codable, Hashable, Sendable {
+                var text: String
+                var separator: String
+                private enum CodingKeys: String, CodingKey { case text = "text"; case separator = "separator" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(text, forKey: .text)
+                    try container.encode(separator, forKey: .separator)
                 }
             }
         }
@@ -4187,12 +4334,6 @@ enum Bridge {
                     try container.encode(currency, forKey: .currency)
                 }
             }
-        }
-
-        enum Unsigned: BridgeCall {
-            static let tag = "unsigned"
-            typealias Input = String
-            typealias Output = Bool
         }
 
         enum Net: BridgeCall {

@@ -18,7 +18,7 @@ struct PaymentEditor: View {
     @State private var currency: Api.CurrencyCode
     @State private var date: String
     @State private var note: String
-    @State private var message: String?
+    @State private var submitted = false
     @State private var confirmDelete = false
     @State private var problem: String?
     /// A payment may settle a deleted person's balance, so the people it opened with stay offered.
@@ -57,8 +57,23 @@ struct PaymentEditor: View {
     /// a change or a second action would race the one that runs, and its outcome needs this screen.
     private var locked: Bool { write.busy || host.reloading }
 
+    /// The checked payment: its payload, or its problem and the amount field's problem as typed.
+    private var checked: Bridge.Calls.Payment.Output {
+        let saved = opened.map { Bridge.Calls.Payment.Input.Saved(title: $0.expense.title, vendor: $0.expense.vendor, categoryId: $0.expense.categoryId, recurrence: $0.expense.recurrence) }
+        // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
+        let documents = opened?.documents.filter { $0.deleted == nil }.map(\.form) ?? []
+        return Ledger.must(Bridge.Calls.Payment.self, .init(
+            fields: .init(from: from, to: to, amount: amount, currency: currency, date: date, note: note),
+            saved: saved, people: group.participants, documents: documents, separator: Words.separator))
+    }
+
     var body: some View {
         let offered = offered
+        let checked = checked
+        // The amount's text that is wrong as typed shows at once; an empty or unfinished one after a save.
+        let amountIssue = checked.amount.flatMap { $0.live || submitted ? $0.message : nil }
+        // After a save, any other problem shows under the form, and goes as soon as it is fixed.
+        let message = submitted && checked.input == nil && checked.message != checked.amount?.message ? checked.message : nil
         NavigationStack {
             Form {
                 if let opened { Section { EntryAttribution(attribution: opened.attribution, createdAt: opened.expense.createdAt) } }
@@ -68,10 +83,13 @@ struct PaymentEditor: View {
                 }
                 Section {
                     HStack {
-                        TextField("Amount", text: $amount.decimalInput, prompt: Text("0.00"))
-                            .keyboardType(.numbersAndPunctuation).figure(.field)
+                        TextField("Amount", text: $amount.decimalEntry, prompt: Text(checked.keypad == .numeric ? "0" : Words.entry("0.00")))
+                            .keypad(checked.keypad).figure(.field)
                             .accessibilityIdentifier("amount")
                         CurrencyChoice(currencies: app.reference.currencies, code: $currency)
+                    }
+                    if let amountIssue {
+                        Text(amountIssue).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-amount")
                     }
                     if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
                         Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
@@ -92,7 +110,7 @@ struct PaymentEditor: View {
                     Problem(message: message)
                     WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                         .disabled(host.reloading)
-                    if let line = summary { Text(line).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
+                    if let line = summary(checked) { Text(line).font(.sans(.subheadline)).figure().foregroundStyle(Color.muted).accessibilityIdentifier("summary") }
                     if opened != nil {
                         Button("Delete payment", systemImage: "trash", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteEntry")
                     }
@@ -105,7 +123,8 @@ struct PaymentEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(locked) }
                 ConfirmItem {
-                    Button(opened == nil ? "Record" : "Save") { Task { await submit() } }.disabled(locked).accessibilityIdentifier("saveEntry")
+                    Button(opened == nil ? "Record" : "Save") { Task { await submit(checked) } }
+                        .disabled(locked || checked.amount?.live == true).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this payment?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -126,27 +145,17 @@ struct PaymentEditor: View {
     }
 
     /// "Alice pays Bob $12.30", as the web form's last line.
-    private var summary: String? {
-        let trimmed = amount.trimmingCharacters(in: .whitespaces)
-        guard let first = trimmed.first, first.isNumber, !from.isEmpty, !to.isEmpty, from != to,
+    private func summary(_ checked: Bridge.Calls.Payment.Output) -> String? {
+        guard let amount = checked.amountText, !from.isEmpty, !to.isEmpty, from != to,
               let payer = group.participants.first(where: { $0.id == from }), let payee = group.participants.first(where: { $0.id == to }) else { return nil }
-        // As on the web, the money shows only once the amount is a whole decimal ("12.34.56" shows none).
-        return "\(payer.label) pays \(payee.label)" + (Words.unsigned(trimmed) ? " " + Words.money(trimmed, currency) : "")
+        // As on the web, the money shows only once the amount is valid, in its canonical text ("12.34.56" shows none).
+        return "\(payer.label) pays \(payee.label) \(Words.money(amount, currency))"
     }
 
-    private func submit() async {
+    private func submit(_ checked: Bridge.Calls.Payment.Output) async {
         write.clearFailure()
-        let saved = opened.map { Bridge.Calls.Payment.Input.Saved(title: $0.expense.title, vendor: $0.expense.vendor, categoryId: $0.expense.categoryId, recurrence: $0.expense.recurrence) }
-        // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
-        let documents = opened?.documents.filter { $0.deleted == nil }.map(\.form) ?? []
-        let checked = Ledger.must(Bridge.Calls.Payment.self, .init(
-            fields: .init(from: from, to: to, amount: amount, currency: currency, date: date, note: note),
-            saved: saved, people: group.participants, documents: documents))
-        guard let input = checked.input else {
-            message = checked.message
-            return app.feel(.failure)
-        }
-        message = nil
+        submitted = true
+        guard let input = checked.input else { return app.feel(.failure) }
         let outcome = await write.submit(input, client: app.client)
         app.feel(.of(outcome, failure: write.failure))
         switch outcome {

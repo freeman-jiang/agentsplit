@@ -24,7 +24,7 @@ beforeEach(() => {
 
 describe('expense form state', () => {
   it('previews the split the server stores, with the payer first (P-MONEY-72, P-MONEY-80)', () => {
-    expect([...(check(base(), people).preview ?? [])]).toEqual([
+    expect([...(check(base(), people, '.').preview ?? [])]).toEqual([
       ['pa', '31.67'],
       ['pb', '31.67'],
       ['pc', '31.66'],
@@ -37,18 +37,18 @@ describe('expense form state', () => {
     expect(Object.fromEntries(auto)).toEqual({ pb: '22.50', pc: '22.50' })
     expect(amountInput(state, auto, 'pc')).toEqual({ value: '', placeholder: '22.50' })
     expect(toDraft(state, people).shares.map((s) => s.weight)).toEqual(['50', '22.50', '22.50'])
-    expect(check(state, people).issues).toEqual([])
+    expect(check(state, people, '.').issues).toEqual([])
   })
 
   it('names the sum and the difference when amounts do not add up (P-EXP-82)', () => {
     const state = base({ splitMode: 'amount', weights: { pa: '50', pb: '30', pc: '10' }, edits: { pa: 'edited', pb: 'edited', pc: 'edited' } })
-    expect(check(state, people).issues.find((i) => i.field === 'shares')?.message).toBe('The amounts add up to 90.00, 5.00 less than the expense amount (95.00).')
+    expect(check(state, people, '.').issues.find((i) => i.field === 'shares')?.message).toBe('The amounts add up to 90.00, 5.00 less than the expense amount (95.00).')
   })
 
   it('checks several payers against the amount', () => {
     const state = base({ payerMode: 'several', payerAmounts: { pa: '55', pb: '30' } })
-    expect(check(state, people).issues.map((i) => i.message)).toEqual(['The payments add up to 85.00, 10.00 less than the expense amount (95.00).'])
-    expect(check(base({ payerMode: 'several', payerAmounts: { pa: '55', pb: '40' } }), people).issues).toEqual([])
+    expect(check(state, people, '.').issues.map((i) => i.message)).toEqual(['The payments add up to 85.00, 10.00 less than the expense amount (95.00).'])
+    expect(check(base({ payerMode: 'several', payerAmounts: { pa: '55', pb: '40' } }), people, '.').issues).toEqual([])
   })
 
   it('reopens a saved amount split exactly, including a skipped person (P-MONEY-86, P-MONEY-95)', () => {

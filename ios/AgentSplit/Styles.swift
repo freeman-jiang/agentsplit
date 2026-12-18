@@ -334,14 +334,38 @@ struct Problem: View {
 }
 
 extension Binding where Value == String {
-    /// The server accepts a period only, so a comma typed as the decimal separator becomes one.
-    var decimalInput: Binding<String> {
-        let separator = Locale.current.decimalSeparator ?? "."
-        return Binding(get: { wrappedValue.replacingOccurrences(of: ".", with: separator) }, set: { text in
-            var value = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: separator, with: ".")
-            if value.hasPrefix(".") { value = "0" + value }
-            wrappedValue = value
-        })
+    /// A numeric field: it shows the phone's decimal separator, and the form state keeps a period.
+    /// The web's rules swap the two characters both ways (Words.entry), so no typed text changes its meaning,
+    /// and text that is not a number stays as typed, for the field's message and the person's correction.
+    @MainActor var decimalEntry: Binding<String> {
+        Binding(get: { Words.entry(wrappedValue) }, set: { wrappedValue = Words.entry($0) })
+    }
+}
+
+extension View {
+    /// The keypad that the web's rules give a numeric field (number-entry.ts): whole numbers for a
+    /// currency without minor units, decimals otherwise. Neither keypad has a minus key: see SignToggle.
+    func keypad<Keypad: RawRepresentable>(_ keypad: Keypad) -> some View where Keypad.RawValue == String {
+        keyboardType(keypad.rawValue == "numeric" ? .numberPad : .decimalPad)
+    }
+}
+
+/// The sign control beside a money field, because the number and decimal keypads have no minus key.
+/// VoiceOver reads its label and whether the amount is negative.
+struct SignToggle: View {
+    let label: String
+    let negative: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus.forwardslash.minus").font(.sans(.body, .medium)).foregroundStyle(negative ? Color.ink : Color.muted)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
+        .accessibilityValue(negative ? "Negative" : "Positive")
+        .accessibilityHint("Switches the sign of the amount.")
     }
 }
 

@@ -50,7 +50,7 @@ struct ExpenseEditor: View {
 
     var body: some View {
         let people = people
-        let result = Ledger.must(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: group.participantId, documents: documents))
+        let result = Ledger.must(Bridge.Calls.Evaluate.self, .init(state: state, people: people, viewer: group.participantId, documents: documents, separator: Words.separator))
         let noun = result.income ? "income" : "expense"
         NavigationStack {
             Form {
@@ -92,8 +92,9 @@ struct ExpenseEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(locked) }
                 ConfirmItem {
+                    // Text that is wrong as typed is marked on its field; the save waits until it is fixed.
                     Button(opened == nil ? "Add" : "Save") { Task { await submit(result, people: people) } }
-                        .disabled(locked).accessibilityIdentifier("saveEntry")
+                        .disabled(locked || result.issues.contains(where: \.live)).accessibilityIdentifier("saveEntry")
                 }
             }
             .confirmationDialog("Delete this expense?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -121,9 +122,11 @@ struct ExpenseEditor: View {
             }
             field("amount", result) {
                 HStack {
-                    TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalInput, prompt: Text("0.00"))
-                        .keyboardType(.numbersAndPunctuation).figure(.field)
+                    TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalEntry, prompt: Text(result.keypads.amount == .numeric ? "0" : Words.entry("0.00")))
+                        .keypad(result.keypads.amount).figure(.field)
                         .accessibilityIdentifier("amount")
+                    SignToggle(label: "Amount sign", negative: result.income) { apply(.negate(.init(field: .amount))) }
+                        .accessibilityIdentifier("sign-amount")
                     CurrencyChoice(currencies: app.reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
                 }
             }
@@ -153,10 +156,15 @@ struct ExpenseEditor: View {
                     HStack {
                         Text(person.label)
                         Spacer()
+                        if result.signs.payers[person.id] == true {
+                            SignToggle(label: "Payment sign for \(person.name)", negative: (state.payerAmounts[person.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-")) {
+                                apply(.negate(.init(field: .payers, participantId: person.id)))
+                            }.accessibilityIdentifier("sign-payer-" + person.id)
+                        }
                         TextField("0", text: Binding(get: { state.payerAmounts[person.id] ?? "" }, set: {
                             apply(.payerAmount(.init(participantId: person.id, amount: $0)))
-                        }).decimalInput)
-                        .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(maxWidth: 110)
+                        }).decimalEntry)
+                        .keypad(result.keypads.payers).figure().multilineTextAlignment(.trailing).frame(maxWidth: 110)
                         .accessibilityLabel("\(person.name) paid").accessibilityIdentifier("payer-" + person.id)
                     }
                     rowError("payers", person.id, result)
@@ -214,10 +222,15 @@ struct ExpenseEditor: View {
                         .accessibilityIdentifier("preview-" + person.id)
                 }
                 if let unit {
-                    TextField(input?.placeholder ?? "", text: Binding(get: { selected ? (input?.value ?? state.weights[person.id] ?? "") : "" }, set: {
+                    if selected, result.signs.shares[person.id] == true {
+                        SignToggle(label: "Share sign for \(person.name)", negative: (input?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-")) {
+                            apply(.negate(.init(field: .shares, participantId: person.id)))
+                        }.accessibilityIdentifier("sign-weight-" + person.id)
+                    }
+                    TextField(Words.entry(input?.placeholder ?? ""), text: Binding(get: { selected ? (input?.value ?? state.weights[person.id] ?? "") : "" }, set: {
                         apply(.weight(.init(participantId: person.id, weight: $0)))
-                    }).decimalInput)
-                    .keyboardType(.numbersAndPunctuation).figure().multilineTextAlignment(.trailing).frame(width: 74)
+                    }).decimalEntry)
+                    .keypad(result.keypads.shares).figure().multilineTextAlignment(.trailing).frame(width: 74)
                     .disabled(!selected)
                     .accessibilityLabel("\(person.name) \(state.splitMode.rawValue)").accessibilityIdentifier("weight-" + person.id)
                     Text(unit).font(.sans(.caption)).foregroundStyle(Color.muted).frame(width: 52, alignment: .leading)
@@ -257,15 +270,16 @@ struct ExpenseEditor: View {
     private func field<Content: View>(_ name: String, _ result: Bridge.Calls.Evaluate.Output, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             content()
-            if submitted, let message = result.issues.first(where: { $0.field == name && $0.row == nil })?.message {
-                Text(message).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-" + name)
+            // A field's text that is wrong as typed shows at once; anything else after a save.
+            if let issue = result.issues.first(where: { $0.field == name && $0.row == nil }), submitted || issue.live {
+                Text(issue.message).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-" + name)
             }
         }
     }
 
     @ViewBuilder private func rowError(_ list: String, _ id: String, _ result: Bridge.Calls.Evaluate.Output) -> some View {
-        if submitted, let message = result.issues.first(where: { $0.row?.list.rawValue == list && $0.row?.participantId == id })?.message {
-            Text(message).font(.sans(.caption)).foregroundStyle(Color.owe)
+        if let issue = result.issues.first(where: { $0.row?.list.rawValue == list && $0.row?.participantId == id }), submitted || issue.live {
+            Text(issue.message).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-\(list)-\(id)")
         }
     }
 
