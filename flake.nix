@@ -81,8 +81,8 @@
             default = self.packages.${pkgs.stdenv.hostPlatform.system}.agentsplit;
           }))
           {
-            # The boot image of the production host, which the dots side
-            # imports into GCE (DEPLOYMENT.md, "First install").
+            # The boot image of the production host, imported into GCE
+            # (DEPLOYMENT.md, "First install").
             x86_64-linux.agentsplit-gce-image =
               self.nixosConfigurations.agentsplit.config.system.build.googleComputeImage;
             # Builds the iPhone app on Linux (scripts/ios-package.ts).

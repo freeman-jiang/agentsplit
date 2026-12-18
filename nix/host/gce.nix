@@ -103,8 +103,8 @@ in
 
   # Other machine types (C3, N4) attach the boot disk as NVMe.
   boot.initrd.availableKernelModules = [ "nvme" ];
-  # GCE's serial port 1 is ttyS0. The dots side turns on its interactive
-  # console (serial-port-enable), the way in when Tailscale fails.
+  # GCE's serial port 1 is ttyS0. The infrastructure repository turns on its
+  # interactive console (serial-port-enable), the way in when Tailscale fails.
   boot.kernelParams = [ "console=ttyS0,115200n8" ];
   boot.loader.grub.extraConfig = ''
     serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1
@@ -118,11 +118,11 @@ in
   # whatever the VPC firewall says.
   networking.timeServers = [ "169.254.169.254" ];
 
-  # The VM has an external IPv6 address and no external IPv4 address (dots
-  # infra/agentsplit): GCE bills an external IPv4 address, and the account's
-  # free hours go to another VM. The internal IPv4 address still reaches the
-  # metadata server. Without the setting, cloudflared ("auto") can take the
-  # IPv4 address of the edge, which the VPC drops.
+  # The VM has an external IPv6 address and no external IPv4 address: GCE
+  # bills an external IPv4 address, and the account's free hours go to another
+  # VM. The internal IPv4 address still reaches the metadata server. Without
+  # the setting, cloudflared ("auto") can take the IPv4 address of the edge,
+  # which the VPC drops.
   systemd.services.agentsplit-tunnel.environment.TUNNEL_EDGE_IP_VERSION = "6";
   # DNS: dhcpcd (the NixOS default) writes the resolver that GCE's DHCP gives,
   # which is the metadata server too. The DHCP answer also sets the VPC's MTU
