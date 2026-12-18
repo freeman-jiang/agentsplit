@@ -48,19 +48,19 @@ function EndpointValue(props: { endpoint: string }) {
   )
 }
 
-function Guide(props: { title: string; open?: boolean; children: ReactNode }) {
+function Guide(props: { title: string; children: ReactNode }) {
   return (
-    <details className="py-1" open={props.open || undefined}>
+    <details className="py-1">
       <DisclosureSummary>{props.title}</DisclosureSummary>
       <div className="space-y-4 pt-2 pb-4 text-sm leading-relaxed">{props.children}</div>
     </details>
   )
 }
 
-export function ClaudeCodeGuide(props: { endpoint: string; open?: boolean }) {
+export function ClaudeCodeGuide(props: { endpoint: string }) {
   const command = claudeCodeCommand(props.endpoint)
   return (
-    <Guide title="Claude Code" open={props.open ?? false}>
+    <Guide title="Claude Code">
       <ol className="list-decimal space-y-3 ps-5">
         <li>
           Run this command:
