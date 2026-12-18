@@ -1,4 +1,4 @@
-import { bill, dinnerAmount, dinnerShares, dinnerTitle } from './dinner'
+import { bill, dinnerShares, dinnerTitle } from './dinner'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -27,7 +27,12 @@ const GROUP = {
 } as const
 
 const VIEWER_ID = 'you'
-const TODAY = '2026-11-14'
+const TODAY = bill.date
+function daysEarlier(days: number) {
+  const date = new Date(TODAY)
+  date.setUTCDate(date.getUTCDate() - days)
+  return date.toISOString().slice(0, 10)
+}
 
 const PARTICIPANTS: ReadonlyArray<typeof Participant.Type> = [
   { id: 'you', name: 'You', deletedAt: null },
@@ -95,8 +100,8 @@ const NEW_EXPENSE = buildExpense({
   id: 'exp-dinner',
   title: dinnerTitle,
   categoryId: 7,
-  expenseDate: '2026-11-14',
-  amount: dinnerAmount,
+  expenseDate: TODAY,
+  amount: bill.total,
   shares: dinnerShares,
   payerId: 'you',
   addedBy: 'You',
@@ -109,7 +114,7 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     id: 'exp-costco',
     title: 'Costco run',
     categoryId: 9,
-    expenseDate: '2026-11-12',
+    expenseDate: daysEarlier(2),
     amount: earlierAmount,
     payerId: 'you',
     addedBy: 'You',
@@ -118,7 +123,7 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     id: 'exp-groceries',
     title: 'Trader Joe’s',
     categoryId: 9,
-    expenseDate: '2026-11-10',
+    expenseDate: daysEarlier(4),
     amount: earlierAmount,
     payerId: 'sam',
     addedBy: 'Sam',
@@ -127,7 +132,7 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     id: 'exp-internet',
     title: 'Internet',
     categoryId: 41,
-    expenseDate: '2026-11-08',
+    expenseDate: daysEarlier(6),
     amount: earlierAmount,
     payerId: 'alex',
     addedBy: 'Alex',
@@ -160,11 +165,11 @@ const summary = computeCurrencyBalances(ALL_EXPENSES)
 const groups = [
   { id: GROUP.slug, name: GROUP.name, expenses: ALL_EXPENSES },
   { id: 'paris', name: 'Paris trip', expenses: [buildExpense({
-    id: 'exp-train', title: 'Train tickets', categoryId: 29, expenseDate: '2026-11-13',
+    id: 'exp-train', title: 'Train tickets', categoryId: 29, expenseDate: daysEarlier(1),
     currency: 'EUR', amount: '108.00', payerId: 'sam', addedBy: 'Sam',
   })] },
   { id: 'london', name: 'London weekend', expenses: [buildExpense({
-    id: 'exp-music', title: 'Concert tickets', categoryId: 5, expenseDate: '2026-11-12',
+    id: 'exp-music', title: 'Concert tickets', categoryId: 5, expenseDate: daysEarlier(2),
     currency: 'GBP', amount: '72.00', payerId: VIEWER_ID, addedBy: 'You',
   })] },
 ]

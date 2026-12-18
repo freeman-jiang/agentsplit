@@ -1,0 +1,82 @@
+.phone, .laptop {
+  position: absolute;
+  background: linear-gradient(110deg, #f3f3f3, #777 18%, #cecece 50%, #737373 85%, #eee);
+  box-shadow: inset 0 0 0 1px #565656, inset 0 0 0 2px #fffa, 0 3px 4px #0002, 4px 30px 54px -22px #0004;
+}
+.phone {
+  width: 416px;
+  height: 826px;
+  border-radius: 64px;
+  padding: 13px;
+}
+.phone::before, .phone::after {
+  content: '';
+  position: absolute;
+  background: linear-gradient(90deg,#555,#cacaca,#666);
+  border-radius: 3px;
+  width: 4px;
+}
+.phone::before { height: 64px; top: 213px; left: -3px; box-shadow: 0 81px 0 #898989 }
+.phone::after { height: 94px; top: 247px; right: -3px }
+.phone-screen, .laptop-screen {
+  position: relative;
+  height: 100%;
+  background: white;
+  box-shadow: 0 0 0 9px #111, 0 0 0 10px #424242;
+  overflow: hidden;
+}
+.phone-screen { border-radius: 51px }
+.status-bar {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 44px 29px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.camera {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0a0a0a;
+}
+.camera::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  top: calc(50% - 4.5px);
+  background: radial-gradient(circle at 45% 35%,#565656,#181818 42%,#111);
+}
+.phone .camera { top: 10px; height: 32px; width: 113px; border-radius: 17px }
+.phone .camera::after { right: 11px }
+.home-indicator { position: absolute; bottom: 9px; left: 130px; width: 130px; height: 5px; background: #151515; border-radius: 5px }
+
+.laptop { width: 1050px; height: 694px; padding: 13px 13px 17px; border-radius: 26px 26px 9px 9px }
+.laptop-screen { border-radius: 13px 13px 3px 3px }
+.laptop .camera { top: 0; width: 115px; height: 17px; border-radius: 0 0 7px 7px }
+.laptop .camera::after { left: calc(50% - 4.5px) }
+.base {
+  position: absolute;
+  left: -80px;
+  right: -80px;
+  bottom: -20px;
+  height: 26px;
+  border-radius: 3px 3px 28px 28px / 3px 3px 16px 16px;
+  background: linear-gradient(0deg, #0008, transparent 47%, #fff4 93%, #fff9),
+              linear-gradient(90deg, #757575, #e2e2e2 1%, #aaa 2%, #d5d5d5 4%, #e2e2e2 50%, #ccc 96%, #999 98%, #eee 99%, #858585);
+  box-shadow: inset 0 0 0 1px #0003, 0 9px 10px -7px #0005, 0 24px 24px -14px #0004;
+}
+.base::before {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 170px;
+  height: 11px;
+  background: linear-gradient(90deg,#888,#bbb 10%, #c4c4c4 90%, #888);
+  border-radius: 0 0 9px 9px;
+}
+.browser { zoom: 1.16; padding-top: 8px }
+.viewport { position: relative; height: 500px; overflow: hidden }

@@ -15,16 +15,6 @@
   background: linear-gradient(122deg, transparent 32%, #c4c4c32b 38%, #fff9 42%, transparent 46%, #cbcbc921 52%, #fff9 57%, transparent 64%, #c9c9c92b 69%, white 78%, transparent 82%);
 }
 
-.plane {
-  position: absolute;
-  border-radius: 16px;
-  --paper: 1;
-  box-shadow: 0 1px 0 rgb(0 0 0 / calc(.14 * var(--paper))),
-              0 4px 6px -3px rgb(0 0 0 / calc(.09 * var(--paper))),
-              2px 15px 22px -12px rgb(0 0 0 / calc(.12 * var(--paper))),
-              6px 42px 60px -20px rgb(0 0 0 / calc(.15 * var(--paper)));
-}
-
 .title {
   position: absolute;
   font-size: 105px;
@@ -35,40 +25,48 @@
   white-space: nowrap;
 }
 
-.agent { width: 568px }
+.title:has(+ .phone) { left: 248px; font-size: 111px }
+.agent { position: relative }
 .agent figure {
   max-width: none;
-  background: rgb(255 255 255 / var(--paper));
-  border-color: rgb(231 231 231 / var(--paper));
+  background: white;
+  border: none;
+  border-radius: 0;
   box-shadow: none;
+  font-size: 16px;
+  line-height: 1.4;
 }
-.agent figure > :first-child { opacity: var(--paper) }
-.agent figure > :nth-child(2) { height: 210px }
+.agent figure > :first-child { height: 44px; font-size: 14px }
+.agent figure > :nth-child(2) { height: 606px }
 .agent figure > :nth-child(2) > :first-child { top: 0; bottom: auto }
 .agent figure > :nth-child(2) > :last-child { display: none }
-.agent figure > :last-child { border-color: rgb(231 231 231 / var(--paper)) }
-.agent figure > :last-child > div {
-  box-shadow: 0 6px 12px -4px rgb(0 0 0 / calc(.09 * (1 - var(--paper)))), 0 1px 2px rgb(0 0 0 / calc(.05 * (1 - var(--paper))));
-}
+.agent figure > :last-child { background: white; position: relative }
+.agent figure > :last-child > div { min-height: 44px; align-items: end; border-radius: 22px }
+.agent figure > :last-child > div > :first-child { padding-block: 3px; line-height: 22px }
+.agent .font-mono { font-size: 13px; line-height: 18px }
+.agent .font-mono .flex { flex-wrap: wrap; row-gap: 1px }
+.agent .font-mono .truncate { white-space: normal; width: 100%; padding-left: 22px }
 .agent figure > :last-child > div > :last-child { transform: scale(var(--press)) }
 .agent .bg-owed { background-color: currentColor }
 .agent .text-owed { color: currentColor }
 .agent .animate-spin { transform: rotate(var(--angle)) }
 .agent .text-shimmer { background-position: var(--light) 0 }
-.agent[data-follow=false] figure > :nth-child(2) { height: 264px }
-.agent[data-follow=false] figure > :nth-child(2) > :first-child { padding-top: 84px }
+
+.agent[data-follow=false] figure > :nth-child(2) > :first-child { padding-top: 280px }
 .agent[data-follow=false] figure > :last-child > div {
   position: relative;
   border-radius: 21px;
   padding-top: calc(6px + 100px * var(--tray));
-  margin-top: calc(-100px * var(--tray));
+  height: calc(90px + 100px * var(--tray));
+  margin-top: calc(-46px - 100px * var(--tray));
 }
 .agent[data-attached=true] figure > :last-child > div > :last-child {
   background: var(--color-primary);
   color: var(--color-primary-foreground);
 }
-.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 510px }
-.agent[data-follow=false] p { opacity: var(--breakdown); white-space: pre-wrap; font-weight: 500; font-size: 17px }
+.agent[data-follow=false] figure > :last-child > div > :first-child { white-space: normal; align-self: start }
+.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 96% }
+.agent[data-follow=false] p { opacity: var(--breakdown); white-space: pre-line; font-weight: 550; font-size: 16px }
 .agent .animate-fade-in.ml-auto {
   text-wrap: balance;
   opacity: var(--ask);
@@ -77,15 +75,13 @@
 .agent .text-shimmer { opacity: var(--ask) }
 .agent[data-follow=false] .font-mono:nth-child(3) { opacity: var(--lookup) }
 .agent[data-follow=false] .font-mono:nth-child(4) { opacity: var(--save) }
-.agent[data-follow=true] figure > :nth-child(2) > :first-child { transform: translateY(calc(-78px * var(--scroll) - 126px * (var(--first) + var(--second)))) }
+.agent[data-follow=true] figure > :nth-child(2) > :first-child { transform: translateY(calc(-122px * var(--scroll))) }
 .agent[data-follow=true] .animate-fade-in:nth-child(-n+2) { opacity: calc(1 - var(--scroll)) }
 
-.agent[data-follow=true] .animate-fade-in:nth-child(n+3):nth-child(-n+5) { opacity: calc(var(--ask) * (1 - var(--first))) }
-.agent[data-follow=true] .font-mono:nth-child(4) { opacity: calc(var(--lookup) * (1 - var(--first))) }
-.agent[data-follow=true] .animate-fade-in:nth-child(n+6):nth-child(-n+8) { opacity: calc(1 - var(--second)) }
-.settle { position: absolute; width: 100%; text-align: center; top: 39px; font-size: 85px; letter-spacing: -.04em }
-.settlement { position: absolute; width: 516px; height: 484px }
-.settlement > div > section, .settlement > section, .suggestions > section { box-shadow: 0 15px 25px -18px #0003, 0 3px 8px -6px #0002 }
+.agent[data-follow=true] .animate-fade-in:nth-child(n+3):nth-child(-n+5) { opacity: var(--ask) }
+.agent[data-follow=true] .font-mono:nth-child(4) { opacity: var(--lookup) }
+.settle { position: absolute; width: 100%; text-align: center; top: 22px; font-size: 78px; letter-spacing: -.04em }
+.settlement { position: relative; width: 760px; margin: 8px auto 0 }
 .settlement > section { margin-top: 15px }
 .suggestions { position: absolute; width: 100%; top: 251px }
 .settlement [data-testid="balance-row"] [aria-hidden] { transform: scaleX(var(--remaining)); transform-origin: left }
@@ -100,16 +96,19 @@
 .domain { position: absolute; top: 465px; width: 100%; font-size: 122px; line-height: 150px; font-weight: 550; letter-spacing: -.035em }
 .end aside { position: absolute; top: 889px; width: 100%; font-size: 34px; font-style: italic; color: #555 }
 
-.ledger { width: 610px }
-.dashboard { width: 674px }
+.ledger, .dashboard { position: absolute; inset: 0; display: grid; align-items: center; padding-inline: 36px }
+.dashboard > div { border: none; padding: 0 }
 
-.receipt-photo, .attachment { position: absolute; width: 306px; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 14px }
-.receipt-photo { box-shadow: 0 3px 8px #0002, 0 26px 38px -16px #0003 }
-.receipt-paper { height: 100%; padding: 54px 26px; background: #fffdf7; font-size: 21px }
-.receipt-paper b { display: block; margin-bottom: 42px; font-size: 27px }
-.receipt-paper > div { display: flex; justify-content: space-between; padding-block: 6px }
-.receipt-paper > div:last-child { margin-top: 20px; border-top: 1px dashed }
-.attachment { right: 18px; top: 46px; width: 66px; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 0 0 4px var(--color-secondary); transform-origin: top right }
-.attachment .receipt-paper { width: 306px; height: 408px; transform-origin: top left; transform: scale(.21) }
-.draft-label { position: absolute; top: 20px; left: 20px; padding: 8px 16px; border-radius: 8px; background: #111; color: white; font: 500 18px/1.4 sans-serif }
+.preview-backdrop { position: absolute; inset: 0; background: white }
+.attachment {
+  position: absolute;
+  width: 342px;
+  aspect-ratio: 8 / 5;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 0 0 5px var(--color-secondary), 0 7px 20px -6px #0002;
+}
 .end .terms { position: absolute; top: 659px; width: 100%; font-size: 36px; color: #555 }

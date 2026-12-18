@@ -1,8 +1,9 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { AgentCard, TURNS } from '~/client/components/agent-demo'
-import { ease, phase, plane, rise, type Pose } from './motion'
+import { ease, phase, rise, type Pose } from './motion'
 import { End } from './setup'
-import { Attachment, photoSend, Receipt } from './receipt'
+import { Laptop, Phone } from './devices'
+import { Attachment, photoSend } from './receipt'
 import { Dashboard, Ledger, Settlement, payments, split } from './ledger'
 import { breakdown, dinnerTitle, order } from './dinner'
 import './film.css'
@@ -45,10 +46,6 @@ const turns = payments.map((payment, index) => {
   return { payment, send, start: send - 1.09, recorded: send + 0.9, id: 6 + 4 * index }
 })
 
-function scroll(time: number, send: number) {
-  return ease({ time, start: send, end: send + 0.56 })
-}
-
 function conversation({ time: t, followUp }: { time: number; followUp: boolean }): Chat {
   const turn = followUp ? question : dinner
   const send = followUp ? 1.48 : 2.95
@@ -71,7 +68,7 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
       if (t >= recorded) items.push({ kind: 'answer', id: id + 3, text: payment.answer, words: Math.floor((t - recorded) * 12) })
     }
   } else {
-    items.push({ kind: 'answer', id: 4, text: breakdown, words: Infinity })
+    items.push({ kind: 'answer', id: 4, text: `Including tax\n${breakdown}`, words: Infinity })
     if (elapsed >= 1.02) items.push({ ...groups, kind: 'tool', id: 2, done: elapsed >= 1.4 })
     if (elapsed >= 1.75) items.push({ ...save, kind: 'tool', id: 3, done: elapsed >= 2.75 })
   }
@@ -79,44 +76,40 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
 }
 
 function Agent({ time: t, followUp = false, pose }: { time: number; followUp?: boolean; pose: Pose }) {
-  const attached = !followUp && t >= -1.12 && t < photoSend
+  const attached = !followUp && t >= -0.98 && t < photoSend
   const send = followUp ? (turns.findLast(turn => t >= turn.start)?.send ?? 1.48) : t < 0 ? photoSend : 2.95
   const press = phase({ time: t, start: send - 0.19, end: send + 0.11 })
   const elapsed = t - (followUp ? 1.48 : 2.95)
   const style = {
-    ...plane(pose),
-    '--tray': ease({ time: t, start: -1.87, end: -1.16 }) - ease({ time: t, start: photoSend, end: -0.14 }),
+    '--tray': ease({ time: t, start: -1.68, end: -1.01 }) - ease({ time: t, start: photoSend, end: -0.14 }),
     '--breakdown': ease({ time: elapsed, start: 0.57, end: 0.87 }),
     '--press': 1 - 0.18 * Math.sin(Math.PI * press) ** 2,
     '--angle': `${t * 460}deg`,
     '--ask': ease({ time: elapsed, start: 0, end: 0.22 }),
     '--scroll': followUp ? ease({ time: elapsed, start: 0.31, end: 0.9 }) : 0,
-    '--first': followUp ? scroll(t, turns[0]!.send) : 0,
-    '--second': followUp ? scroll(t, turns[1]!.send) : 0,
     '--lookup': ease({ time: elapsed, start: followUp ? 0.57 : 1.02, end: followUp ? 0.83 : 1.25 }),
     '--save': ease({ time: elapsed, start: 1.75, end: 2 }),
     '--light': `${100 - 200 * phase({ time: elapsed, start: 0, end: 0.6 })}%`,
   }
-  return <div className="plane agent" data-follow={followUp} data-attached={attached} style={style}>
+  return <Phone pose={pose}><div className="agent" data-follow={followUp} data-attached={attached} style={style as CSSProperties}>
     <AgentCard chat={conversation({ time: t, followUp })} />
     {!followUp && <Attachment time={t} />}
-  </div>
+  </div></Phone>
 }
 
 function Opening({ time: t }: { time: number }) {
-  const reveal = ease({ time: t, start: -2.83, end: -1.84 })
+  const reveal = ease({ time: t, start: -1.91, end: -0.79 })
   const tilt = ease({ time: t, start: 3.27, end: 4.61 })
   const wide = ease({ time: t, start: 5.77, end: 7.12 })
   const push = ease({ time: t, start: 7.9, end: 9.15 })
   return <>
-    {t < 4.12 && <Receipt time={t} reveal={reveal} />}
-    <Title time={t} start={3.8} end={6.18}>Your agent<br />handles<br />expense<br />splitting.</Title>
+    <Title time={t} start={-1.03} end={6.13}>Your agent<br />handles expense<br />splitting.</Title>
     <Agent time={t} pose={{
-      x: 1250 + 1340 * (1 - reveal) - 38 * tilt - wide * 762 - push * 1300,
-      y: 540 + 6 * tilt + wide * 14,
-      scale: 2.03 - 0.06 * tilt - wide * 0.55,
-      yaw: -6 - 6 * tilt + wide * 24,
-      pitch: 2 + 2 * tilt, roll: -1 - 0.6 * tilt + wide * 3,
+      x: 960 + 416 * reveal - 44 * tilt - wide * 1030 - push * 710,
+      y: 540 - 7 * tilt + wide * 8,
+      scale: 3.6 - 2.42 * reveal + 0.015 * tilt - wide * 0.12,
+      yaw: -3 - 6 * reveal - 3 * tilt + wide * 21,
+      pitch: 2 + 1 * tilt, roll: -2 + 1.1 * reveal + wide * 1.5,
     }} />
   </>
 }
@@ -124,7 +117,7 @@ function Opening({ time: t }: { time: number }) {
 function Transfer({ time: t }: { time: number }) {
   const trace = ease({ time: t, start: 6.73, end: 7.76 })
   const opacity = ease({ time: t, start: 6.68, end: 7.04 }) - ease({ time: t, start: 7.79, end: 8.12 })
-  const curve = 'M 790 636 C 1006 636 912 482 1130 482'
+  const curve = 'M 494 680 C 624 680 552 422 787 422'
   return <svg width="1920" height="1080" style={{ position: 'absolute', opacity }}>
     <path d={curve} fill="none" stroke="#c6c6c6" strokeWidth="3" />
     <path d={curve} fill="none" stroke="#181818" strokeWidth="6" pathLength="1"
@@ -138,26 +131,21 @@ function Books({ time: t }: { time: number }) {
   const swap = ease({ time: t, start: 10.86, end: 12.06 })
   const draw = ease({ time: t, start: 11.86, end: 13.11 })
   const leave = ease({ time: t, start: 14.28, end: 15.39 })
-  const style = {
-    ...plane({
-      x: 1215 + 260 * (1 - swap) - 290 * leave,
-      y: 540 + 1120 * (1 - swap) - 1220 * leave,
-      scale: 1.76 + 0.06 * draw,
-      pitch: 12 * (1 - swap) + 2 - leave * 14, yaw: -7 + 7 * draw,
-    }),
-  }
   return <>
     <Title time={t} start={8.65} end={11.56}>View<br />expenses<br />at a glance</Title>
-    {t < 12.1 && <div className="plane ledger" style={plane({
-      x: 1445 + 1230 * (1 - wide) - 218 * push,
-      y: 540 - swap * 1200,
-      scale: 1.31 + 0.54 * push,
-      yaw: -13 + push * 6, pitch: 4 - swap * 18, roll: -1.4 + push * 1.4,
-    })}><Ledger progress={ease({ time: t, start: 7.46, end: 8.29 })} /></div>}
-    {t >= 10.86 && <>
-      <Title time={t} start={11.48} end={14.95}>View<br />balances</Title>
-      <div className="plane dashboard" style={style}><Dashboard /></div>
-    </>}
+    <Title time={t} start={11.48} end={14.95}>View<br />balances</Title>
+    <Laptop dashboard={swap >= 0.5} pose={{
+      x: 1262 + 1360 * (1 - wide) - 28 * push - 30 * leave,
+      y: 528 - 1210 * leave, scale: 1.01 + 0.045 * push + 0.03 * draw,
+      yaw: -10 + 4 * push + 6 * draw, pitch: 3 - 2 * draw - 13 * leave, roll: -0.6 * (1 - push),
+    }}>
+      {swap < 1 && <div className="ledger" style={{ transform: `translate3d(0,${-505 * swap}px,0)` }}>
+        <Ledger progress={ease({ time: t, start: 7.46, end: 8.29 })} />
+      </div>}
+      {swap > 0 && <div className="dashboard" style={{ transform: `translate3d(0,${505 * (1 - swap)}px,0)` }}>
+        <Dashboard />
+      </div>}
+    </Laptop>
   </>
 }
 
@@ -168,21 +156,18 @@ function Answer({ time: t }: { time: number }) {
   const first = progress[0]!
   const second = progress[1]!
   const out = ease({ time: t, start: 10.98, end: 11.65 })
-  const style = {
-    ...plane({
-      x: 1443 + 1110 * (1 - slide), y: 580, scale: 1.57,
-      yaw: -9 + 5 * ease({ time: t, start: 2.79, end: 4.27 }), pitch: 2, roll: -0.8,
-    }),
-  }
-  return <div style={{ opacity: 1 - out, transform: `translateY(${-400 * out}px)` }}>
+  return <div style={{ opacity: 1 - out }}>
     <div className="settle font-display" style={rise({ time: t, start: 0.02 })}>Settle up with your agent</div>
     <Agent time={t} followUp pose={{
-      x: 960 - 466 * slide, y: 540 + 1070 * (1 - enter),
-      scale: 2.34 - 0.77 * slide, yaw: 9 * slide, pitch: 13 * (1 - enter) + 2, roll: slide * 0.8,
+      x: 960 - 653 * slide, y: 593 + 1070 * (1 - enter) - 400 * out,
+      scale: 1.09 - 0.025 * slide, yaw: 7 * slide, pitch: 13 * (1 - enter) + 1, roll: slide * 0.8,
     }} />
-    <div className="settlement" style={style}>
-      <Settlement first={first} second={second} />
-    </div>
+    <Laptop pose={{
+      x: 1226 + 1380 * (1 - slide), y: 584 - 400 * out, scale: 1.065,
+      yaw: -7 + 5 * ease({ time: t, start: 2.79, end: 4.27 }), pitch: 2, roll: -0.45,
+    }}>
+      <div className="settlement"><Settlement first={first} second={second} /></div>
+    </Laptop>
   </div>
 }
 
@@ -196,6 +181,5 @@ export function Film({ time: clock }: { time: number }) {
     {time >= 5.77 && time < 15.4 && <Books time={time} />}
     {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
     {time >= 26.55 && <End time={(time - 26.55) / rate} />}
-    <div className="draft-label">NOT FINAL · STAND-IN RECEIPT</div>
   </div>
 }
