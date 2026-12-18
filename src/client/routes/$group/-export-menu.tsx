@@ -13,8 +13,9 @@ export function ExportMenu({ group }: { group: string }) {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {/* The input shape, like the search field and the sort control beside it. */}
-        <Button title="Export" aria-label="Export" variant="outline" size="icon" className="rounded-xl border-input">
-          <Download className="h-4 w-4" />
+        <Button variant="outline" className="rounded-xl border-input">
+          <Download aria-hidden="true" className="h-4 w-4" />
+          Export
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>

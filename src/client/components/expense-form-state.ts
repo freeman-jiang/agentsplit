@@ -7,7 +7,7 @@ import { formatMinor, minor, minorOrNull, sumMinor, type Minor } from '~/shared/
 import { compareIds } from '~/shared/ids'
 import { apportion, parseWeight, preferredPayer, weightText } from '~/shared/split'
 import { CATEGORY, SPLIT_MODE_NAMES, SPLIT_MODES, type ExpenseKind, type Recurrence, type SplitMode } from '~/shared/vocabulary'
-import { todayUtc } from '~/shared/dates'
+import { localDate } from '~/client/dates'
 import type { FormDocument } from './expense-documents'
 import { money } from './money'
 
@@ -338,8 +338,8 @@ export function newExpenseState(data: { groupId: string | null; participants: re
     vendor: prefill.vendor ?? '',
     notes: '',
     categoryId: prefill.categoryId ?? CATEGORY.general,
-    // Today as a UTC calendar date, as the current expense form defaults (P-EXP-68).
-    expenseDate: prefill.date ?? todayUtc(),
+    // Today where the viewer is, as the payment form and the list's headings count it.
+    expenseDate: prefill.date ?? localDate(),
     currency: prefill.currencyCode ?? data.defaultCurrency,
     amount: prefill.amount ?? '',
     payerMode: 'one',
