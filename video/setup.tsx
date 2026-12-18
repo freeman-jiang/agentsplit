@@ -11,5 +11,6 @@ export function End({ time }: { time: number }) {
       opacity: enter.opacity,
       transform: `translate3d(0, ${settle * 166}px, 0) ${enter.transform} scale(${1 - 0.59 * settle})`,
     }}>agentsplit.net</div>
+    <aside style={rise({ time, start: 3.08 })}>made by agents for agents</aside>
   </div>
 }

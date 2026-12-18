@@ -104,6 +104,7 @@
 .end .brand-mark { height: 166px; width: 166px }
 .end p { font-size: 50px; letter-spacing: -.03em; color: #555; margin-top: 40px }
 .domain { position: absolute; top: 465px; width: 100%; font-size: 122px; line-height: 150px; font-weight: 550; letter-spacing: -.035em }
+.end aside { position: absolute; top: 889px; width: 100%; font-size: 34px; font-style: italic; color: #555 }
 
 .ledger, .dashboard { position: absolute; inset: 0; display: grid; align-items: center; padding-inline: 36px }
 .dashboard > div { border: none; padding: 0 }

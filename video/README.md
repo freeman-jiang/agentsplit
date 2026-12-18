@@ -22,7 +22,7 @@ The payment form validates both repayments. The film computes the new balances f
 
 ```sh
 direnv exec . nix shell --inputs-from . nixpkgs#ffmpeg -c \
-  timeout 600 bun video/render.ts /tmp/agentsplit-v1.9.mp4 0 31.25 60 2 --workers 4
+  timeout 600 bun video/render.ts /tmp/agentsplit-v1.10.mp4 0 31.25 60 2 --workers 4
 ```
 
 The arguments after the output path are start time in seconds, duration in seconds, frames per second and capture scale. Scale 2 captures 3840 × 2160 pixels. FFmpeg reduces each frame to 1920 × 1080 pixels before encoding the silent H.264 video.
