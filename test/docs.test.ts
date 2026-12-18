@@ -108,7 +108,7 @@ describe('the Privacy page', () => {
     { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud runs the server and its database.' },
     {
       service: 'Cloudflare',
-      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `hello@agentsplit.net`. Cloudflare uses network data to secure and improve its service.',
+      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `freeman@agentsplit.net`. Cloudflare uses network data to secure and improve its service.',
       onPage: 'Cloudflare carries every request and stores the receipt images. Cloudflare also forwards messages sent to our contact address. Cloudflare uses network data to secure and improve its service.',
     },
     { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'from Google or Apple sign-in' },

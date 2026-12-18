@@ -26,9 +26,12 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   await agreement.getByRole('link', { name: 'Terms of use' }).click()
   await expect(page).toHaveURL(/\/terms$/)
   await expect(page.getByRole('heading', { name: 'Terms of use' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'hello@agentsplit.net' }).first()).toHaveAttribute('href', 'mailto:hello@agentsplit.net')
+  const contact = page.getByRole('link', { name: 'freeman@agentsplit.net', exact: true })
+  await expect(contact).toHaveAttribute('href', 'mailto:freeman@agentsplit.net')
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click()
   await expect(page.getByRole('heading', { name: 'Privacy', exact: true })).toBeVisible()
+  await expect(contact).toHaveCount(2)
+  for (const link of await contact.all()) await expect(link).toHaveAttribute('href', 'mailto:freeman@agentsplit.net')
   await expect(page.getByText('We never sell your data or use it for ads.')).toBeVisible()
   for (const disclosure of [
     'We encrypt the Google and Apple sign-in tokens that we store.',
