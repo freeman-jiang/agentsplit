@@ -53,6 +53,40 @@ test('a visitor sees the agent setup collapsed by default on the landing page, w
   await expect(claude).toHaveJSProperty('open', false)
 })
 
+test('the home page links to the GitHub repository with the Octocat mark and lowercase agentsplit label', async ({ page }) => {
+  await page.goto('/')
+  const free = page.locator('#free')
+  const repoLink = free.getByRole('link', { name: 'agentsplit', exact: true })
+  await expect(repoLink).toBeVisible()
+  await expect(repoLink).toHaveAttribute('href', 'https://github.com/freeman-jiang/agentsplit')
+  await expect(repoLink).toHaveText('agentsplit')
+
+  const icon = repoLink.locator('svg')
+  await expect(icon).toHaveCount(1)
+  await expect(icon).toBeVisible()
+  await expect(icon).toHaveAttribute('aria-hidden', 'true')
+  await expect(icon).toHaveAttribute('fill', 'currentColor')
+  await expect(icon).toHaveAttribute('viewBox', '0 0 16 16')
+  await expect(icon.locator('path')).toHaveCount(1)
+
+  const iconMetrics = await repoLink.evaluate((el) => {
+    const svg = el.querySelector('svg')
+    if (!svg) return null
+    const rect = svg.getBoundingClientRect()
+    return {
+      linkColor: getComputedStyle(el).color,
+      iconFill: getComputedStyle(svg).fill,
+      width: rect.width,
+      height: rect.height,
+    }
+  })
+  expect(iconMetrics).not.toBeNull()
+  expect(iconMetrics?.iconFill).toBe(iconMetrics?.linkColor)
+  expect(iconMetrics?.width).toBe(16)
+  expect(iconMetrics?.height).toBe(16)
+  await expect(page.getByRole('link', { name: /see the code/i })).toHaveCount(0)
+})
+
 test('signed-in /agents keeps all three OAuth setup rows collapsed by default', async ({ page, context, baseURL }) => {
   await seedNewAccount(context, baseURL ?? '')
   await page.goto('/agents')
