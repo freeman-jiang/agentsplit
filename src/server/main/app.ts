@@ -12,7 +12,7 @@ import { REQUEST_ID_RESPONSE_HEADER } from '../../shared/ids'
 import { MCP_PATH } from '../../shared/mcp'
 import { AUTH_PATH, exportRouteOf, RECEIPTS_PATH, receiptUploadTokenOf, ROBOTS_PATH, RPC_PATH, SITEMAP_PATH } from '../../shared/paths'
 import { appleRevoker, appleSecretAgeProblem, type AppleSignIn } from '../auth/apple'
-import { createAuth, type Auth } from '../auth/auth'
+import { createAuth, isAllowedAuthPathname, type Auth } from '../auth/auth'
 import { httpReader } from '../auth/authenticate'
 import { METADATA_PATHS, protectedResourceMetadata } from '../auth/challenge'
 import { removeExpiredDpopProofs } from '../auth/oauth'
@@ -51,7 +51,8 @@ import { purgeDeletedReceipts } from '../storage'
 
 /** The largest body of each route that reads it whole. The largest RPC call, an expense with every field full, is well below its limit. */
 const RPC_BODY_BYTES = 1024 * 1024
-const AUTH_BODY_BYTES = 256 * 1024
+/** Better Auth and OAuth routes accept small JSON or form payloads, well under 16 KiB. */
+const AUTH_BODY_BYTES = 16 * 1024
 /** Maximum Effect RPC calls in one HTTP batch. The web client batches calls within 5 ms (at most ~10 per screen). */
 const MAX_RPC_BATCH = 32
 /** Client-side bound on the readiness SELECT 1 so a frozen database fails readiness cleanly. */
@@ -250,6 +251,7 @@ export function createApp(platform: Platform) {
     if (METADATA_PATHS.has(url.pathname)) return protectedResourceMetadata(request, baseUrl)
     // OAuth discovery: Better Auth serves the authorization-server metadata.
     if (url.pathname.startsWith(`${AUTH_PATH}/`) || url.pathname.startsWith('/.well-known/')) {
+      if (!isAllowedAuthPathname(url.pathname)) return jsonError({ status: 404, message: 'Not found' })
       return withBufferedBody(request, { maxBytes: AUTH_BODY_BYTES }, (whole) => authHandler(whole))
     }
     if (HEALTH_PATHS.has(url.pathname)) return url.pathname === LIVENESS_PATH ? livenessResponse() : readinessResponse(checkDatabase)

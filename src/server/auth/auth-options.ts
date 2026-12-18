@@ -60,6 +60,7 @@ export function authPlugins(config: {
     apiKey({
       defaultPrefix: 'agentsplit_',
       enableSessionForAPIKeys: false,
+      maximumNameLength: LIMITS.apiKeyNameMax,
       rateLimit: { enabled: true, timeWindow: 60_000, maxRequests: LIMITS.apiKeyRequestsPerMinute },
       keyExpiration: { defaultExpiresIn: null },
     }),
