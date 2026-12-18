@@ -7,9 +7,9 @@ export const bill = {
   restaurant: 'Dumpling Time',
   currency: 'USD',
   items: [
-    { id: 'you', dish: 'Noodles', price: '24.00' },
-    { id: 'sam', dish: 'Dumplings', price: '28.00' },
-    { id: 'alex', dish: 'Short ribs', price: '32.00' },
+    { id: 'you', name: 'You', dish: 'Noodles', price: '24.00' },
+    { id: 'sam', name: 'Sam', dish: 'Dumplings', price: '28.00' },
+    { id: 'alex', name: 'Alex', dish: 'Short ribs', price: '32.00' },
   ],
 } as const
 export const dinnerTitle = `Dinner at ${bill.restaurant}`
@@ -21,7 +21,7 @@ export const dinnerShares = resolveShares({
   participants: items.map(item => ({ participantId: item.id, weight: String(minorOf(item.price, currency)) })),
 })
 const [you, sam, alex] = items
-export const order = `I paid. Sam had ${sam.dish.toLowerCase()}, Alex had ${alex.dish.toLowerCase()}, I had ${you.dish.toLowerCase()}.`
+export const order = `I paid. Sam had ${sam.dish.toLowerCase()}, Alex had ${alex.dish.toLowerCase()} and I had ${you.dish.toLowerCase()}. Split it.`
 export const breakdown = items.map(item =>
-  `${item.dish} ${money(formatMinor({ amount: dinnerShares.get(item.id)!, currency }), currency)}`
+  `${item.name} ${money(formatMinor({ amount: dinnerShares.get(item.id)!, currency }), currency)}`
 ).join('   ·   ')
