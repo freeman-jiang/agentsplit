@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { AgentCard, TURNS } from '~/client/components/agent-demo'
 import { ease, phase, plane, rise, type Pose } from './motion'
 import { End } from './setup'
+import { Receipt } from './receipt'
 import { Dashboard, Ledger, Settlement, payments, split } from './ledger'
 import { dinnerTitle } from './dinner'
 import './film.css'
@@ -181,13 +182,19 @@ function Answer({ time: t }: { time: number }) {
   </div>
 }
 
-export function Film({ time }: { time: number }) {
+export function Film({ time: clock }: { time: number }) {
+  const time = 1.12 * (clock - 5.5) + 1.08
+  const enter = ease({ time: clock, start: 4.78, end: 5.5 })
   return <div className="film">
-    <div className="light" style={{ transform: `translateX(${-1.7 * time}%)` }} />
-    {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
-    {time < 9.16 && <Opening time={time} />}
-    {time >= 5.77 && time < 15.4 && <Books time={time} />}
-    {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
-    {time >= 26.55 && <End time={time - 26.55} />}
+    <div className="light" style={{ transform: `translateX(${-1.7 * clock}%)` }} />
+    {clock < 5.5 && <Receipt time={clock} />}
+    {enter > 0 && <div className="absolute inset-0" style={{ opacity: enter, transform: `translate3d(0,${840 * (1 - enter)}px,0)` }}>
+      {time >= 6.68 && time < 8.12 && <Transfer time={time} />}
+      {time < 9.16 && <Opening time={time} />}
+      {time >= 5.77 && time < 15.4 && <Books time={time} />}
+      {time >= 14.32 && time < 26.75 && <Answer time={time - 15.1} />}
+    </div>}
+    {time >= 26.55 && <End time={(time - 26.55) / 1.12} />}
+    {clock < 5.5 && <div className="draft-label">NOT FINAL · STAND-IN RECEIPT</div>}
   </div>
 }

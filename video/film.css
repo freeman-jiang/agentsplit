@@ -87,3 +87,17 @@
 
 .ledger { width: 610px }
 .dashboard { width: 674px }
+
+.receipt-scene { position: absolute; inset: 0 }
+.receipt-photo, .attachment { position: absolute; width: 306px; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 14px }
+.receipt-photo { box-shadow: 0 3px 8px #0002, 0 26px 38px -16px #0003 }
+.receipt-paper { height: 100%; padding: 54px 26px; background: #fffdf7; font-size: 21px }
+.receipt-paper b { display: block; margin-bottom: 42px; font-size: 27px }
+.receipt-paper > div { display: flex; justify-content: space-between; padding-block: 6px }
+.receipt-paper > div:last-child { margin-top: 20px; border-top: 1px dashed }
+.attachment { right: 18px; top: 46px; width: 56px; border: 1px solid #ddd; border-radius: 6px; transform-origin: top right }
+.attachment .receipt-paper { width: 306px; height: 408px; transform-origin: top left; transform: scale(.182) }
+.receipt-chat .ml-auto { margin-right: 54px }
+.receipt-chat figure > :nth-child(2) p { margin-top: 16px; opacity: var(--breakdown); white-space: pre-wrap; font-weight: 500; font-size: 17px }
+.draft-label { position: absolute; top: 36px; left: 36px; padding: 8px 16px; border-radius: 8px; background: #111; color: white; font: 500 24px/1.4 sans-serif }
+.end .terms { position: absolute; top: 659px; width: 100%; font-size: 36px; color: #555 }

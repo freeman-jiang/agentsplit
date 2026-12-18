@@ -1,4 +1,4 @@
-import { dinnerTitle } from './dinner'
+import { bill, dinnerAmount, dinnerShares, dinnerTitle } from './dinner'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -23,7 +23,7 @@ import { preferredPayer, resolveShares } from '~/shared/split'
 const GROUP = {
   slug: 'roommates',
   name: 'Roommates',
-  currency: 'USD' satisfies CurrencyCode,
+  currency: bill.currency,
 } as const
 
 const VIEWER_ID = 'you'
@@ -50,6 +50,7 @@ type DemoExpense = RowExpense & {
 
 type ExpenseSpec = {
   readonly currency?: CurrencyCode
+  readonly shares?: ReadonlyMap<string, Minor>
   readonly id: string
   readonly title: string
   readonly categoryId: number
@@ -64,7 +65,7 @@ function buildExpense(spec: ExpenseSpec): DemoExpense {
   const total = minorOf(spec.amount, currency)
   const payers = [{ participantId: spec.payerId, amount: total }]
   const participants = PARTICIPANTS.map((p) => ({ participantId: p.id, weight: '1' }))
-  const resolved = resolveShares({
+  const resolved = spec.shares ?? resolveShares({
     amount: total,
     mode: 'evenly',
     preferredParticipantId: preferredPayer(payers),
@@ -95,7 +96,8 @@ const NEW_EXPENSE = buildExpense({
   title: dinnerTitle,
   categoryId: 7,
   expenseDate: '2026-11-14',
-  amount: '84.00',
+  amount: dinnerAmount,
+  shares: dinnerShares,
   payerId: 'you',
   addedBy: 'You',
 })
@@ -185,22 +187,22 @@ cache.setQueryData(accountBalancesQuery.queryKey, {
   totals: viewerTotals(groups.flatMap(group => group.expenses)),
 })
 
-// The narration describes two equal repayments. Stop the render if a fixture edit changes that story.
+// Both other diners owe the payer. No other bill contributes to these debts.
 function describeSplit() {
   const { currency, settlements, balances } = summary
   const [first, second] = settlements
   const viewer = balances.find(row => row.participantId === VIEWER_ID)
-  if (!viewer || !first || !second || settlements.length !== 2 || first.amount !== second.amount ||
+  if (!viewer || !first || !second || settlements.length !== 2 ||
     first.to !== VIEWER_ID || second.to !== VIEWER_ID || computeCurrencyBalances(EARLIER_EXPENSES).settlements.length) {
-    throw new Error('The film needs two equal payments to the dinner payer and no previous debt.')
+    throw new Error('The film needs two payments to the dinner payer and no previous debt.')
   }
-  const names = [NAMES.get(first.from), NAMES.get(second.from)].join(' and ')
+  const answer = settlements.map(row => `${NAMES.get(row.from)} owes you ${money(row.amount, currency)}`).join(' and ')
   const result = [...balances.filter(row => row !== viewer), viewer].map(({ participantId, net }) =>
     `${NAMES.get(participantId)} ${net.startsWith('-') ? '' : '+'}${money(net, currency)}`
   ).join(' · ')
   return {
     result,
-    answer: `${names} each owe you ${money(first.amount, currency)}.`,
+    answer: `${answer}.`,
     total: money(NEW_EXPENSE.amount, currency),
   }
 }
@@ -383,8 +385,12 @@ export function Settlement({ first, second }: { first: number; second: number })
     ? countDown({ before: sam.remaining, after: alex.remaining, progress: second })
     : countDown({ before: summary, after: sam.remaining, progress: first })
   const suggestions = Math.max(0, 1 - 2 * first)
+  const credit = (statement: typeof current) => Number(statement.balances.find(row => row.participantId === VIEWER_ID)!.net)
+  const scale = credit(current) / credit(summary)
   return <DemoRouter>
-    <BalancesCard currencies={[current]} names={NAMES} />
+    <div style={{ '--remaining': scale } as React.CSSProperties}>
+      <BalancesCard currencies={[current]} names={NAMES} />
+    </div>
     {suggestions > 0 && <div className="suggestions" style={{ opacity: suggestions, transform: `translateY(${24 * (1 - suggestions)}px)` }}>
       <SuggestedPayments currencies={[summary]} names={NAMES} group={GROUP.slug} viewer={VIEWER_ID} />
     </div>}

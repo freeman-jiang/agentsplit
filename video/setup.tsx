@@ -7,6 +7,7 @@ export function End({ time }: { time: number }) {
   return <div className="end">
     <div style={rise({ time, start: 1.61, duration: 0.7 })}><Brand /></div>
     <p style={rise({ time, start: 1.87 })}>Split expenses using your agent.</p>
+    <div className="terms" style={rise({ time, start: 2.16 })}>Free forever</div>
     <div className="domain" style={{
       opacity: enter.opacity,
       transform: `translate3d(0, ${settle * 239}px, 0) ${enter.transform} scale(${1 - 0.69 * settle})`,
