@@ -6,6 +6,7 @@ import { BalancesCard } from '~/client/components/balance/balances-card'
 import { SuggestedPayments } from '~/client/components/balance/settlements'
 import { attributionLine, type RowExpense } from '~/client/components/expense-row/figures'
 import { ExpenseRow } from '~/client/components/expense-row/row'
+import { money } from '~/client/components/money'
 import { labelsOf } from '~/client/components/people'
 import { editorLink } from '~/client/editor-link'
 import { groupByDate } from '~/client/routes/$group/-date-groups'
@@ -14,7 +15,6 @@ import type { CurrencyCode } from '~/shared/currencies'
 import { computeBalances, suggestSettlements } from '~/shared/balances'
 import { formatMinor, minorOf, type Minor } from '~/shared/minor'
 import { preferredPayer, resolveShares } from '~/shared/split'
-import type { ExpenseKind, SplitMode } from '~/shared/vocabulary'
 
 const GROUP = {
   slug: 'roommates',
@@ -46,15 +46,11 @@ type DemoExpense = RowExpense & {
 
 type ExpenseSpec = {
   readonly id: string
-  readonly kind?: ExpenseKind
   readonly title: string
-  readonly vendor?: string | null
   readonly categoryId: number
   readonly expenseDate: string
   readonly amount: string
   readonly payerId: string
-  readonly splitMode: SplitMode
-  readonly weights?: ReadonlyArray<{ readonly participantId: string; readonly weight: string }>
   readonly addedBy: string
 }
 
@@ -62,18 +58,18 @@ function buildExpense(spec: ExpenseSpec): DemoExpense {
   const currency = GROUP.currency
   const total = minorOf(spec.amount, currency)
   const payers = [{ participantId: spec.payerId, amount: total }]
-  const participants = spec.weights ?? PARTICIPANTS.map((p) => ({ participantId: p.id, weight: '1' }))
+  const participants = PARTICIPANTS.map((p) => ({ participantId: p.id, weight: '1' }))
   const resolved = resolveShares({
     amount: total,
-    mode: spec.splitMode,
+    mode: 'evenly',
     preferredParticipantId: preferredPayer(payers),
     participants,
   })
   return {
     id: spec.id,
-    kind: spec.kind ?? 'expense',
+    kind: 'expense',
     title: spec.title,
-    vendor: spec.vendor ?? null,
+    vendor: null,
     categoryId: spec.categoryId,
     expenseDate: spec.expenseDate,
     currency,
@@ -96,26 +92,19 @@ const NEW_EXPENSE = buildExpense({
   expenseDate: '2026-11-14',
   amount: '84.00',
   payerId: 'you',
-  splitMode: 'evenly',
   addedBy: 'You',
 })
 
-// Earlier expenses net to zero for every person:
-// You: +66 - 22 - 24 - 20 = 0, Sam: +72 - 28 - 24 - 20 = 0, Alex: +60 - 16 - 24 - 20 = 0.
+// Each roommate paid one bill and owes one third of all three.
+const earlierAmount = '66.00'
 const EARLIER_EXPENSES: readonly DemoExpense[] = [
   buildExpense({
     id: 'exp-costco',
     title: 'Costco run',
     categoryId: 9,
     expenseDate: '2026-11-12',
-    amount: '66.00',
+    amount: earlierAmount,
     payerId: 'you',
-    splitMode: 'amount',
-    weights: [
-      { participantId: 'you', weight: minorOf('22.00', GROUP.currency).toString() },
-      { participantId: 'sam', weight: minorOf('28.00', GROUP.currency).toString() },
-      { participantId: 'alex', weight: minorOf('16.00', GROUP.currency).toString() },
-    ],
     addedBy: 'You',
   }),
   buildExpense({
@@ -123,9 +112,8 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     title: 'Trader Joe’s',
     categoryId: 9,
     expenseDate: '2026-11-10',
-    amount: '72.00',
+    amount: earlierAmount,
     payerId: 'sam',
-    splitMode: 'evenly',
     addedBy: 'Sam',
   }),
   buildExpense({
@@ -133,9 +121,8 @@ const EARLIER_EXPENSES: readonly DemoExpense[] = [
     title: 'Internet',
     categoryId: 41,
     expenseDate: '2026-11-08',
-    amount: '60.00',
+    amount: earlierAmount,
     payerId: 'alex',
-    splitMode: 'evenly',
     addedBy: 'Alex',
   }),
 ]
@@ -158,7 +145,31 @@ function computeCurrencyBalances(expenses: readonly DemoExpense[]): typeof Curre
   return { currency, balances, settlements }
 }
 
-const CURRENCIES: ReadonlyArray<typeof CurrencyBalances.Type> = [computeCurrencyBalances(ALL_EXPENSES)]
+const summary = computeCurrencyBalances(ALL_EXPENSES)
+const CURRENCIES = [summary]
+
+// The narration describes two equal repayments. Stop the render if a fixture edit changes that story.
+function describeSplit() {
+  const { currency, settlements, balances } = summary
+  const [first, second] = settlements
+  const viewer = balances.find(row => row.participantId === VIEWER_ID)
+  if (!viewer || !first || !second || settlements.length !== 2 || first.amount !== second.amount ||
+    first.to !== VIEWER_ID || second.to !== VIEWER_ID || computeCurrencyBalances(EARLIER_EXPENSES).settlements.length) {
+    throw new Error('The film needs two equal payments to the dinner payer and no previous debt.')
+  }
+  const names = [NAMES.get(first.from), NAMES.get(second.from)].join(' and ')
+  const result = [...balances.filter(row => row !== viewer), viewer].map(({ participantId, net }) =>
+    `${NAMES.get(participantId)} ${net.startsWith('-') ? '' : '+'}${money(net, currency)}`
+  ).join(' · ')
+  return {
+    result,
+    answer: `${names} each owe you ${money(first.amount, currency)}.`,
+    credit: money(viewer.net, currency),
+    total: money(NEW_EXPENSE.amount, currency),
+  }
+}
+
+export const split = describeSplit()
 
 // Static memory router so real <Link> elements in ExpenseRow and SuggestedPayments resolve hrefs without navigation or requests.
 const rootRoute = createRootRoute()

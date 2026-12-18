@@ -2,7 +2,7 @@
 
 The film uses the web components with a synthetic group. The clock in `film.tsx` sets each frame in seconds. The landing page keeps its own timer.
 
-The dinner costs $84. Each of the three people owes a $28 share. The payer gets $56 back. Earlier expenses cancel each other out.
+The dinner costs $84. Each of the three people owes a $28 share. The payer gets $56 back. Each person paid one earlier bill of $66. Each owes $22 on each bill, so the earlier balances are zero.
 
 ## Render
 
@@ -12,7 +12,7 @@ The dinner costs $84. Each of the three people owes a $28 share. The payer gets 
 
 ```sh
 direnv exec . nix shell --inputs-from . nixpkgs#ffmpeg -c \
-  timeout 600 bun video/render.ts /tmp/agentsplit-dumpling-time-v1.mp4 0 30 60 2 --workers 4
+  timeout 600 bun video/render.ts /tmp/agentsplit-dumpling-time-v1.1.mp4 0 30 60 2 --workers 4
 ```
 
 The arguments after the output path are start time in seconds, duration in seconds, frames per second and capture scale. Scale 2 captures 3840 × 2160 pixels. FFmpeg reduces each frame to 1920 × 1080 pixels before encoding the silent H.264 video.

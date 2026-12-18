@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { AgentCard, TURNS } from '~/client/components/agent-demo'
 import { ease, phase, plane, rise, type Pose } from './motion'
 import { Setup, End } from './setup'
-import { Balances, Ledger, Payments } from './ledger'
+import { Balances, Ledger, Payments, split } from './ledger'
 import { dinnerTitle } from './dinner'
 import './film.css'
 
@@ -25,16 +25,16 @@ function script() {
     throw new Error('The landing demo no longer matches the film.')
   }
   return {
-    dinner: { ask: 'Add dinner at Dumpling Time, $84. I paid, split it with Sam and Alex.' },
+    dinner: { ask: `Add dinner at Dumpling Time, ${split.total.replace(/\.00$/, '')}. I paid, split it with Sam and Alex.` },
     question, groups, balances,
-    save: { ...save, args: `${dinnerTitle} · $84.00 · split evenly` },
+    save: { ...save, args: `${dinnerTitle} · ${split.total} · split evenly` },
   }
 }
 
 const { dinner, question, groups, save, balances } = script()
 const receipt: Item[] = [
   { ...save, kind: 'tool', id: 4, done: true },
-  { kind: 'answer', id: 5, text: `Added ${dinnerTitle} for $84.00. Sam and Alex each owe you $28.00.`, words: Infinity },
+  { kind: 'answer', id: 5, text: `Added ${dinnerTitle} for ${split.total}. ${split.answer}`, words: Infinity },
 ]
 
 function conversation({ time: t, followUp }: { time: number; followUp: boolean }): Chat {
@@ -47,8 +47,8 @@ function conversation({ time: t, followUp }: { time: number; followUp: boolean }
   items.push({ kind: 'ask', id: 0, text: turn.ask })
   if (elapsed < 0.57) items.push({ kind: 'thinking', id: 1 })
   else if (followUp) {
-    items.push({ ...balances, kind: 'tool', id: 2, result: 'Sam −$28.00 · Alex −$28.00 · You +$56.00', done: elapsed >= 1.28 })
-    if (elapsed >= 1.48) items.push({ kind: 'answer', id: 3, text: 'Sam and Alex each owe you $28.00.', words: Math.floor((elapsed - 1.48) * 10) })
+    items.push({ ...balances, kind: 'tool', id: 2, result: split.result, done: elapsed >= 1.28 })
+    if (elapsed >= 1.48) items.push({ kind: 'answer', id: 3, text: split.answer, words: Math.floor((elapsed - 1.48) * 10) })
   } else {
     items.push({ ...groups, kind: 'tool', id: 2, done: elapsed >= 1.4 })
     if (elapsed >= 1.75) items.push({ ...save, kind: 'tool', id: 3, done: elapsed >= 2.75 })
@@ -129,7 +129,7 @@ function Books({ time: t }: { time: number }) {
     {t >= 10.86 && <>
       <Title time={t} start={11.48} end={14.95}>
         <span className="credit">You get back</span><br />
-        <span className="num text-owed" style={{ opacity: ease({ time: t, start: 12.18, end: 12.83 }) }}>$56.00</span>
+        <span className="num text-owed" style={{ opacity: ease({ time: t, start: 12.18, end: 12.83 }) }}>{split.credit}</span>
       </Title>
       <div className="plane balances" style={style}><Balances /></div>
     </>}
