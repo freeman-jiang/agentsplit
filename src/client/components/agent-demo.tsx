@@ -15,7 +15,7 @@ type Turn = {
   readonly answer: string
 }
 
-const TURNS: ReadonlyArray<Turn> = [
+export const TURNS: ReadonlyArray<Turn> = [
   {
     ask: 'Add dinner at Nopa, $84. I paid, split it with Sam and Alex.',
     tools: [
@@ -178,7 +178,10 @@ function Row({ item }: { item: Item }) {
 
 /** A made-up chat in which an agent works with AgentSplit's MCP tools. */
 export function AgentDemo() {
-  const chat = usePlayer()
+  return <AgentCard chat={usePlayer()} />
+}
+
+export function AgentCard({ chat }: { chat: Chat }) {
   // A long request scrolls the input, as a real one does, so the newest letters stay in view.
   const input = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
