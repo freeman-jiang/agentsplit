@@ -10,17 +10,18 @@ const failed = (provider: SignInProvider) => `Could not start ${SIGN_IN_PROVIDER
 
 /**
  * Google's 2026 standard color gradient "G" (from Google's Sign in with Google
- * branding assets), rendered with pure SVG linear gradients and per-instance
- * IDs so it renders cleanly across browsers without foreignObject. The shared
- * white button (BUTTON) frames it with the approved label "Continue with Google".
+ * branding assets), rendered with full-coverage SVG radial gradients and
+ * per-instance IDs so it renders cleanly across browsers without foreignObject
+ * or polygon seams. The shared white button (BUTTON) frames it with the
+ * approved label "Continue with Google".
  */
 function GoogleMark() {
   const id = useId()
   const maskId = `${id}-m`
-  const topId = `${id}-t`
-  const leftId = `${id}-l`
-  const bottomId = `${id}-b`
-  const rightId = `${id}-r`
+  const redId = `${id}-r`
+  const greenId = `${id}-g`
+  const yellowId = `${id}-y`
+  const blueId = `${id}-b`
   return (
     <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4.5 shrink-0">
       <defs>
@@ -30,34 +31,37 @@ function GoogleMark() {
             d="M19.3987 8.1814H9.9849V12.0445H15.3598C15.1286 13.294 14.4294 14.3596 13.3676 15.0712C12.4746 15.6716 11.3266 16.0211 9.9849 16.0211C7.3864 16.0211 5.1823 14.2666 4.3947 11.9004C4.1952 11.2989 4.0853 10.6599 4.0853 9.9983C4.0853 9.3367 4.1952 8.6966 4.3947 8.0962C5.1823 5.7311 7.3864 3.9755 9.9849 3.9755C11.4524 3.9755 12.767 4.4816 13.8039 5.4713L16.6653 2.6057C14.936 0.9908 12.6786 0 9.9849 0C6.0832 0 2.705 2.2414 1.0618 5.5076C0.383 6.8592 0 8.3834 0 9.9994C0 11.6155 0.383 13.1396 1.0618 14.4913C2.705 17.7597 6.0832 20 9.9849 20C12.6797 20 14.9485 19.1137 16.6018 17.5861C18.4887 15.8452 19.5732 13.2702 19.5732 10.2275C19.5732 9.5182 19.5131 8.835 19.3987 8.1825V8.1814Z"
           />
         </mask>
-        <linearGradient id={topId} x1="15.5" y1="2.2" x2="1.8" y2="5.4" gradientUnits="userSpaceOnUse">
+        <radialGradient id={redId} cx="11.0" cy="-0.4" r="11.4" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FF4641" />
-          <stop offset="68%" stopColor="#FF4641" />
-          <stop offset="100%" stopColor="#FF6A2B" />
-        </linearGradient>
-        <linearGradient id={leftId} x1="1.8" y1="5.4" x2="2.8" y2="15.6" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FF6A2B" />
-          <stop offset="28%" stopColor="#FFCC00" />
-          <stop offset="66%" stopColor="#FFD314" />
-          <stop offset="100%" stopColor="#6CC400" />
-        </linearGradient>
-        <linearGradient id={bottomId} x1="2.8" y1="15.6" x2="15.2" y2="17.6" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#6CC400" />
-          <stop offset="28%" stopColor="#0EBC5F" />
-          <stop offset="72%" stopColor="#0EBC5F" />
-          <stop offset="100%" stopColor="#00A5B7" />
-        </linearGradient>
-        <linearGradient id={rightId} x1="15.2" y1="17.6" x2="17.0" y2="11.2" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#00A5B7" />
-          <stop offset="36%" stopColor="#3186FF" />
-          <stop offset="100%" stopColor="#3186FF" />
-        </linearGradient>
+          <stop offset="56%" stopColor="#FF4641" />
+          <stop offset="78%" stopColor="#FF6A2B" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#FF6A2B" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={greenId} cx="8.0" cy="19.8" r="10.8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0EBC5F" />
+          <stop offset="50%" stopColor="#0EBC5F" />
+          <stop offset="76%" stopColor="#00A5B7" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="#00A5B7" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={yellowId} cx="0.6" cy="10.8" r="9.4" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFD314" />
+          <stop offset="48%" stopColor="#FFCC00" />
+          <stop offset="76%" stopColor="#FFCC00" stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#FFCC00" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={blueId} cx="16.4" cy="11.8" r="6.8" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3186FF" />
+          <stop offset="70%" stopColor="#3186FF" />
+          <stop offset="100%" stopColor="#3186FF" stopOpacity="0" />
+        </radialGradient>
       </defs>
       <g mask={`url(#${maskId})`}>
-        <path fill={`url(#${topId})`} d="M0 0H20V8.2H10L0 5.4Z" />
-        <path fill={`url(#${leftId})`} d="M0 5.3L10 10L2.8 15.7L0 17.5Z" />
-        <path fill={`url(#${bottomId})`} d="M2.7 15.5L10 10L15.3 17.7L16.5 20H0V15.5Z" />
-        <path fill={`url(#${rightId})`} d="M9.8 8.0H20V20H15.2L10 10Z" />
+        <rect width="20" height="20" fill="#3186FF" />
+        <rect width="20" height="20" fill={`url(#${redId})`} />
+        <rect width="20" height="20" fill={`url(#${greenId})`} />
+        <rect width="20" height="20" fill={`url(#${yellowId})`} />
+        <rect width="20" height="20" fill={`url(#${blueId})`} />
+        <rect x="9.5" y="7.8" width="10.5" height="4.8" fill="#3186FF" />
       </g>
     </svg>
   )
