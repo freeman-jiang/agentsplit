@@ -238,6 +238,7 @@ export const exportGroup = defineTool({
   input: Schema.Struct({ groupId: IdInput, format: optional(FileExportFormatSchema.annotate({ default: 'json' })) }),
   strict: [''],
   output: Schema.Struct({ filename: Schema.String, contentType: Schema.String, content: Schema.String }),
-  run: ({ db, principal }, input) => exports.exportFile(db, { principal, groupId: input.groupId, format: input.format ?? 'json' }),
+  run: ({ db, principal, downloads }, input) =>
+    downloads.run({ kind: 'export', userId: principal.userId }, () => exports.exportFile(db, { principal, groupId: input.groupId, format: input.format ?? 'json' })),
 })
 

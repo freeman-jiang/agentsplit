@@ -12,6 +12,7 @@ import type { Reader } from './auth/authenticate'
 import { storageUnavailable, type Bucket, type StoredObject } from './bucket'
 import { withBufferedBody } from './core/body'
 import type { Db } from './core/db'
+import { ARCHIVE_MAX_BYTES, downloadLimitResponse, type DownloadLimiter } from './download-limits'
 import { contentDisposition } from './headers'
 import { domainErrorResponse, jsonError } from './core/errors'
 import { storeUpload } from './receipt-uploads'
@@ -155,45 +156,74 @@ export async function downloadReceiptArchive(data: {
   group: string
   /** The caller (httpReader), read on the archive's connection. */
   readerOf: (db: Db) => Promise<Reader>
+  downloads?: DownloadLimiter
+  maxBytes?: number
 }): Promise<Response> {
-  const prepared = await data.withDb(async (db): Promise<Response | Awaited<ReturnType<typeof receiptArchive>>> => {
+  const maxBytes = data.maxBytes ?? ARCHIVE_MAX_BYTES
+  const prepared = await data.withDb(async (db): Promise<Response | { archive: Awaited<ReturnType<typeof receiptArchive>>; release: () => void }> => {
     const reader = await data.readerOf(db)
     if ('response' in reader) return reader.response
+    const acquired = data.downloads?.acquire({ kind: 'archive', userId: reader.principal.userId })
+    if (acquired && !acquired.ok) return downloadLimitResponse(acquired)
+    const release = acquired?.ok ? acquired.release : () => undefined
     try {
-      return await receiptArchive(db, { principal: reader.principal, groupId: data.group })
+      const archive = await receiptArchive(db, { principal: reader.principal, groupId: data.group, maxBytes })
+      return { archive, release }
     } catch (error) {
+      release()
       return domainErrorResponse(error)
     }
   })
   if (prepared instanceof Response) return prepared
-  const archive = prepared
+  const { archive, release } = prepared
   const { bucket } = data
   async function* files(): AsyncGenerator<ZipEntry | null> {
-    const missing: string[] = []
-    const unreadable: string[] = []
-    for (const entry of archive.entries) {
-      let bytes: Uint8Array | null
-      try {
-        const object = await bucket.get(entry.key)
-        bytes = object ? await object.bytes() : null
-      } catch (error) {
-        console.error('Reading a receipt for the ZIP download failed', { key: entry.key }, error)
-        unreadable.push(entry.name)
-        yield null
-        continue
+    try {
+      const missing: string[] = []
+      const unreadable: string[] = []
+      const omitted: string[] = []
+      let streamedBytes = 0
+      for (const entry of archive.entries) {
+        let bytes: Uint8Array | null
+        try {
+          const object = await bucket.get(entry.key)
+          if (!object) {
+            bytes = null
+          } else if (streamedBytes + object.size > maxBytes) {
+            omitted.push(entry.name)
+            yield null
+            continue
+          } else {
+            bytes = await object.bytes()
+          }
+        } catch (error) {
+          console.error('Reading a receipt for the ZIP download failed', { key: entry.key }, error)
+          unreadable.push(entry.name)
+          yield null
+          continue
+        }
+        if (!bytes) {
+          missing.push(entry.name)
+          yield null
+          continue
+        }
+        if (streamedBytes + bytes.byteLength > maxBytes) {
+          omitted.push(entry.name)
+          yield null
+          continue
+        }
+        streamedBytes += bytes.byteLength
+        yield { name: entry.name, time: entry.time, bytes }
       }
-      if (!bytes) {
-        missing.push(entry.name)
-        yield null
-        continue
-      }
-      yield { name: entry.name, time: entry.time, bytes }
+      const sections = [
+        missing.length ? `These receipts were not found in storage:\n${missing.join('\n')}\n` : '',
+        unreadable.length ? `These receipts could not be read from storage. Download the file again later:\n${unreadable.join('\n')}\n` : '',
+        omitted.length ? `These receipts were omitted because the archive reached the download size limit:\n${omitted.join('\n')}\n` : '',
+      ].filter(Boolean)
+      if (sections.length) yield { name: 'MISSING.txt', time: new Date(), bytes: new TextEncoder().encode(sections.join('\n')) }
+    } finally {
+      release()
     }
-    const sections = [
-      missing.length ? `These receipts were not found in storage:\n${missing.join('\n')}\n` : '',
-      unreadable.length ? `These receipts could not be read from storage. Download the file again later:\n${unreadable.join('\n')}\n` : '',
-    ].filter(Boolean)
-    if (sections.length) yield { name: 'MISSING.txt', time: new Date(), bytes: new TextEncoder().encode(sections.join('\n')) }
   }
   return new Response(zipStream(files()), {
     headers: {

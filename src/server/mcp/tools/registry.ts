@@ -8,6 +8,7 @@ import type { McpToolName } from '../../../shared/mcp'
 import type { Bucket } from '../../bucket'
 import type { AfterCommit, CallError } from '../../calls'
 import type { Db } from '../../core/db'
+import type { DownloadLimiter } from '../../download-limits'
 import type { McpPrincipal } from '../../auth/authenticate'
 
 export type ToolContext = {
@@ -16,6 +17,8 @@ export type ToolContext = {
   readonly baseUrl: string
   /** The receipts bucket, for upload attachment. */
   readonly bucket: Bucket
+  /** Concurrency and rate limiter for heavy exports. */
+  readonly downloads: DownloadLimiter
   /** Work for after a write tool's transaction commits, such as removing deleted receipts from storage. */
   readonly afterCommit: AfterCommit
 }

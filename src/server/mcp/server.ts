@@ -3,6 +3,7 @@
 import { McpServer, type StandardSchemaWithJSON, type Tool } from '@modelcontextprotocol/server'
 import { Result } from 'effect'
 import type { Bucket } from '../bucket'
+import type { DownloadLimiter } from '../download-limits'
 import type { McpPrincipal } from '../auth/authenticate'
 import { assertOAuthWrite } from '../auth/oauth-connections'
 import { OAUTH_READ_SCOPE, OAUTH_WRITE_SCOPE } from '../../shared/account'
@@ -76,8 +77,8 @@ const readOnly: AfterCommit = () => {
 
 const REGISTERED = MCP_TOOLS.map((tool) => ({ tool, input: inputOf(tool), output: outputOf(tool) }))
 
-/** What every tool call of the process shares: the app's URL for links, and the receipts bucket. */
-export type McpSettings = { readonly baseUrl: string; readonly bucket: Bucket }
+/** What every tool call of the process shares: the app's URL for links, the receipts bucket, and the download limiter. */
+export type McpSettings = { readonly baseUrl: string; readonly bucket: Bucket; readonly downloads: DownloadLimiter }
 
 export function createServer(data: { withDb: WithDb; principal: McpPrincipal; settings: McpSettings }): McpServer {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS })

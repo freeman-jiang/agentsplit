@@ -25,6 +25,7 @@ import { clientCensus } from '../clients'
 import { withBufferedBody } from '../core/body'
 import type { AppSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
+import { createDownloadLimiter, type DownloadLimiter } from '../download-limits'
 import { downloadExport } from '../export-routes'
 import { groupRedirect, idPathOf } from '../group-urls'
 import { AccountHandlers } from '../handlers/account'
@@ -46,7 +47,7 @@ import { HEALTH_PATHS, LIVENESS_PATH, livenessResponse, readinessResponse, robot
 import { downloadReceipt, downloadReceiptArchive, putUpload, uploadReceipt } from '../receipt-routes'
 import { removeStaleUploads } from '../receipt-uploads'
 import { materializeDue } from '../recurring'
-import { Api, AppConfig, AuthMiddlewareLive, Clients, ReceiptBucket, RpcRequest, SignIn } from '../rpc'
+import { Api, AppConfig, AuthMiddlewareLive, Clients, Downloads, ReceiptBucket, RpcRequest, SignIn } from '../rpc'
 import { purgeDeletedReceipts } from '../storage'
 
 /** The largest body of each route that reads it whole. The largest RPC call, an expense with every field full, is well below its limit. */
@@ -71,12 +72,15 @@ export type Platform = {
   readonly apple: AppleSignIn | null
   /** The supported iPhone builds; IOS_BUILDS unless a test sets others. */
   readonly iosBuilds?: Builds
+  /** Concurrency and rate limiter for heavy exports and receipt ZIP downloads; defaults to a per-app limiter. */
+  readonly downloads?: DownloadLimiter
 }
 
 export function createApp(platform: Platform) {
   const { config, bucket, apple } = platform
   const { baseUrl, secret } = config
-  const mcpSettings: McpSettings = { baseUrl, bucket }
+  const downloads = platform.downloads ?? createDownloadLimiter()
+  const mcpSettings: McpSettings = { baseUrl, bucket, downloads }
   const { receiptDownloads } = config
   const documents = documentHeaders({ receiptOrigin: receiptDownloads.mode === 'redirect' ? receiptDownloads.origin : undefined })
   /** A response of a route that keeps the document headers, though it may not be HTML: a static file or a receipt route. */
@@ -101,6 +105,7 @@ export function createApp(platform: Platform) {
       Layer.provide(Layer.succeed(AppConfig, { baseUrl, secret })),
       Layer.provide(Layer.succeed(Clients, { builds: iosBuilds, census })),
       Layer.provide(Layer.succeed(ReceiptBucket, bucket)),
+      Layer.provide(Layer.succeed(Downloads, downloads)),
       Layer.provide(
         Layer.succeed(SignIn, {
           providers: apple ? ['google', 'apple'] : ['google'],
@@ -268,8 +273,8 @@ export function createApp(platform: Platform) {
     if (download) {
       const { group, format } = download
       const reader = readerOf({ request, signIn: 'Sign in required' })
-      if (format === 'receipts') return asDocument(downloadReceiptArchive({ withDb, bucket, group, readerOf: reader }))
-      return withConnection(request, async (db) => downloadExport({ db, reader: await reader(db), group, format }), 'private, no-store')
+      if (format === 'receipts') return asDocument(downloadReceiptArchive({ withDb, bucket, group, readerOf: reader, downloads }))
+      return withConnection(request, async (db) => downloadExport({ db, reader: await reader(db), group, format, downloads }), 'private, no-store')
     }
     // The current app's presigned upload route is gone for good (P-RECEIPT-28).
     if (url.pathname === '/api/s3-upload') return jsonError({ status: 410, message: 'Use the authenticated receipt upload flow' })
