@@ -105,13 +105,13 @@ describe('the Privacy page', () => {
 
   /** Each row of PRIVACY.md's Processors table, as service and duty, and the words that state it on the page. */
   const PROCESSORS: { service: string; duty: string; onPage: string }[] = [
-    { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud runs the server and its database.' },
+    { service: 'Google Cloud', duty: 'Runs the host and its database.', onPage: 'Google Cloud hosts the service and its database.' },
     {
       service: 'Cloudflare',
-      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `freeman@agentsplit.net`. Cloudflare uses network data to secure and improve its service.',
-      onPage: 'Cloudflare carries every request and stores the receipt images. Cloudflare also forwards messages sent to our contact address. Cloudflare uses network data to secure and improve its service.',
+      duty: 'Carries every request (Tunnel, TLS at its edge), stores the receipt images (R2), and forwards mail to `freeman@agentsplit.net`.',
+      onPage: 'Cloudflare routes traffic, stores receipt images and forwards contact email.',
     },
-    { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'from Google or Apple sign-in' },
+    { service: 'Google sign-in', duty: 'Authenticates people with `openid`, `email` and `profile`.', onPage: 'Google and Apple provide sign-in.' },
     {
       service: 'Sign in with Apple',
       duty: 'Authenticates people with `name` and `email`. AgentSplit asks it to revoke the sign-in when the account is deleted.',
@@ -131,22 +131,22 @@ describe('the Privacy page', () => {
   /** Each disclosure as PRIVACY.md states it in one section, and as the page states it, in full. */
   const DISCLOSURES: { what: string; heading: string; inProfile: string[]; onPage: string[] }[] = [
     {
-      what: 'which contact details an invitation stores',
-      heading: 'What is stored',
-      inProfile: ['invitations (participant name, email, hashed token, expiry)'],
-      onPage: ['Invitations can keep your name and email address.'],
+      what: 'that processors protect the data under their data processing terms',
+      heading: 'Processors',
+      inProfile: ['Google Cloud and Cloudflare protect this data under their data processing terms.'],
+      onPage: ['Both protect this data under their data processing terms.'],
     },
     {
-      what: 'where contact details can remain after deletion',
+      what: 'how long active account data is kept and where contact details can remain after deletion',
       heading: 'Retention',
       inProfile: [
+        'Account data is kept until the account is deleted.',
         'Invitations keep the name and email address supplied by the inviter.',
         'Ungrouped expenses keep participant email addresses.',
-        'A saved response to another member’s request can still include these details.',
       ],
       onPage: [
-        'Invitations can keep your name and email address. Ungrouped expenses keep participant email addresses.',
-        'Another member who retries a request can get a saved response with your earlier details.',
+        'We keep your account data until you delete your account.',
+        'Balances show you as “Deleted person”, but some records and exports, such as activity history, invitations and ungrouped expenses, can still contain your earlier name or email address.',
       ],
     },
     {
@@ -168,7 +168,7 @@ describe('the Privacy page', () => {
         'Expenses, payers, shares, receipts and the history stay, so the other members\' balances do not change, and balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
       ],
       onPage: [
-        'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct. Balances show you as “Deleted person”, but other members can still see your original name in some activity records and exports.',
+        'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct.',
       ],
     },
     {
@@ -187,25 +187,15 @@ describe('the Privacy page', () => {
       onPage: ['Members of your groups see your name, email address and what you add to those groups.'],
     },
     {
-      what: 'the network details of sessions and sign-in counters',
+      what: 'the network details of sessions and abuse limits',
       heading: 'What is stored',
       inProfile: [
         'sessions, each with the IP address (for IPv6, its network prefix) and user agent of the request that started it, when available.',
         "Per IP address (for IPv6, its network prefix) and route: Better Auth's counters for sign-in",
       ],
       onPage: [
-        'With each session we record your IP address or network prefix and browser or app details, when available.',
-        'the server counts sign-in requests per IP address or network prefix to limit abuse.',
-      ],
-    },
-    {
-      what: 'the hourly app-version request counts',
-      heading: 'External services and browser',
-      inProfile: [
-        'Each hour, the server logs counts of signed-in requests by app version without account or device IDs.',
-      ],
-      onPage: [
-        'Each hour, the server logs counts of signed-in requests by app version without account or device IDs.',
+        'With each session we record your IP address and browser or app details, when available.',
+        'we use IP addresses to limit abuse.',
       ],
     },
   ]
@@ -213,6 +203,41 @@ describe('the Privacy page', () => {
   it.each(DISCLOSURES)('states $what, as PRIVACY.md does', ({ heading, inProfile, onPage }) => {
     for (const sentence of inProfile) expect(section(heading)).toContain(sentence)
     for (const sentence of onPage) expect(page).toContain(sentence)
+  })
+
+  it('omits hourly app-version counts and server-internal mechanics from the public page and PRIVACY.md', () => {
+    for (const forbidden of [/counts of signed-in requests/i, /by app version/i]) {
+      expect(profile).not.toMatch(forbidden)
+      expect(page).not.toMatch(forbidden)
+    }
+    for (const forbidden of [
+      /each hour/i,
+      /hourly/i,
+      /the server logs/i,
+      /the server counts/i,
+      /network prefix/i,
+      /ipv6/i,
+      /retries a request/i,
+      /saved response/i,
+      /idempotency/i,
+      /secure and improve its service/i,
+    ])
+      expect(page).not.toMatch(forbidden)
+  })
+
+  it('keeps the required Guideline 5.1.1 disclosures and page date', () => {
+    for (const required of [
+      'Last changed on 18 December 2026.',
+      'Your name, email address and account ID from Google or Apple sign-in, your Google profile image, and the groups, expenses and receipts that you add, with a history of who changed what, so that members can review changes.',
+      'Only to run AgentSplit.',
+      'We never sell your data or use it for ads.',
+      'Both protect this data under their data processing terms.',
+      'We keep your account data until you delete your account.',
+      'export a group’s expenses and receipts from its Export menu, and revoke an agent’s access on the Account page.',
+      'Delete your account on the Account page, or write to {contact} if you cannot sign in.',
+      'CONTACT_EMAIL',
+    ])
+      expect(page).toContain(required)
   })
 
   it('explains the limits of account deletion before confirmation on the web', () => {
