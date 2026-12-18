@@ -1,0 +1,25 @@
+import type { CSSProperties } from 'react'
+
+type Interval = { time: number; start: number; end: number }
+
+export function phase({ time, start, end }: Interval) {
+  return Math.min(1, Math.max(0, (time - start) / (end - start)))
+}
+
+export function ease(interval: Interval) {
+  const x = phase(interval)
+  return x * x * x * (10 + x * (6 * x - 15))
+}
+
+export function rise({ time, start, duration = 0.55 }: { time: number; start: number; duration?: number }) {
+  const x = 1 - (1 - phase({ time, start, end: start + duration })) ** 4
+  return { opacity: x, transform: `translateY(${(1 - x) * 52}px)` }
+}
+
+export type Pose = { x: number; y: number; scale: number; yaw: number; pitch: number; roll?: number }
+export function plane({ x, y, scale, yaw, pitch, roll = 0 }: Pose): CSSProperties {
+  return {
+    left: x, top: y,
+    transform: `translate(-50%, -50%) perspective(3100px) rotateZ(${roll}deg) rotateY(${yaw}deg) rotateX(${pitch}deg) scale(${scale})`,
+  }
+}

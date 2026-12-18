@@ -1,0 +1,97 @@
+.film {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 46% 41%, white 8%, #f6f6f5 63%, #e7e7e5 100%);
+}
+
+.film * { animation: none !important; transition: none !important }
+.light {
+  position: absolute;
+  inset: -10% -90%;
+  background: linear-gradient(122deg, transparent 32%, #c4c4c32b 38%, #fff9 42%, transparent 46%, #cbcbc921 52%, #fff9 57%, transparent 64%, #c9c9c92b 69%, white 78%, transparent 82%);
+}
+
+.plane {
+  position: absolute;
+  border-radius: 16px;
+  --paper: 1;
+  box-shadow: 0 1px 0 rgb(0 0 0 / calc(.14 * var(--paper))),
+              0 4px 6px -3px rgb(0 0 0 / calc(.09 * var(--paper))),
+              2px 15px 22px -12px rgb(0 0 0 / calc(.12 * var(--paper))),
+              6px 42px 60px -20px rgb(0 0 0 / calc(.15 * var(--paper)));
+}
+
+.title {
+  position: absolute;
+  font-size: 154px;
+  line-height: .94;
+  letter-spacing: -.045em;
+  top: 390px;
+}
+
+.agent { width: 568px }
+.agent figure {
+  max-width: none;
+  background: rgb(255 255 255 / var(--paper));
+  border-color: rgb(231 231 231 / var(--paper));
+  box-shadow: none;
+}
+.agent figure > :first-child { opacity: var(--paper) }
+.agent figure > :nth-child(2) { height: 210px }
+.agent figure > :nth-child(2) > :first-child { top: 0; bottom: auto }
+.agent figure > :nth-child(2) > :last-child { display: none }
+.agent figure > :last-child { border-color: rgb(231 231 231 / var(--paper)) }
+.agent figure > :last-child > div {
+  box-shadow: 0 6px 12px -4px rgb(0 0 0 / calc(.09 * (1 - var(--paper)))), 0 1px 2px rgb(0 0 0 / calc(.05 * (1 - var(--paper))));
+}
+.agent figure > :last-child > div > :last-child { transform: scale(var(--press)) }
+.agent .bg-owed { background-color: currentColor }
+.agent .text-owed { color: currentColor }
+.agent .animate-spin { transform: rotate(var(--angle)) }
+.agent .text-shimmer { background-position: var(--light) 0 }
+.agent[data-follow=false] .animate-fade-in.ml-auto { max-width: 277px }
+.agent .animate-fade-in.ml-auto {
+  text-wrap: balance;
+  opacity: var(--ask);
+  position: relative;
+  top: calc((1 - var(--ask)) * 24px);
+}
+.agent .text-shimmer { opacity: var(--ask) }
+.agent .font-mono:nth-child(2) { opacity: var(--lookup) }
+.agent .font-mono:nth-child(3) { opacity: var(--save) }
+.agent .font-mono:nth-child(4) { opacity: var(--lookup) }
+.agent[data-follow=true] figure > :nth-child(2) > :first-child { top: calc(-78px * var(--scroll)) }
+.agent[data-follow=true] .animate-fade-in:nth-child(-n+2) { opacity: calc(1 - var(--scroll)) }
+
+.setup-heading { position: absolute; width: 100%; top: 70px; text-align: center }
+.setup-heading > :first-child { font-size: 106px; line-height: 1.1; letter-spacing: -.04em }
+.clients { display: flex; justify-content: center; gap: 58px; color: #555; font-size: 32px; margin-top: 28px }
+.setup { position: absolute; width: 748px }
+.setup > div { border-radius: 16px; box-shadow: 0 18px 42px -20px #0002, 0 3px 9px -6px #0002 }
+.setup li:last-child strong:last-child { position: relative; white-space: nowrap }
+.setup li:last-child strong:last-child::after {
+  content: '';
+  position: absolute;
+  height: 1.5px;
+  background: currentColor;
+  inset: auto 0 -2px;
+  transform-origin: left;
+  transform: scaleX(var(--underline));
+}
+.end { position: absolute; inset: 0; text-align: center; padding-top: 340px }
+.end .font-display { font-size: 150px; letter-spacing: -.035em; gap: 35px; line-height: 1.2 }
+.end .brand-mark { height: 166px; width: 166px }
+.end p { font-size: 50px; letter-spacing: -.03em; color: #555; margin-top: 40px }
+.end > :last-child { font-size: 38px; font-weight: 550; margin-top: 75px; letter-spacing: -.02em }
+
+.ledger { width: 610px }
+.balances { width: 506px }
+.payments { width: 424px }
+.title:has(.credit) { font-size: 126px; padding-top: 28px; line-height: 1.05 }
+.credit { font-size: 85px }
+.balances [data-testid="balance-row"] [aria-hidden] { transform: scaleX(var(--draw)); transform-origin: left }
+.balances [data-testid="balance-row"] .right-0 { transform-origin: right }
+.balances .num { opacity: var(--figures) }
