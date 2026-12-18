@@ -45,7 +45,7 @@ describe('other limits', () => {
     expect(row?.name).toBe('ines')
   })
 
-  // Freeman removed the daily cap on new accounts (2026-12-07): a launch day must not turn strangers away.
+  // No daily cap on new accounts: a launch day must not turn strangers away.
   it('creates an account however many were created in the last 24 hours', async () => {
     const now = new Date()
     const recent = Array.from({ length: 1000 }, (_, i) => ({ id: `burst-${i}`, name: 'Burst', email: `burst-${i}@example.com`, emailVerified: true, createdAt: now, updatedAt: now }))

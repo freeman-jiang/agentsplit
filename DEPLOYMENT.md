@@ -1,10 +1,10 @@
 # Deploying AgentSplit
 
-AgentSplit runs at https://agentsplit.net on its own NixOS host: a small shared-core VM on GCE, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. It has served production there since 2026-11-08. `deploy-host` deploys it, and the dev box pulls its backups. The previous Coolify stack on a shared host was removed on 2026-11-16 ("Previous hosting: Coolify (removed)" below).
+AgentSplit runs at https://agentsplit.net on its own NixOS host: a small shared-core VM on GCE, behind a Cloudflare Tunnel, with the receipts in Cloudflare R2. `deploy-host` deploys it, and the operator's build host pulls its backups.
 
 ## Production data preservation
 
-AgentSplit holds real household data. Never reset, truncate, reseed, destructively migrate or delete production records as part of development, deployment or testing. Ask the owner before every production write, deploy, or merge into `main`. Take a verified backup before each production step. Production checks write only in the group **AgentSplit test**, never in a household group.
+AgentSplit holds real household data. Never reset, truncate, reseed, destructively migrate or delete production records as part of development, deployment or testing. Ask the owner before every production write, deploy, or merge into `main`. Take a verified backup before each production step. Production checks write only in a dedicated test group, never in a real group.
 
 Automated tests use disposable local databases and synthetic accounts. They never sign in with a real Google account.
 
@@ -220,7 +220,7 @@ The host serves the internet, so treat every dump as hostile. A dump can hold a 
 
 5. Compare the counts of `groups`, `expenses`, `activities` and `expense_payers` on the host with the backup's log line.
 6. Clear the maintenance switch, and start the server: `ssh root@<app host> systemctl start agentsplit`.
-7. Check `/api/health`, the home page, a sign-in, an old receipt, and an MCP write in the group **AgentSplit test**.
+7. Check `/api/health`, the home page, a sign-in, an old receipt, and an MCP write in a dedicated test group.
 
 A dump made before an account deletion still holds that account. Before step 3, if the old database still answers, save the deleted accounts: `ssh root@<app host> 'sudo -u postgres psql -At agentsplit -c "SELECT user_id FROM deleted_accounts"' > deleted.txt`. After step 6, delete each of them again with `agentsplit-delete-account <user ID>` (below). An account that is already deleted in the dump gives "This account is already deleted."; that is correct.
 
@@ -317,14 +317,4 @@ R2 holds the receipts, and the tunnel does not depend on an address, so a move c
 
 ## Preview
 
-There is no preview deployment. The Coolify preview was removed. Review changes on a local dev server with synthetic data ("Dev server" in [docs/BUILDING.md](docs/BUILDING.md)).
-
-## Previous hosting: Coolify (removed)
-
-From 2026-11-05 to 2026-11-08, production ran on Coolify on a shared host, built from a Compose file with the Docker Compose build pack. It was removed after a week of clean production on the NixOS host. On 2026-11-16 the Coolify application was deleted with its containers, volumes, networks and images. There is no rollback to Coolify. The rollback runbooks are in the Git history of this file, and the Compose file, the Dockerfile and its environment are in the Git history of the repository.
-
-The final copy of the stack is in the dev box's backup folder. Its `README.md` says how to restore it:
-
-- A `pg_dump` of the database `agentsplit` from the PostgreSQL 18 `db2`: the data at the move to the NixOS host on 2026-11-08.
-- A `pg_dump` of the database `agentsplit` from the PostgreSQL 17 `db` of the app before v2: the data at the cutover on 2026-11-05.
-- Every receipt object of the Garage bucket, with a manifest of sizes and SHA-256 hashes. The objects are the same as production's in R2.
+There is no preview deployment. Review changes on a local dev server with synthetic data ("Dev server" in [docs/BUILDING.md](docs/BUILDING.md)).

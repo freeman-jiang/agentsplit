@@ -1,19 +1,19 @@
 {
   description = "AgentSplit: the dev shell, the package, and the NixOS host";
 
-  # The revision that ~/dots/flake.lock pinned when this was set. Dots moves its own
-  # pin, so the two can differ; bump this one only on purpose. It also fixes Bun,
-  # which @types/bun follows (scripts/check-bun-version.ts). Bun is also the type
-  # checker (`bun check`, from Bun 1.4.3), so a new Bun can change the type errors.
+  # Pinned nixpkgs revision for the dev shell and app package. Bump only on
+  # purpose: it also fixes Bun, which @types/bun follows (scripts/check-bun-version.ts).
+  # Bun is also the type checker (`bun check`, from Bun 1.4.3), so a new Bun can
+  # change the type errors.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
   # The operating system of the host (nix/host). The lock holds one revision of
   # its release branch; deploy-host moves it to the head of the branch
   # (hostNixpkgs below), while the app keeps the Bun of nixpkgs.
   inputs.nixpkgs-host.url = "github:NixOS/nixpkgs/nixos-26.11";
   # Tailscale 1.106.3 from nixpkgs master, for the post-quantum (ML-KEM-768) hybrid
-  # WireGuard handshake; the same pin as dots and beatsync.gg. The binary cache has it,
-  # so the x86_64 host needs no emulated Go build. Remove this input and its module in
-  # hostModules when nixos-26.11 has 1.106.3 or later.
+  # WireGuard handshake. The binary cache has it, so the x86_64 host needs no
+  # emulated Go build. Remove this input and its module in hostModules when
+  # nixos-26.11 has 1.106.3 or later.
   inputs.nixpkgs-tailscale.url = "github:NixOS/nixpkgs/39ed3f560f09ea292ebab16e447c5d3b4ff3b8f5";
   # The disk layout for nixos-anywhere installs (nix/host/disk.nix).
   inputs.disko = {

@@ -37,7 +37,7 @@ Past about one expense a day, disk binds, and it binds harder each year, because
 The exact output, typical profile (`bun scripts/capacity.ts --profile typical --target-score 1855`):
 
 ```text
-direnv: loading ~/projects/agentsplit/.envrc
+direnv: loading <repo>/.envrc
 direnv: using flake
 direnv: nix-direnv: Using cached dev shell
 [capacity] Calibrating this machine
@@ -139,7 +139,7 @@ Run time: 126 s for 4750 requests.
 The exact output, heavy profile (`bun scripts/capacity.ts --profile heavy --target-score 1855`):
 
 ```text
-direnv: loading ~/projects/agentsplit/.envrc
+direnv: loading <repo>/.envrc
 direnv: using flake
 direnv: nix-direnv: Using cached dev shell
 [capacity] Calibrating this machine

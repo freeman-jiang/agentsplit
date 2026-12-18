@@ -12,7 +12,7 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import '../styles.css'
 
-// Every visit refetches its data, as the current app does (P-EXP-20, Freeman 2026-11-05).
+// Every visit refetches its data, as the current app does (P-EXP-20).
 // A screen first shows what this tab already holds, then the fresh answer.
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 0, retry: false } } })
 

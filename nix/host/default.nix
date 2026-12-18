@@ -94,8 +94,8 @@
     enable = true;
     authKeyFile = "/etc/agentsplit/tailscale-auth-key";
     # The flags of the first join, so a later `tailscale up` does not ask to
-    # log in again. tag:app accepts connections from the dev box and Freeman's
-    # devices and starts none. The host keeps the provider's DNS resolver (the
+    # log in again. tag:app accepts connections from the operator's build host
+    # and devices and starts none. The host keeps the provider's DNS resolver (the
     # GCE metadata server or the VPC resolver on EC2): the cloud firewall
     # allows no DNS to the internet, so a resolver pushed by the tailnet would
     # break name lookups.

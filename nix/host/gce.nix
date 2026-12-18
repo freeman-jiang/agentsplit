@@ -1,5 +1,5 @@
 # The GCE hardware profile (an e2-micro, x86_64) and the boot image that the
-# dots side imports into GCE: the parts of nixpkgs' google-compute-config.nix
+# infrastructure repository imports into GCE: the parts of nixpkgs' google-compute-config.nix
 # and google-compute-image.nix that the host needs to boot and keep time, and
 # the first join to the tailnet. We do not import those two modules: they also
 # start sshd, turn on OS Login, run the Google guest agent (it makes accounts
@@ -15,7 +15,7 @@
 }:
 let
   tailscale = config.services.tailscale;
-  # The attribute that the dots side sets, from the dev box, to a single-use
+  # The attribute that the infrastructure repository sets to a single-use
   # auth key for the first join, and removes after the join.
   authKeyUrl = "http://metadata.google.internal/computeMetadata/v1/instance/attributes/tailscale-auth-key";
 
