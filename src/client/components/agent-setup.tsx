@@ -83,6 +83,7 @@ export function ClaudeCodeGuide(props: { endpoint: string }) {
 export function ChatGptGuide(props: { endpoint: string }) {
   return (
     <Guide title="ChatGPT">
+      <p className="text-muted-foreground">Needs ChatGPT Plus or higher. Add it on the web.</p>
       <ol className="list-decimal space-y-3 ps-5">
         <li>
           On ChatGPT web, open{' '}

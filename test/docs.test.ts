@@ -280,7 +280,8 @@ describe('agent setup instructions', () => {
   it('use the current Claude Code, ChatGPT and Claude setup steps', () => {
     expect(setup).toContain('claude mcp add --transport http agentsplit ${endpoint}')
     expect(doc).toContain(`claude mcp add --transport http agentsplit https://agentsplit.net${MCP_PATH}`)
-    // ChatGPT: personal plugins link and conditional Work chat selection.
+    // ChatGPT: plan/web requirement note, personal plugins link and conditional Work chat selection.
+    expect(setup).toContain('Needs ChatGPT Plus or higher. Add it on the web.')
     expect(setup).toContain('https://chatgpt.com/plugins?view=personal')
     expect(setup).toContain('select <strong>Work</strong> if shown')
     expect(setup).not.toContain('Start a new <strong>Work</strong> chat')

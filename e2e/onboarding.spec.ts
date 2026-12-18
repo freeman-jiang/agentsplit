@@ -38,6 +38,8 @@ test('a visitor sees the agent setup collapsed by default on the landing page, w
   await chatGptSummary.focus()
   await page.keyboard.press('Enter')
   await expect(chatGpt).toHaveJSProperty('open', true)
+  await expect(chatGpt.getByText('Needs ChatGPT Plus or higher. Add it on the web.', { exact: true })).toBeVisible()
+  await expect(chatGpt.locator('div > p').first()).toHaveText('Needs ChatGPT Plus or higher. Add it on the web.')
   await expect(chatGpt.getByRole('link', { name: 'Official ChatGPT setup guide' })).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(chatGpt).toHaveJSProperty('open', false)
