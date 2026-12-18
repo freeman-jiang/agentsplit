@@ -18,7 +18,7 @@ export function LandingAgents() {
         <div className="mt-10 space-y-6">
           <CopyValue label="MCP server URL" value={endpoint} copyTitle="Copy MCP server URL" />
           <div className="divide-y border-y">
-            <ClaudeCodeGuide endpoint={endpoint} open />
+            <ClaudeCodeGuide endpoint={endpoint} />
             <ChatGptGuide endpoint={endpoint} />
             <ClaudeGuide endpoint={endpoint} />
           </div>
