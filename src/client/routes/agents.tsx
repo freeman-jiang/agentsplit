@@ -12,8 +12,7 @@ export const Route = createFileRoute('/agents')({
   component: AgentSetup,
 })
 
-const ENVIRONMENT =
-  'For configuration-file examples, set AGENTSPLIT_API_KEY to your API key exactly as copied. The Codex app steps above do not need environment variables.'
+const ENVIRONMENT = 'Set AGENTSPLIT_API_KEY to your API key, exactly as copied, in the environment that starts your client.'
 
 function Configuration(props: { title: string; description: string; code: string; copyLabel: string }) {
   return (
@@ -129,33 +128,20 @@ Use exact decimal strings for money and keep currencies separate. Read the curre
           </p>
           <div className="divide-y border-y">
             <details className="py-1">
-              <DisclosureSummary>Codex app</DisclosureSummary>
-              <ol className="list-decimal space-y-3 ps-5 pt-2 pb-4 text-sm leading-relaxed">
-                <li>
-                  Open <strong>Plugins → MCPs</strong> and add an HTTP MCP server.
-                </li>
-                <li>
-                  Enter <strong>agentsplit</strong> as the name and <code className="break-all">{endpoint}</code> as the <strong>URL</strong>.
-                </li>
-                <li>
-                  Under <strong>Headers</strong>, add <code>{API_KEY_HEADER}</code> with your key as its value. No prefix, quotes, or environment
-                  variable is needed.
-                </li>
-                <li>
-                  Click <strong>Save</strong>, then enable or reconnect AgentSplit.
-                </li>
-              </ol>
-            </details>
-            <details className="py-1">
-              <DisclosureSummary>Codex CLI and configuration files</DisclosureSummary>
-              <div className="space-y-5 pt-2 pb-4">
+              <DisclosureSummary>Codex (CLI, ChatGPT desktop app and IDE)</DisclosureSummary>
+              <div className="space-y-4 pt-2 pb-4">
                 <p className="text-sm text-muted-foreground">{ENVIRONMENT}</p>
                 <Configuration
                   title="Codex configuration"
-                  description="Add this to your private ~/.codex/config.toml, then reconnect the MCP server or restart Codex."
+                  description="Add this to your private ~/.codex/config.toml (shared by the Codex CLI, ChatGPT desktop app and IDE extension), then restart Codex or the app."
                   code={codex}
                   copyLabel="Copy Codex configuration"
                 />
+                <p className="text-sm text-muted-foreground">
+                  Codex also supports OAuth without an API key: run <code>codex mcp add agentsplit --url {endpoint}</code>, or in the ChatGPT
+                  desktop app open <strong>Settings → MCP servers → Add server</strong>, choose <strong>Streamable HTTP</strong>, save, restart,
+                  and click <strong>Authenticate</strong>.
+                </p>
               </div>
             </details>
             <details className="py-1">
