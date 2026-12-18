@@ -75,6 +75,7 @@ The contact address is `freeman@agentsplit.net`.
 
 ## External services and browser
 
+- Each hour, the server logs counts of signed-in requests by app version without account or device IDs.
 - v2 has no analytics, no exchange-rate lookups and no AI receipt or category features. Money stays in its own currency, with no conversion API. Better Auth telemetry is off.
 - The CSP allows scripts, styles, connections and images only from the instance, plus `data:` and `blob:` images. Google and Apple sign-in use navigation to the provider; Apple returns with a form POST from its own origin.
 - A session cookie keeps people signed in. Local browser storage holds display preferences.
