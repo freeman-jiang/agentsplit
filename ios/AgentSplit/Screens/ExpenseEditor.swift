@@ -125,7 +125,7 @@ struct ExpenseEditor: View {
                     TextField("Amount", text: Binding(get: { state.amount }, set: { apply(.amount(.init(amount: $0))) }).decimalEntry, prompt: Text(result.keypads.amount == .numeric ? "0" : Words.entry("0.00")))
                         .keypad(result.keypads.amount).figure(.field)
                         .accessibilityIdentifier("amount")
-                    SignToggle(label: "Negative amount", negative: result.income) { apply(.negate(.init(field: .amount))) }
+                    SignToggle(label: "Amount sign", negative: result.income) { apply(.negate(.init(field: .amount))) }
                         .accessibilityIdentifier("sign-amount")
                     CurrencyChoice(currencies: app.reference.currencies, code: Binding(get: { state.currency }, set: { apply(.currency(.init(currency: $0))) }))
                 }
@@ -157,7 +157,7 @@ struct ExpenseEditor: View {
                         Text(person.label)
                         Spacer()
                         if result.signs.payers[person.id] == true {
-                            SignToggle(label: "Negative amount paid by \(person.name)", negative: (state.payerAmounts[person.id] ?? "").hasPrefix("-")) {
+                            SignToggle(label: "Payment sign for \(person.name)", negative: (state.payerAmounts[person.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-")) {
                                 apply(.negate(.init(field: .payers, participantId: person.id)))
                             }.accessibilityIdentifier("sign-payer-" + person.id)
                         }
@@ -223,7 +223,7 @@ struct ExpenseEditor: View {
                 }
                 if let unit {
                     if selected, result.signs.shares[person.id] == true {
-                        SignToggle(label: "Negative amount for \(person.name)", negative: (input?.value ?? "").hasPrefix("-")) {
+                        SignToggle(label: "Share sign for \(person.name)", negative: (input?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-")) {
                             apply(.negate(.init(field: .shares, participantId: person.id)))
                         }.accessibilityIdentifier("sign-weight-" + person.id)
                     }

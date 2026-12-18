@@ -146,11 +146,10 @@ struct PaymentEditor: View {
 
     /// "Alice pays Bob $12.30", as the web form's last line.
     private func summary(_ checked: Bridge.Calls.Payment.Output) -> String? {
-        let trimmed = amount.trimmingCharacters(in: .whitespaces)
-        guard let first = trimmed.first, first.isNumber, !from.isEmpty, !to.isEmpty, from != to,
+        guard let amount = checked.amountText, !from.isEmpty, !to.isEmpty, from != to,
               let payer = group.participants.first(where: { $0.id == from }), let payee = group.participants.first(where: { $0.id == to }) else { return nil }
         // As on the web, the money shows only once the amount is valid, in its canonical text ("12.34.56" shows none).
-        return "\(payer.label) pays \(payee.label)" + (checked.amountText.map { " " + Words.money($0, currency) } ?? "")
+        return "\(payer.label) pays \(payee.label) \(Words.money(amount, currency))"
     }
 
     private func submit(_ checked: Bridge.Calls.Payment.Output) async {

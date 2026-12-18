@@ -9,7 +9,7 @@
 // (entryText), so a typed character never changes its meaning.
 import { CURRENCIES, type CurrencyCode } from '~/shared/currencies'
 import { LIMITS, numberText } from '~/shared/limits'
-import { minor, type Minor } from '~/shared/minor'
+import { minorOf, type Minor } from '~/shared/minor'
 
 /**
  * What a field holds. `total`: the expense amount, of either sign. `payer` and `exact`: a payer's part
@@ -42,7 +42,7 @@ export const keypad = (data: { kind: EntryKind; currency: CurrencyCode }): Keypa
 export function entryText(data: { text: string; separator: string }): string {
   const { separator } = data
   if (separator === '.' || separator.length !== 1) return data.text
-  return [...data.text].map((c) => (c === separator ? '.' : c === '.' ? separator : c)).join('')
+  return data.text.replace(/[^0-9-]/g, (c) => (c === separator ? '.' : c === '.' ? separator : c))
 }
 
 /** The text with the other sign: a leading minus added or removed. An empty field becomes "-", ready for digits. */
@@ -112,7 +112,7 @@ function read(text: string, rule: Rule): Read {
   const negative = trimmed.startsWith('-')
   const body = (negative ? trimmed.slice(1) : trimmed).replace(/\p{Decimal_Number}/gu, decimalDigit)
   // A comma in the state is the character that is not the device's separator, such as a thousands separator.
-  if (body.includes(',')) return { ok: false, problem: 'separator' }
+  if (body.includes(',') || (rule.separator !== '.' && body.includes(rule.separator))) return { ok: false, problem: 'separator' }
   if (/[^0-9.]/.test(body)) return { ok: false, problem: 'characters' }
   if (negative && (rule.kind === 'payment' || rule.kind === 'shares' || rule.kind === 'percentage')) return { ok: false, problem: 'negative' }
   const [whole = '', fraction = '', ...rest] = body.split('.')
@@ -123,7 +123,10 @@ function read(text: string, rule: Rule): Read {
   if (decimals !== null && fraction.length > decimals) return { ok: false, problem: 'decimals' }
   if (body.endsWith('.')) return { ok: false, problem: 'end' }
   const digits = whole.replace(/^0+(?=[0-9])/, '') || '0'
-  return { ok: true, text: `${negative ? '-' : ''}${digits}${fraction ? `.${fraction}` : ''}`, negative, whole: digits, fraction }
+  const canonical = `${negative ? '-' : ''}${digits}${fraction ? `.${fraction}` : ''}`
+  // The ledger counts the leading zero in a fractional weight such as ".5".
+  if (canonical.length > LIMITS.decimalMax) return { ok: false, problem: 'long' }
+  return { ok: true, text: canonical, negative, whole: digits, fraction }
 }
 
 /** Checks a field's state text. On success, `text` is the canonical decimal that goes to the ledger. */
@@ -142,11 +145,9 @@ export function checkEntry(data: { text: string } & Rule): EntryCheck {
 }
 
 /** The minor units of money text that the field accepts as typed, or null. Strict: "12.340" in USD is null. */
-export function entryMinor(data: { text: string; currency: CurrencyCode }): Minor | null {
-  const result = read(data.text, { kind: 'total', currency: data.currency, separator: '.' })
-  if (!result.ok) return null
-  const units = BigInt(result.whole + result.fraction.padEnd(CURRENCIES[data.currency].decimals, '0'))
-  return minor(result.negative ? -units : units)
+export function entryMinor(data: { text: string; currency: CurrencyCode; total?: Minor }): Minor | null {
+  const result = checkEntry({ ...data, kind: data.total === undefined ? 'total' : 'payer', separator: '.' })
+  return result.ok ? minorOf(result.text, data.currency) : null
 }
 
 /**

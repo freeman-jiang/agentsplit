@@ -196,7 +196,10 @@ export function ExpenseForm(props: ExpenseFormProps) {
                   value={shownText(state.amount)}
                   aria-invalid={!!shown('amount')}
                   aria-describedby={shown('amount') ? 'amount-error' : undefined}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={({ target }) => {
+                    if (target.value === '-') target.setSelectionRange(1, 1)
+                    else target.select()
+                  }}
                   onChange={(e) => setAmount(shownText(e.target.value))}
                   onBlur={() => touch('amount')}
                 />

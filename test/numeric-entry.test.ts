@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Bridge } from '../scripts/ios-bridge'
-import { check, editForm, newExpenseState, type FormEdit, type FormState } from '~/client/components/expense-form-state'
+import { check, editForm, newExpenseState, payerRemainderText, type FormEdit, type FormState } from '~/client/components/expense-form-state'
 import { paymentDraft, type PaymentFields } from '~/client/components/payment-draft'
 
 const people = ['pa', 'pb', 'pc']
@@ -83,6 +83,27 @@ describe('payers, shares and exact amounts', () => {
     expect(rowIssue(base({ payerMode: 'several', payerAmounts: { pa: '12.300' } }), 'payers', 'pa')).toMatchObject({ live: true })
     expect(rowIssue(base({ payerMode: 'several', payerAmounts: { pa: '99999999' } }), 'payers', 'pa')).toMatchObject({ message: 'The amount must be at most 10,000,000.', live: true })
     expect(check(base({ amount: '-12.30', payerMode: 'several', payerAmounts: { pa: '-10.00', pb: '-2.30' } }), people, '.').issues).toEqual([])
+  })
+
+  it.each(['shares', 'percentage'] as const)('checks the length of %s after adding a leading zero', (splitMode) => {
+    const draft = (zeros: number) => base({ splitMode, weights: { pa: '.5' + '0'.repeat(zeros), pb: '49.5', pc: '50' } })
+    const tooLong = check(draft(30), people, '.')
+    expect(tooLong.resolved).toBeNull()
+    expect(tooLong.issues[0]).toMatchObject({ row: { participantId: 'pa' }, live: true })
+    const valid = check(draft(29), people, '.')
+    expect(valid.issues).toEqual([])
+    expect(valid.draft.shares[0]?.weight).toHaveLength(32)
+  })
+
+  it('keeps missing participants visible when the total is empty', () => {
+    const state = base({ amount: '', payer: '', selected: {} })
+    expect(check(state, people, '.').issues.map((issue) => issue.field)).toEqual(expect.arrayContaining(['amount', 'payers', 'shares']))
+  })
+
+  it('omits the remainder for invalid payer amounts', () => {
+    for (const pa of ['-4', '0', '10000001']) {
+      expect(payerRemainderText(base({ payerMode: 'several', payerAmounts: { pa } }), people)).toBeNull()
+    }
   })
 
   it('keeps fractional shares and refuses negative, zero and malformed ones while typing', () => {

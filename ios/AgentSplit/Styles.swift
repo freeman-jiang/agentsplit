@@ -360,6 +360,7 @@ struct SignToggle: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus.forwardslash.minus").font(.sans(.body, .medium)).foregroundStyle(negative ? Color.ink : Color.muted)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)

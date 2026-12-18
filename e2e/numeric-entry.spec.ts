@@ -1,6 +1,28 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { seedHousehold } from './fixtures'
 
+test('starting with the sign button keeps the refund negative when the amount gains focus', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  await page.goto(`/${h.slug}/expenses/create`)
+  const amount = page.locator('#amount')
+  await page.getByRole('button', { name: 'Negative amount', exact: true }).click()
+  await expect(amount).toHaveValue('-')
+  await amount.click()
+  await amount.pressSequentially('12.30')
+  await expect(amount).toHaveValue('-12.30')
+  await expect(page.getByTestId('share-preview')).toHaveText(['−$4.10', '−$4.10', '−$4.10'])
+})
+
+test('the payment summary shows accepted decimal and localized digits', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  await page.goto(`/${h.slug}/payments/create`)
+  await page.locator('#to').selectOption({ label: 'Bob Example' })
+  for (const text of ['.50', '٠.٥٠', ' 0.50']) {
+    await page.locator('#amount').fill(text)
+    await expect(page.locator('form')).toContainText('pays Bob Example $0.50')
+  }
+})
+
 // Check while the field still has focus, before a blur or a submit can reveal the error.
 async function invalid({ field, value }: { field: Locator; value: string }) {
   await field.fill(value)

@@ -69,7 +69,7 @@ export function autoAmounts(state: FormState, order: readonly string[]): Readonl
   const typed = selected.filter((id) => state.edits[id] === 'edited')
   let typedSum = 0n
   for (const id of typed) {
-    const parsed = entryMinor({ text: state.weights[id] ?? '', currency: state.currency })
+    const parsed = entryMinor({ text: state.weights[id] ?? '', currency: state.currency, total })
     if (parsed === null) return result
     typedSum += parsed
   }
@@ -231,7 +231,7 @@ function covered(issue: ExpenseIssue, fields: readonly FormIssue[]): boolean {
   if (fields.some((f) => f.field === issue.field || (f.row && issue.row && f.row.list === issue.row.list && f.row.participantId === issue.row.participantId))) return true
   // A sum is wrong as long as one of its parts or the amount is.
   const sum = issue.field === 'payers' || issue.field === 'shares'
-  return sum && fields.some((f) => f.field === 'amount' || f.row?.list === issue.field)
+  return sum && fields.some((f) => f.row?.list === issue.field)
 }
 
 /**
@@ -279,7 +279,7 @@ export function signControls(state: FormState, order: readonly string[]): { read
 export function payerRemainder(state: FormState, order: readonly string[]): Minor | null {
   const total = entryMinor({ text: state.amount, currency: state.currency })
   if (total === null) return null
-  const amounts = payersOf(state, order).map((p) => entryMinor({ text: p.amount, currency: state.currency }))
+  const amounts = payersOf(state, order).map((p) => entryMinor({ text: p.amount, currency: state.currency, total }))
   if (amounts.some((a) => a === null)) return null
   return minor(total - sumMinor(amounts.flatMap((a) => (a === null ? [] : [a]))))
 }

@@ -187,10 +187,10 @@ export function PaymentForm(
           <Link {...target.back}>Cancel</Link>
         </Button>
       </div>
-      {amount && /^\d/.test(amount) && from && to && from !== to && (
+      {entry.ok && from && to && from !== to && (
         <p className="text-sm text-muted-foreground">
           {labelsOf(participants).get(from)} pays {labelsOf(participants).get(to)}{' '}
-          {entry.ok && <span className="num">{money(entry.text, currency)}</span>}
+          <span className="num">{money(entry.text, currency)}</span>
         </p>
       )}
     </form>
