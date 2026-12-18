@@ -54,7 +54,7 @@ See [docs/BUILDING.md](docs/BUILDING.md) for the dev server, synthetic sign-in, 
 - [MCP.md](MCP.md): MCP endpoint, authentication, tools, limits, and error codes.
 - [AUTH.md](AUTH.md): Google and Apple sign-in, sessions, API keys, and OAuth.
 - [PRIVACY.md](PRIVACY.md): data stored, retention, and account deletion.
-- [DEPLOYMENT.md](DEPLOYMENT.md): NixOS host setup, self-hosting, deploys, and backups.
+- [DEPLOYMENT.md](DEPLOYMENT.md): NixOS host setup, deploys, and backups.
 - [ios/README.md](ios/README.md): SwiftUI iPhone app, build, and tests.
 - [docs/BUILDING.md](docs/BUILDING.md): architecture, stack, commands, and coding rules.
 - [docs/CAPACITY.md](docs/CAPACITY.md): single-VM capacity benchmarks.

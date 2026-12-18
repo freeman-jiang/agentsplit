@@ -17,7 +17,7 @@ Runtime and storage:
 - Effect RPC (`/api/rpc`) connects the web and iPhone clients to the server, with Effect Schema as the shared contract.
 - TanStack Router and TanStack Query run the web client, built with Vite and React.
 - Drizzle and PostgreSQL 18 store the ledger. Money is integer minor units. Database triggers check that shares and payers sum to the amount and that history stays append-only.
-- An S3 bucket stores receipts: Cloudflare R2 in production, Garage in end-to-end tests. `/api/receipts` checks access on every request (with `RECEIPT_DOWNLOADS=redirect` redirecting to a presigned storage URL; see [DEPLOYMENT.md](../DEPLOYMENT.md)).
+- An S3 bucket stores receipts: Cloudflare R2 in production, Garage in end-to-end tests. `/api/receipts` checks access on every request, and `RECEIPT_DOWNLOADS=redirect` redirects authorized reads to a presigned storage URL ([DEPLOYMENT.md](../DEPLOYMENT.md)).
 - Better Auth handles Google and Apple sign-in, API keys and the OAuth provider for agents ([AUTH.md](../AUTH.md)).
 
 ## Commands

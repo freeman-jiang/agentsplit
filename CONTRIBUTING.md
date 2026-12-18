@@ -4,7 +4,7 @@ Read [docs/BUILDING.md](docs/BUILDING.md) before changing code. It covers the de
 
 ## Before opening a pull request
 
-Run every command inside the flake dev shell (`nix develop` or `direnv exec .`):
+Run every command inside the flake dev shell (`nix develop` or `direnv exec .`), after `bun install --frozen-lockfile` and with PostgreSQL running (`db-start`, see "Run locally" in [README.md](README.md)):
 
 ```sh
 bun run build
