@@ -1,22 +1,23 @@
-# Review instructions
+# Reviewing AgentSplit
 
-For any reviewer (Claude, Gemini, Codex). Read [AGENTS.md](AGENTS.md) and [docs/BUILDING.md](docs/BUILDING.md) for full repo rules; do not restate them here.
+Read [AGENTS.md](AGENTS.md) and [Building AgentSplit](docs/BUILDING.md) before reviewing a change.
 
-## What failure means here (always must-fix)
+## What blocks a merge
 
-- Ledger or balance drift: float arithmetic for money, writes that bypass `runWrite` / `idempotencyKey` / `expectedRevision`, missing activity rows in the same transaction, direct writes to `balance_totals`, or weakening database triggers or `CHECK` constraints.
-- Access or privacy leaks: missing server-side membership checks (`requireMember`, `memberCte`, `myMemberships`), bypassing `agentsplit_group_id` resolution, or committing personal details, real user data, or private infrastructure context into this public repository.
-- Boundary violations: importing `effect` at runtime in `src/client/`, calling `invalidateQueries` or `removeQueries` outside `queries/keys.ts`, reverse server layer imports, or calling Better Auth on the RPC path.
+- Money uses floating point, payers or shares do not sum to the signed total, or balances fail to net to zero per currency. Use integer minor units and exact decimal strings.
+- RPC or MCP ledger writes bypass `runWrite` or omit `idempotencyKey`. Edits and deletes must check `expectedRevision` and reject stale writes with `Conflict`. A retry must not apply a write twice.
+- A group or expense change commits without its activity row, application code writes `balance_totals` directly, or a migration weakens a trigger or constraint outside the exceptions in the building guide.
+- A group read or write skips server-side membership or role checks. Use `requireMember`, `memberCte` or `myMemberships`. Resolve group references through `agentsplit_group_id`.
+- Code, examples, commits or review comments expose secrets, personal details, real user data, private infrastructure or private conversations.
+- The web client imports `effect` at runtime or calls `invalidateQueries` or `removeQueries` outside `queries/keys.ts`. Server imports must follow the documented layer order. RPC handlers must reuse the resolved session and avoid calling Better Auth.
+- A change breaks a [supported iPhone build](docs/CLIENT-COMPATIBILITY.md) or gives MCP different access or ledger rules from RPC. Check authentication and wire formats as well as schemas.
 
-## Rules
+## How to review
 
-- Cite `file:line` and give a concrete failing scenario for every behavioral finding.
-- If a bug repeats as a pattern, name the pattern so every site gets fixed.
-- Skip what CI (`.github/workflows/ci.yml`) already enforces: Bun version pin, production build, client bundle budget and Effect-free client check, `bun run check-types`, Drizzle and Better Auth schema drift, unit/DB tests, E2E suite, lockfiles, and generated files (`routeTree.gen.ts`).
-- Report every change to model-facing text (instructions, MCP server instructions, MCP tool schemas and descriptions) with its byte and line size delta.
-- Style and naming are nits. Report at most five nits.
+- Cite `file:line` and give a concrete failing scenario for each behavioral finding. Identify other sites with the same defect.
+- Use [CI results](.github/workflows/ci.yml) for automated checks. Look for missing regression tests, especially for denied access, retries and concurrent edits.
+- Report the change in bytes and lines for each instruction, MCP tool schema or tool description that a model receives.
 
-## Output format
+## Verdict
 
-- Verdict: `SHIP` or `HOLD`.
-- List must-fix items first, then non-blocking nits (at most five), then model-facing text deltas (or `none`).
+Use `HOLD` for any blocker and `SHIP` otherwise. List blockers first, then at most five minor comments on style or naming, then the size changes or `none`.
