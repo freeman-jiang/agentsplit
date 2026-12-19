@@ -134,7 +134,7 @@ type McpResult = {
   readonly content?: readonly { readonly text: string }[]
 }
 
-/** One HTTP request to /api/mcp with the person's API key, as an MCP client sends it. */
+/** One HTTP request to /mcp with the person's API key, as an MCP client sends it. */
 async function mcp(data: { clients: Clients; user: SyntheticUser; method: 'GET' | 'POST'; message?: object; initialized: boolean }): Promise<McpAnswer> {
   const { apiKey } = data.clients.credentialsOf(data.user.userId)
   const headers: Record<string, string> = {

@@ -158,7 +158,7 @@ describe('maintenance', () => {
       expect(page.status).toBe(503)
       expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8')
       expect(page.headers.get('x-frame-options')).toBe('DENY')
-      for (const path of ['/api/rpc', '/api/mcp', '/api/receipt-uploads/x']) {
+      for (const path of ['/api/rpc', '/mcp', '/api/mcp', '/api/receipt-uploads/x']) {
         const response = await paused.fetch(new Request(`${BASE}${path}`, { method: 'POST', headers: { accept: 'application/json' } }))
         expect({ path, status: response.status, retryAfter: response.headers.get('retry-after') }).toEqual({ path, status: 503, retryAfter: '300' })
       }

@@ -5,7 +5,7 @@ test('a visitor sees the agent setup collapsed by default on the landing page, w
   await page.goto('/')
   const connect = page.locator('#connect')
   await expect(page.getByRole('region', { name: 'Connect your agent.' })).toBeVisible()
-  await expect(connect.locator('p', { hasText: /^MCP server URL$/ }).locator('+ code')).toHaveText(`${baseURL}/api/mcp`)
+  await expect(connect.locator('p', { hasText: /^MCP server URL$/ }).locator('+ code')).toHaveText(`${baseURL}/mcp`)
 
   const rows = connect.locator('details')
   const expectedTitles = ['Claude Code', 'ChatGPT', 'Claude']
@@ -19,7 +19,7 @@ test('a visitor sees the agent setup collapsed by default on the landing page, w
   )
   expect(initialStates).toEqual(expectedTitles.map((title) => ({ title, open: false })))
 
-  const claudeCodeCommand = connect.getByText(`claude mcp add --transport http agentsplit ${baseURL}/api/mcp`)
+  const claudeCodeCommand = connect.getByText(`claude mcp add --transport http agentsplit ${baseURL}/mcp`)
   await expect(claudeCodeCommand).toBeHidden()
 
   // Toggle with pointer click on Claude Code.
@@ -52,6 +52,8 @@ test('a visitor sees the agent setup collapsed by default on the landing page, w
   await expect(claude).toHaveJSProperty('open', true)
   await expect(claude.locator('div > p').first()).toHaveText('Add it on Claude web or desktop. It also appears in the Claude mobile app.')
   await expect(claude.getByText('Plugins → Add → Add custom connector', { exact: true })).toBeVisible()
+  const claudeInstall = claude.getByRole('link', { name: 'Add custom connector' })
+  await expect(claudeInstall).toHaveAttribute('href', new RegExp(`connectorUrl=${encodeURIComponent(`${baseURL}/mcp`).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
   await expect(claude.locator('dt', { hasText: /^Server URL$/ })).toBeVisible()
   await expect(claude.getByText('Customize → Connectors')).toHaveCount(0)
   await expect(claude.getByRole('link', { name: 'Official Claude setup guide' })).toBeVisible()

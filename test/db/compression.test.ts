@@ -107,7 +107,7 @@ describe('origin compression', () => {
   it('compresses a buffered event-stream answer, as the MCP endpoint sends one', async () => {
     const event = `event: message\ndata: ${JSON.stringify({ result: { text: 'x'.repeat(4000) } })}\n\n`
     const brotli = compressed({
-      request: new Request(`${BASE}/api/mcp`, { method: 'POST', headers: { 'accept-encoding': 'br, gzip' } }),
+      request: new Request(`${BASE}/mcp`, { method: 'POST', headers: { 'accept-encoding': 'br, gzip' } }),
       body: new TextEncoder().encode(event).buffer,
       init: { status: 200, headers: new Headers({ 'content-type': 'text/event-stream' }) },
     })

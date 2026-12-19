@@ -10,6 +10,7 @@ import { LIMITS } from './limits'
 export const RESERVED_GROUP_SLUGS = [
   'sign-in',
   'api',
+  'mcp',
   'groups',
   'expenses',
   'agents',

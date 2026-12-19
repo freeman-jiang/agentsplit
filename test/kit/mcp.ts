@@ -1,7 +1,7 @@
 // A JSON-RPC client of the MCP endpoint, in the 2025 (legacy) protocol that
 // Claude Code and Codex send today. `send` delivers a request: the app in
 // process for the database tests, the network for the end-to-end tests.
-import { MCP_PATH } from '../../src/shared/mcp'
+import { MCP_PATH, type McpPath } from '../../src/shared/mcp'
 
 export const LEGACY = '2025-06-18'
 /** The code failure() reports for the SDK's plain-text refusal, which is not one of the tools' own codes. */
@@ -10,17 +10,17 @@ export const SDK_INPUT_REFUSED = 'SDK_INPUT_REFUSED'
 /** The OAuth scopes that the protected-resource metadata and every 401 challenge name, in order. */
 export const OAUTH_SCOPES = ['agentsplit:read', 'agentsplit:write', 'offline_access'] as const
 /** The WWW-Authenticate challenge of a 401 from the MCP endpoint at `baseUrl`. */
-export const mcpChallenge = (baseUrl: string) =>
-  `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource${MCP_PATH}", scope="${OAUTH_SCOPES.join(' ')}"`
+export const mcpChallenge = (baseUrl: string, path: McpPath = MCP_PATH) =>
+  `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource${path}", scope="${OAUTH_SCOPES.join(' ')}"`
 
 export type Reply = { status: number; headers: Headers; body: unknown }
 type ToolResult = { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: string; text: string }[] }
 export type ToolError = { code: string; message: string; outcomeUnknown: boolean; recovery: string }
 export type Call = { name: string; args?: object; headers: Record<string, string> }
 
-export function mcpClient(data: { baseUrl: string; send: (request: Request) => Promise<Response> }) {
+export function mcpClient(data: { baseUrl: string; send: (request: Request) => Promise<Response>; path?: McpPath }) {
   let nextId = 1
-  const url = new URL(MCP_PATH, data.baseUrl).href
+  const url = new URL(data.path ?? MCP_PATH, data.baseUrl).href
 
   async function rpc(call: { method: string; params?: object; headers?: Record<string, string> }): Promise<Reply> {
     const response = await data.send(
