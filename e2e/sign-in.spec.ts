@@ -50,3 +50,36 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
   ])
     await expect(page.getByText(disclosure)).toBeVisible()
 })
+
+test('shows the in-app browser notice on / and /sign-in only for embedded webviews', async ({ browser, page }) => {
+  const notice = 'Google sign-in may not finish inside this app. Open this page in your browser.'
+
+  for (const path of ['/', '/sign-in']) {
+    await page.goto(path)
+    await expect(page.getByText(notice)).toHaveCount(0)
+  }
+
+  const context = await browser.newContext({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Twitter for iPhone',
+  })
+  try {
+    const inAppPage = await context.newPage()
+    for (const path of ['/', '/sign-in']) {
+      await inAppPage.goto(path)
+      await expect(inAppPage.getByText(notice)).toBeVisible()
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+test('/sign-in shows actionable recovery copy for state_security_mismatch and keeps other errors clear', async ({ page }) => {
+  await page.goto('/sign-in?error=state_security_mismatch')
+  await expect(page.getByRole('alert')).toHaveText(
+    "Sign-in didn't finish. This can happen when it moves between browsers. Try Continue with Google again here.",
+  )
+
+  await page.goto('/sign-in?error=access_denied')
+  await expect(page.getByRole('alert')).toHaveText('Sign-in failed (access_denied). Try again.')
+})
