@@ -41,9 +41,9 @@ function Privacy() {
           <strong>Export or delete.</strong> We keep your account data until you delete your account. On the web, export a group’s expenses
           and receipts from its Export menu, and revoke an agent’s access on the Account page. The last remaining member of a group can delete
           it; deleting your account also deletes any group where you were the last member. Deleting a group removes it from the app for good
-          and permanently deletes its receipt images, while archived expense records stay in our database and backups. Delete your account on
+          and permanently deletes its receipt images, while the group’s expenses and history stay in our database and backups. Delete your account on
           the Account page, or write to {contact} if you cannot sign in. When it can, deletion also asks Apple to end Sign in with Apple.
-          Expenses, receipts and history stay, so that balances stay correct. To remove receipt images you uploaded, delete them under Storage
+          In shared groups, expenses, receipts and history stay, so that balances stay correct. To remove receipt images you uploaded, delete them under Storage
           and limits on the web Account page before you delete your account. Balances show you as “Deleted person”, but some records and
           exports, such as activity history, invitations and ungrouped expenses, can still contain your earlier name or email address. Deleted
           data can stay in encrypted backups for up to about five months.

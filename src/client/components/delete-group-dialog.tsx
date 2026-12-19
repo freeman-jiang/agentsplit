@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { DeleteDialog } from './delete-dialog'
 
 const DELETE_GROUP_DESCRIPTION =
-  'This group disappears from the app for good. Any pending invitations stop working, and receipt images in this group are permanently deleted from storage. Archived expense records stay in our database and backups.'
+  'This group disappears from the app for good. Any pending invitations stop working, and receipt images in this group are permanently deleted from storage. The group’s expenses and history stay in our database and backups.'
 
 /**
  * Confirmation dialog for permanently deleting a named group (sole active

@@ -52,7 +52,7 @@ test('the sole active member can delete a group from Group Settings or the /grou
   await expect(page.getByRole('button', { name: 'Leave group' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Delete group' }).click()
   const settingsDialog = page.getByRole('dialog', { name: `Delete ${name}?` })
-  await expect(settingsDialog.getByText(/Archived expense records stay in our database and backups/)).toBeVisible()
+  await expect(settingsDialog.getByText(/The group’s expenses and history stay in our database and backups/)).toBeVisible()
   await settingsDialog.getByRole('button', { name: 'Delete group' }).click()
   await expect(page).toHaveURL(/\/groups$/)
   await expect(page.getByRole('link', { name })).toHaveCount(0)

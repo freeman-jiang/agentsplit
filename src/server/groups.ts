@@ -22,7 +22,7 @@ import { accountName, displayNames } from './people'
 import { deletedForGood } from './receipt-quota'
 import { iso, textList } from './sql'
 
-/** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups are never deleted. */
+/** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups stay counted after deletion. */
 export const groupsCreated = (userId: string) => sql`(SELECT count(*)::int FROM activities a JOIN groups g ON g.id = a.group_id AND g.kind = 'named'
   WHERE a.type = 'create_group' AND a.actor_user_id = ${userId})`
 
