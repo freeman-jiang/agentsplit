@@ -9,7 +9,6 @@ import { authenticate, type Authentication, type McpPrincipal } from '../auth/au
 import { withBufferedBody } from '../core/body'
 import { jsonError, noStore } from '../core/errors'
 import { challenge } from '../auth/challenge'
-import { mcpResource } from '../auth/constants'
 import { OAUTH_WRITE_SCOPE } from '../../shared/account'
 import { originAllowed } from '../auth/origin'
 import { takeMcpRequest } from '../rate-limit'
@@ -47,12 +46,7 @@ function hostAllowed(request: Request, baseUrl: string) {
 
 /** The caller, if the credentials and the request budget allow the request. */
 async function admit(db: Db, data: { request: Request; baseUrl: string; path: McpPath }): Promise<Authentication> {
-  const authentication = await authenticate(db, {
-    request: data.request,
-    baseUrl: data.baseUrl,
-    audience: mcpResource(data.baseUrl, data.path),
-    path: data.path,
-  })
+  const authentication = await authenticate(db, data)
   if ('response' in authentication) return authentication
   let retryAfter: number
   try {

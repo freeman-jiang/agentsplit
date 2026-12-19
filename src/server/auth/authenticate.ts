@@ -7,7 +7,6 @@ import { verifyApiKey } from './api-key'
 import { jsonError } from '../core/errors'
 import { requestSession } from './session'
 import { challenge } from './challenge'
-import { mcpResources } from './constants'
 import { verifyOAuthRequest } from './oauth'
 import type { OAuthResult } from './oauth-connections'
 
@@ -43,8 +42,8 @@ export function oauthRefusal(data: { result: Exclude<OAuthResult, { kind: 'ok' }
   return challenge({ baseUrl: data.baseUrl, ...path })
 }
 
-async function oauth(db: Db, data: { request: Request; baseUrl: string; audience: string | string[]; path?: McpPath }): Promise<Authentication> {
-  const result = await verifyOAuthRequest(db, { request: data.request, baseUrl: data.baseUrl, audience: data.audience })
+async function oauth(db: Db, data: { request: Request; baseUrl: string; path?: McpPath }): Promise<Authentication> {
+  const result = await verifyOAuthRequest(db, { request: data.request, baseUrl: data.baseUrl })
   if (result.kind !== 'ok') return { response: oauthRefusal({ result, baseUrl: data.baseUrl, ...(data.path ? { path: data.path } : {}) }) }
   return {
     principal: {
@@ -59,7 +58,7 @@ async function oauth(db: Db, data: { request: Request; baseUrl: string; audience
   }
 }
 
-export async function authenticate(db: Db, data: { request: Request; baseUrl: string; audience: string | string[]; path?: McpPath }): Promise<Authentication> {
+export async function authenticate(db: Db, data: { request: Request; baseUrl: string; path?: McpPath }): Promise<Authentication> {
   const { request, baseUrl, path } = data
   const headers = request.headers
   const challengePath = path ? { path } : {}
@@ -105,7 +104,7 @@ export async function httpReader(db: Db, data: { request: Request; baseUrl: stri
   const headers = data.request.headers
   const signIn = () => ({ response: jsonError({ status: 401, message: data.signIn }) })
   if (headers.has(API_KEY_HEADER) || headers.has('authorization')) {
-    const result = await authenticate(db, { request: data.request, baseUrl: data.baseUrl, audience: mcpResources(data.baseUrl) })
+    const result = await authenticate(db, { request: data.request, baseUrl: data.baseUrl })
     return 'response' in result && result.response.status === 401 ? signIn() : result
   }
   const principal = await requestSession(db, data)

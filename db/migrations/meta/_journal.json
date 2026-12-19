@@ -183,6 +183,13 @@
       "when": 1797639749863,
       "tag": "0025_deleted_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797645333941,
+      "tag": "0026_mcp_short_path_resources",
+      "breakpoints": true
     }
   ]
 }

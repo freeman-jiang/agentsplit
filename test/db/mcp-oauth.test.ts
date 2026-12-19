@@ -9,7 +9,7 @@ import { GROUP_DENIED } from '~/shared/errors'
 import { LEGACY_MCP_PATH, MCP_PATH } from '~/shared/mcp'
 import { receiptDownloadPath } from '~/shared/paths'
 import { expenses, memberships } from '../../db/schema/app'
-import { oauthConsent, user as accounts } from '../../db/schema/auth'
+import { oauthClientResource, oauthConsent, oauthResource, user as accounts } from '../../db/schema/auth'
 import { OAUTH_CONNECTION_CLAIM } from '~/server/auth/constants'
 import { assertOAuthWrite, revokeOAuthConnection } from '~/server/auth/oauth-connections'
 import { removeExpiredDpopProofs } from '~/server/auth/oauth'
@@ -88,12 +88,12 @@ const sha256 = async (text: string) => b64url(await crypto.subtle.digest('SHA-25
 
 type Tokens = { access_token: string; refresh_token?: string; expires_in: number; token_type: string; scope: string }
 
-/** Authorization of `user` with PKCE (S256) and the resource indicator, through the consent page’s API. */
-async function authorize(data: { user: Member; clientId?: string; redirectUri?: string; resource?: string; scope?: string; consentScope?: string; accept?: boolean; prompt?: 'consent' }) {
+/** Authorization of `user` with PKCE (S256) and optional resource indicator, through the consent page’s API. */
+async function authorize(data: { user: Member; clientId?: string; redirectUri?: string; resource?: string | null; scope?: string; consentScope?: string; accept?: boolean; prompt?: 'consent' }) {
   const clientId = data.clientId ?? CLAUDE_CODE
   // Claude Code listens on a random loopback port; the registered URI has none.
   const redirectUri = data.redirectUri ?? `http://localhost:${40000 + Math.floor(Math.random() * 20000)}/callback`
-  const resource = data.resource ?? MCP_URL
+  const resource = data.resource === undefined ? MCP_URL : data.resource
   const verifier = random()
   const state = random(12)
   const query = new URLSearchParams({
@@ -101,7 +101,7 @@ async function authorize(data: { user: Member; clientId?: string; redirectUri?: 
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: data.scope ?? ALL,
-    resource,
+    ...(resource !== null ? { resource } : {}),
     code_challenge: await sha256(verifier),
     code_challenge_method: 'S256',
     state,
@@ -131,8 +131,11 @@ async function authorize(data: { user: Member; clientId?: string; redirectUri?: 
   return { code: target.searchParams.get('code') ?? '', error: target.searchParams.get('error'), verifier, redirectUri, clientId, resource, ip }
 }
 
-async function token(body: Record<string, string>, headers: Record<string, string> = {}) {
-  return h.fetch(new Request(`${BASE}/api/auth/oauth2/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams({ resource: MCP_URL, ...body }) }))
+async function token(body: Record<string, string | null>, headers: Record<string, string> = {}) {
+  const params = new URLSearchParams()
+  const entries = body['resource'] === undefined ? { resource: MCP_URL, ...body } : body
+  for (const [k, v] of Object.entries(entries)) if (v !== null) params.set(k, v)
+  return h.fetch(new Request(`${BASE}/api/auth/oauth2/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: params }))
 }
 
 async function connect(data: Parameters<typeof authorize>[0]): Promise<Tokens> {
@@ -567,7 +570,7 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     expect(refreshed.refresh_token).toBeTruthy()
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token)
     expect((await legacy.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups']).toHaveLength(1)
-    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(refreshed) })).status).toBe(401)
+    expect((await h.mcp.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups']).toHaveLength(1)
 
     // 403 step-up challenge on /api/mcp also points at /.well-known/oauth-protected-resource/api/mcp.
     const readOnly = await connect({ user, resource: LEGACY_MCP_URL, scope: ALL, consentScope: 'agentsplit:read offline_access', prompt: 'consent' })
@@ -576,24 +579,69 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     expect(blocked.headers.get('www-authenticate')).toBe(`${LEGACY_CHALLENGE}, error="insufficient_scope"`)
   })
 
-  it('enforces strict per-path audience binding: /mcp tokens fail at /api/mcp and /api/mcp tokens fail at /mcp', async () => {
+  it('accepts both /mcp and /api/mcp audiences on both alias paths, and still refuses unrelated audiences', async () => {
     const user = await member()
     const legacy = legacyMcp()
     const primaryToken = await connect({ user, resource: MCP_URL })
     const legacyToken = await connect({ user, resource: LEGACY_MCP_URL })
 
-    // Each token works at its own resource.
+    // Both alias paths accept tokens minted for either /mcp or /api/mcp.
     expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(primaryToken) })).status).toBe(200)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(primaryToken) })).status).toBe(200)
     expect((await legacy.rpc({ method: 'tools/list', headers: bearer(legacyToken) })).status).toBe(200)
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(legacyToken) })).status).toBe(200)
 
-    // Cross-resource calls get 401 with the called path's own resource_metadata challenge.
-    const legacyAtPrimary = await h.mcp.rpc({ method: 'tools/list', headers: bearer(legacyToken) })
-    expect(legacyAtPrimary.status).toBe(401)
-    expect(legacyAtPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
+    // Root metadata discovery (/.well-known/oauth-protected-resource -> /mcp) with resource omitted on /oauth2/token works on both paths.
+    const rootUser = await member()
+    const rootAuth = await authorize({ user: rootUser, resource: MCP_URL })
+    const rootTokRes = await token(
+      { grant_type: 'authorization_code', client_id: rootAuth.clientId, redirect_uri: rootAuth.redirectUri, code: rootAuth.code, code_verifier: rootAuth.verifier, resource: null },
+      { 'x-forwarded-for': rootAuth.ip },
+    )
+    expect(rootTokRes.status, await rootTokRes.clone().text()).toBe(200)
+    const rootTok = (await rootTokRes.json()) as Tokens
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(rootTok) })).status).toBe(200)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(rootTok) })).status).toBe(200)
 
-    const primaryAtLegacy = await legacy.rpc({ method: 'tools/list', headers: bearer(primaryToken) })
-    expect(primaryAtLegacy.status).toBe(401)
-    expect(primaryAtLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+    // Omitting resource on /oauth2/authorize and supplying resource on /oauth2/token also works on both paths.
+    const deferredUser = await member()
+    const deferredAuth = await authorize({ user: deferredUser, resource: null })
+    const deferredTokRes = await token(
+      { grant_type: 'authorization_code', client_id: deferredAuth.clientId, redirect_uri: deferredAuth.redirectUri, code: deferredAuth.code, code_verifier: deferredAuth.verifier, resource: MCP_URL },
+      { 'x-forwarded-for': deferredAuth.ip },
+    )
+    expect(deferredTokRes.status, await deferredTokRes.clone().text()).toBe(200)
+    const deferredTok = (await deferredTokRes.json()) as Tokens
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(deferredTok) })).status).toBe(200)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(deferredTok) })).status).toBe(200)
+
+    // A signed JWT issued for an unrelated resource audience is still refused (401) with each path's own challenge.
+    const unrelatedResource = 'https://other.example/mcp'
+    await h.withDb(async (db) => {
+      await db.insert(oauthResource).values({
+        id: 'unrelated-mcp-resource',
+        identifier: unrelatedResource,
+        name: 'Unrelated',
+        allowedScopes: [...OAUTH_SCOPES],
+      })
+      await db.insert(oauthClientResource).values({
+        id: 'unrelated-mcp-link',
+        clientId: CLAUDE_CODE,
+        resourceId: unrelatedResource,
+      })
+    })
+    try {
+      const otherUser = await member()
+      const unrelatedToken = await connect({ user: otherUser, resource: unrelatedResource })
+      const atPrimary = await h.mcp.rpc({ method: 'tools/list', headers: bearer(unrelatedToken) })
+      expect(atPrimary.status).toBe(401)
+      expect(atPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
+      const atLegacy = await legacy.rpc({ method: 'tools/list', headers: bearer(unrelatedToken) })
+      expect(atLegacy.status).toBe(401)
+      expect(atLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+    } finally {
+      await h.withDb((db) => db.delete(oauthResource).where(eq(oauthResource.identifier, unrelatedResource)))
+    }
   })
 
   it('lets a dynamically registered client obtain tokens for both /mcp and /api/mcp', async () => {
@@ -620,9 +668,9 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     const legacyToken = await connect({ user, clientId: client.client_id, redirectUri: 'http://127.0.0.1:52002/callback', resource: LEGACY_MCP_URL })
 
     expect((await h.mcp.ok({ name: 'list_groups', headers: bearer(primaryToken) }))['groups']).toHaveLength(1)
+    expect((await legacy.ok({ name: 'list_groups', headers: bearer(primaryToken) }))['groups']).toHaveLength(1)
     expect((await legacy.ok({ name: 'list_groups', headers: bearer(legacyToken) }))['groups']).toHaveLength(1)
-    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(legacyToken) })).status).toBe(401)
-    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(primaryToken) })).status).toBe(401)
+    expect((await h.mcp.ok({ name: 'list_groups', headers: bearer(legacyToken) }))['groups']).toHaveLength(1)
   })
 
   it('accepts both /mcp and /api/mcp tokens on UserInfo, group exports and receipt downloads', async () => {
@@ -676,7 +724,7 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     expect(rLegacy.status, await rLegacy.clone().text()).toBe(200)
     const legacyDpop = (await rLegacy.json()) as Tokens
 
-    // /mcp proof succeeds at /mcp, fails at /api/mcp; mismatched htu fails at /mcp.
+    // /mcp proof succeeds at /mcp; mismatched htu fails at /mcp and at /api/mcp.
     expect(
       (await h.mcp.rpc({ method: 'tools/list', headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: primaryDpop.access_token }) } })).status,
     ).toBe(200)
@@ -686,14 +734,14 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     })
     expect(primaryWithLegacyHtu.status).toBe(401)
     expect(primaryWithLegacyHtu.headers.get('www-authenticate')).toBe(CHALLENGE)
-    const primaryAtLegacy = await legacy.rpc({
+    const primaryMcpProofAtLegacy = await legacy.rpc({
       method: 'tools/list',
-      headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: primaryDpop.access_token }) },
+      headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: primaryDpop.access_token }) },
     })
-    expect(primaryAtLegacy.status).toBe(401)
-    expect(primaryAtLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+    expect(primaryMcpProofAtLegacy.status).toBe(401)
+    expect(primaryMcpProofAtLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
 
-    // /api/mcp proof succeeds at /api/mcp, fails at /mcp; mismatched htu fails at /api/mcp.
+    // /api/mcp proof succeeds at /api/mcp; mismatched htu fails at /api/mcp and at /mcp.
     expect(
       (await legacy.rpc({ method: 'tools/list', headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: legacyDpop.access_token }) } })).status,
     ).toBe(200)
@@ -703,12 +751,12 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     })
     expect(legacyWithPrimaryHtu.status).toBe(401)
     expect(legacyWithPrimaryHtu.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
-    const legacyAtPrimary = await h.mcp.rpc({
+    const legacyApiProofAtPrimary = await h.mcp.rpc({
       method: 'tools/list',
-      headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: legacyDpop.access_token }) },
+      headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: legacyDpop.access_token }) },
     })
-    expect(legacyAtPrimary.status).toBe(401)
-    expect(legacyAtPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
+    expect(legacyApiProofAtPrimary.status).toBe(401)
+    expect(legacyApiProofAtPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
   })
 
   it('serves API keys and host/origin guards identically on /mcp and /api/mcp without redirecting', async () => {

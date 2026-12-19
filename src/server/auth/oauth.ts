@@ -16,7 +16,7 @@ import { sql } from 'drizzle-orm'
 import type { JWTPayload } from 'jose'
 import type { Db } from '../core/db'
 import { sha256Base64url } from '../core/ids'
-import { OAUTH_CONNECTION_CLAIM, oauthIssuer } from './constants'
+import { mcpResources, OAUTH_CONNECTION_CLAIM, oauthIssuer } from './constants'
 import { verifyConnection, type OAuthResult } from './oauth-connections'
 
 /** The jwt plugin's default grace period for rotated keys: 30 days. */
@@ -87,7 +87,7 @@ const isScopeToken = (s: string) => /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(s)
  * client and consent. `dpop: false` leaves the DPoP proof to a later check of
  * the same request (Better Auth's UserInfo).
  */
-export async function verifyOAuthRequest(db: Db, data: { request: Request; baseUrl: string; audience: string | string[]; dpop?: boolean }): Promise<OAuthResult> {
+export async function verifyOAuthRequest(db: Db, data: { request: Request; baseUrl: string; dpop?: boolean }): Promise<OAuthResult> {
   const { request, baseUrl } = data
   const authorization = parseAccessTokenAuthorization(request.headers.get('authorization'))
   if (!authorization?.token || authorization.scheme === 'Unknown') return { kind: 'invalid' }
@@ -96,7 +96,7 @@ export async function verifyOAuthRequest(db: Db, data: { request: Request; baseU
     claims = await verifyJwsAccessToken(authorization.token, {
       jwksFetch: () => loadJwks(db),
       jwksCacheKey,
-      verifyOptions: { issuer: oauthIssuer(baseUrl), audience: data.audience, requiredClaims: ['azp'] },
+      verifyOptions: { issuer: oauthIssuer(baseUrl), audience: mcpResources(baseUrl), requiredClaims: ['azp'] },
     })
     if (data.dpop !== false)
       await enforceDpopBinding({
