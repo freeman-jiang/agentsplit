@@ -14,9 +14,9 @@ export const SESSION_REFRESH_KEY = 'agentsplit.session-refreshed-at'
 export const isInvitationPath = (path: string) => invitationTokenOfPath(path) !== null
 
 /**
- * A path on this origin, normalized, or null. It refuses protocol-relative
- * and backslash forms such as `//evil.example` and `/\evil.example`, which
- * browsers resolve to another host.
+ * A path on this origin, normalized, or null. It refuses protocol-relative,
+ * backslash, and dot-segment forms such as `//evil.example`, `/\evil.example`,
+ * and `/.//evil.example`, which browsers resolve to another host.
  */
 function sameOriginPath(value: string | null | undefined): string | null {
   if (!value || value.length > 2048 || !value.startsWith('/') || value.startsWith('//')) return null
@@ -28,7 +28,9 @@ function sameOriginPath(value: string | null | undefined): string | null {
   } catch {
     return null
   }
-  return url.origin === base ? url.pathname + url.search + url.hash : null
+  if (url.origin !== base || !url.pathname.startsWith('/') || url.pathname.startsWith('//')) return null
+  const normalized = url.pathname + url.search + url.hash
+  return normalized.startsWith('//') ? null : normalized
 }
 
 /** The page to open after sign-in: a same-origin path other than the sign-in page itself, or null. */
