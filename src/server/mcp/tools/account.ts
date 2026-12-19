@@ -9,6 +9,7 @@ import { Id } from './wire'
 
 export const updateProfile = defineTool({
   name: 'update_profile',
+  title: 'Update profile',
   kind: 'write',
   destructive: false,
   idempotent: true,

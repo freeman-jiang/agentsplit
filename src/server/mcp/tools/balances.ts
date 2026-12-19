@@ -50,6 +50,7 @@ const bucket = ([currency, byPerson]: readonly [CurrencyCode, ReadonlyMap<string
 
 export const getBalances = defineTool({
   name: 'get_balances',
+  title: 'Get balances',
   kind: 'read',
   description:
     'Read balances and suggested repayments in separate currency buckets, optionally filtering currencyCode. Money is exact decimal text. Currency buckets must not be added or converted. Record suggestions through create_expense with isReimbursement=true: a repayment may involve several people and may be negative, as for a refund. Optional asOf timestamp or atActivityId calculates historical balances with the same splitter; missing legacy snapshots produce PRECONDITION_FAILED rather than an incomplete total.',
@@ -87,6 +88,7 @@ export const getBalances = defineTool({
 
 export const getParticipantBalances = defineTool({
   name: 'get_participant_balances',
+  title: 'Get participant balances',
   kind: 'read',
   description:
     'Read exact per-currency net balances. Omit groups to include every accessible named group and private expense context, without a page-size cap; provide a unique groups list to restrict the scope. Omit participantId to use your fixed membership; supply it to inspect a particular participant. totals contains server-calculated net amounts per currency across the selected scope. These totals do not settle or merge debts. unboundGroupIds means the result is incomplete and must be described as partial. Do not combine different currencies. Dashboard totals are independent of expense-list filters. Discover participant IDs with get_group.',
@@ -137,6 +139,7 @@ export const getParticipantBalances = defineTool({
 
 export const processRecurringExpenses = defineTool({
   name: 'process_recurring_expenses',
+  title: 'Process recurring expenses',
   kind: 'write',
   destructive: false,
   idempotent: true,

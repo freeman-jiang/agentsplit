@@ -34,6 +34,7 @@ const advertisedTools = (): Tool[] =>
     const securitySchemes = tool.kind === 'read' ? READ : WRITE
     return {
       name: tool.name,
+      title: tool.title,
       description: tool.description,
       inputSchema: tool.inputSchema as Tool['inputSchema'],
       outputSchema: tool.outputSchema as Tool['outputSchema'],
@@ -85,7 +86,7 @@ export function createServer(data: { withDb: WithDb; principal: McpPrincipal; se
   for (const { tool, input, output } of REGISTERED) {
     server.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: input, outputSchema: output, annotations: annotations(tool) },
+      { title: tool.title, description: tool.description, inputSchema: input, outputSchema: output, annotations: annotations(tool) },
       async (args: unknown) => {
         const call: CallName = { name: `MCP tool ${tool.name}` }
         const context = { principal: data.principal, ...data.settings }

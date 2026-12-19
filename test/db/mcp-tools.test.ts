@@ -2,10 +2,12 @@
 // over HTTP in process, against a real database. Parity items are named in
 // docs/history/v2/parity/mcp.md.
 import { eq, sql } from 'drizzle-orm'
+import { Schema } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { GROUP_DENIED, REVISION_CONFLICT } from '~/shared/errors'
 import { activities, expenses, mcpRateLimits, memberships } from '../../db/schema/app'
 import { MCP_TOOLS } from '~/server/mcp/tools'
+import { defineTool } from '~/server/mcp/tools/registry'
 import { takeMcpRequest } from '~/server/rate-limit'
 import { LIMITS } from '~/shared/limits'
 import { mcpExpense, type McpExpenseChanges } from '../kit/drafts'
@@ -157,7 +159,8 @@ describe('protocol', () => {
 })
 
 describe('tool advertisement', () => {
-  type Advertised = { name: string; annotations: unknown; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
+  type AdvertisedAnnotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
+  type Advertised = { name: string; title?: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
   type JsonNode = {
     type?: string | string[]
     properties?: Record<string, JsonNode>
@@ -254,6 +257,45 @@ describe('tool advertisement', () => {
           if (b.items) outputs(a.items, b.items, `${path}[]`)
         })
       outputs(now.outputSchema, before.outputSchema, now.name)
+    }
+  })
+
+  it('advertises a non-empty human-readable title and safety annotations on every tool', async () => {
+    const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
+    const tools = (r.body as { result: { tools: Advertised[] } }).result.tools
+    expect(tools).toHaveLength(MCP_TOOLS.length)
+    const titles = new Set<string>()
+    for (const tool of tools) {
+      const registered = MCP_TOOLS.find((entry) => entry.name === tool.name)
+      if (!registered) throw new Error(`Unexpected advertised tool ${tool.name}`)
+      expect(typeof tool.title, tool.name).toBe('string')
+      const title = tool.title ?? ''
+      expect(title.trim(), tool.name).toBe(title)
+      expect(title.length, tool.name).toBeGreaterThan(0)
+      expect(title, tool.name).not.toContain('_')
+      expect(title, tool.name).toBe(registered.title)
+      titles.add(title)
+      expect(tool.annotations, tool.name).toEqual({
+        readOnlyHint: registered.kind === 'read',
+        destructiveHint: registered.destructive,
+        idempotentHint: registered.idempotent,
+        openWorldHint: false,
+      })
+    }
+    expect(titles.size).toBe(MCP_TOOLS.length)
+    for (const blank of ['', '   ']) {
+      expect(() =>
+        defineTool({
+          name: 'list_groups',
+          title: blank,
+          description: 'Test tool',
+          kind: 'read',
+          input: Schema.Struct({}),
+          strict: [''],
+          output: Schema.Struct({}),
+          run: async () => ({}),
+        }),
+      ).toThrow(/non-empty title/)
     }
   })
 })

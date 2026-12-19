@@ -27,6 +27,7 @@ const CursorOutput = Schema.Struct({ date: DateTime, createdAt: DateTime, id: Id
 
 export const listAllExpenses = defineTool({
   name: 'list_all_expenses',
+  title: 'List all expenses',
   kind: 'read',
   description:
     'List accessible expenses and repayments across groups and private ungrouped expenses, ordered by expense date, creation time, then ID, newest first. By default (involvingMe=true) only expenses that you paid for or share are listed, as in the app; set involvingMe=false for every accessible expense. Filter by scope (all/grouped/ungrouped), groupId (a named group or a private context), personId or paidByUserId (account IDs from get_expense_options), dates, currency, category, type, or title/vendor text. Pass nextCursor unchanged for the next page. group=null means no named group; groupId is the private accounting context ID for existing expense/history/balance/payment tools. A private context settles only its original contextExpenseId; never copy that balance into a named group. paidBy is the payer who paid the most; payers lists every payer. Reads do not generate recurrences.',
@@ -77,6 +78,7 @@ export const listAllExpenses = defineTool({
 
 export const getExpenseOptions = defineTool({
   name: 'get_expense_options',
+  title: 'Get expense options',
   kind: 'read',
   description:
     'List your named groups and verified people you already share active access with, plus your account userId. Account IDs are not group participant IDs. Verified accounts have one global display name; participant names for those accounts always resolve to it. Unclaimed participants retain their invitation placeholder name. Use these accounts with create_expense (omit groupId and supply people) to create private ungrouped expenses; someone else may be invited by exact email. Does not search or disclose arbitrary accounts.',
