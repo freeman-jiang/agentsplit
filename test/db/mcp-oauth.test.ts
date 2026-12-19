@@ -6,6 +6,8 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GROUP_DENIED } from '~/shared/errors'
+import { LEGACY_MCP_PATH, MCP_PATH } from '~/shared/mcp'
+import { receiptDownloadPath } from '~/shared/paths'
 import { expenses, memberships } from '../../db/schema/app'
 import { oauthConsent, user as accounts } from '../../db/schema/auth'
 import { OAUTH_CONNECTION_CLAIM } from '~/server/auth/constants'
@@ -13,9 +15,11 @@ import { assertOAuthWrite, revokeOAuthConnection } from '~/server/auth/oauth-con
 import { removeExpiredDpopProofs } from '~/server/auth/oauth'
 import { mcpExpense } from '../kit/drafts'
 import { counter } from '../kit/ids'
-import { mcpChallenge, OAUTH_SCOPES } from '../kit/mcp'
+import { png } from '../kit/images'
+import { mcpChallenge, mcpClient, OAUTH_SCOPES } from '../kit/mcp'
 import { principal } from '../kit/people'
-import { BASE, MCP_URL, startHarness, type Harness } from './harness'
+import { receiptUpload } from '../kit/upload'
+import { BASE, LEGACY_MCP_URL, MCP_URL, startHarness, type Harness } from './harness'
 
 /** Claude Code's published Client ID Metadata Document, as served on 2026-11-05. */
 const { CLAUDE_CODE, CLAUDE_CODE_METADATA } = vi.hoisted(() => {
@@ -42,8 +46,9 @@ vi.mock('@better-auth/cimd/node', () => ({
     throw new Error(`Unexpected network request: ${url}`)
   },
 }))
-const RESOURCE_METADATA = `${BASE}/.well-known/oauth-protected-resource/api/mcp`
+const RESOURCE_METADATA = `${BASE}/.well-known/oauth-protected-resource${MCP_PATH}`
 const CHALLENGE = mcpChallenge(BASE)
+const LEGACY_CHALLENGE = mcpChallenge(BASE, LEGACY_MCP_PATH)
 const ALL = OAUTH_SCOPES.join(' ')
 /** A group of another account, which no test's account can read. */
 const FOREIGN_GROUP = 'g-foreign'
@@ -52,14 +57,16 @@ let h: Harness
 const nextUser = counter('oauth-user')
 
 /** An account with a web session, admin of its own group of two people. */
-type Member = { readonly id: string; readonly cookie: string; readonly groupId: string; readonly participantId: string; readonly otherId: string }
+type Member = { readonly id: string; readonly ip: string; readonly cookie: string; readonly groupId: string; readonly participantId: string; readonly otherId: string }
 
+let nextIp = 1
 async function member(): Promise<Member> {
   const id = nextUser()
+  const ip = `198.51.100.${nextIp++}`
   const { cookie } = await h.account(id, { name: `Name ${id}` })
   const groupId = `g-${id}`
   await h.group({ id: groupId, name: 'Home', people: [`p-${id}`, `q-${id}`], members: [[id, `p-${id}`, 'admin']] })
-  return { id, cookie, groupId, participantId: `p-${id}`, otherId: `q-${id}` }
+  return { id, ip, cookie, groupId, participantId: `p-${id}`, otherId: `q-${id}` }
 }
 
 beforeAll(async () => {
@@ -82,10 +89,11 @@ const sha256 = async (text: string) => b64url(await crypto.subtle.digest('SHA-25
 type Tokens = { access_token: string; refresh_token?: string; expires_in: number; token_type: string; scope: string }
 
 /** Authorization of `user` with PKCE (S256) and the resource indicator, through the consent page’s API. */
-async function authorize(data: { user: Member; clientId?: string; redirectUri?: string; scope?: string; consentScope?: string; accept?: boolean; prompt?: 'consent' }) {
+async function authorize(data: { user: Member; clientId?: string; redirectUri?: string; resource?: string; scope?: string; consentScope?: string; accept?: boolean; prompt?: 'consent' }) {
   const clientId = data.clientId ?? CLAUDE_CODE
   // Claude Code listens on a random loopback port; the registered URI has none.
   const redirectUri = data.redirectUri ?? `http://localhost:${40000 + Math.floor(Math.random() * 20000)}/callback`
+  const resource = data.resource ?? MCP_URL
   const verifier = random()
   const state = random(12)
   const query = new URLSearchParams({
@@ -93,34 +101,34 @@ async function authorize(data: { user: Member; clientId?: string; redirectUri?: 
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: data.scope ?? ALL,
-    resource: MCP_URL,
+    resource,
     code_challenge: await sha256(verifier),
     code_challenge_method: 'S256',
     state,
     ...(data.prompt ? { prompt: data.prompt } : {}),
   })
-  const { cookie } = data.user
-  const start = await h.fetch(new Request(`${BASE}/api/auth/oauth2/authorize?${query}`, { headers: { cookie, accept: 'text/html', 'sec-fetch-mode': 'navigate' } }))
+  const { cookie, ip } = data.user
+  const start = await h.fetch(new Request(`${BASE}/api/auth/oauth2/authorize?${query}`, { headers: { cookie, accept: 'text/html', 'sec-fetch-mode': 'navigate', 'x-forwarded-for': ip } }))
   expect(start.status, await start.clone().text()).toBe(302)
   const consentPage = new URL(start.headers.get('location') ?? '', BASE)
   // A consent that already covers the scopes is remembered: the code comes back at once.
   if (consentPage.pathname === '/callback') {
     expect(data.accept ?? true).toBe(true)
     expect(consentPage.searchParams.get('state')).toBe(state)
-    return { code: consentPage.searchParams.get('code') ?? '', error: consentPage.searchParams.get('error'), verifier, redirectUri, clientId }
+    return { code: consentPage.searchParams.get('code') ?? '', error: consentPage.searchParams.get('error'), verifier, redirectUri, clientId, resource, ip }
   }
   expect(consentPage.pathname).toBe('/settings/connections/consent')
   const consent = await h.fetch(
     new Request(`${BASE}/api/auth/oauth2/consent`, {
       method: 'POST',
-      headers: { cookie, origin: BASE, 'content-type': 'application/json' },
+      headers: { cookie, origin: BASE, 'content-type': 'application/json', 'x-forwarded-for': ip },
       body: JSON.stringify({ accept: data.accept ?? true, oauth_query: consentPage.search.slice(1), ...(data.consentScope ? { scope: data.consentScope } : {}) }),
     }),
   )
   expect(consent.status, await consent.clone().text()).toBe(200)
   const target = new URL(((await consent.json()) as { url: string }).url)
   expect(target.searchParams.get('state')).toBe(state)
-  return { code: target.searchParams.get('code') ?? '', error: target.searchParams.get('error'), verifier, redirectUri, clientId }
+  return { code: target.searchParams.get('code') ?? '', error: target.searchParams.get('error'), verifier, redirectUri, clientId, resource, ip }
 }
 
 async function token(body: Record<string, string>, headers: Record<string, string> = {}) {
@@ -129,7 +137,7 @@ async function token(body: Record<string, string>, headers: Record<string, strin
 
 async function connect(data: Parameters<typeof authorize>[0]): Promise<Tokens> {
   const a = await authorize(data)
-  const r = await token({ grant_type: 'authorization_code', client_id: a.clientId, redirect_uri: a.redirectUri, code: a.code, code_verifier: a.verifier })
+  const r = await token({ grant_type: 'authorization_code', client_id: a.clientId, redirect_uri: a.redirectUri, code: a.code, code_verifier: a.verifier, resource: a.resource }, { 'x-forwarded-for': a.ip })
   expect(r.status, await r.clone().text()).toBe(200)
   return (await r.json()) as Tokens
 }
@@ -235,13 +243,19 @@ describe('Claude Code flow emulation', () => {
 // ---------- discovery ----------
 
 describe('OAuth discovery', () => {
-  // The app serves this document itself: Better Auth's version lacks offline_access (src/server/main/app.ts).
-  it.each(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api/mcp'])('serves %s through the app, on GET and HEAD', async (path) => {
+  // The app serves these documents itself: Better Auth's version lacks offline_access (src/server/main/app.ts).
+  it.each([
+    ['/.well-known/oauth-protected-resource', MCP_URL],
+    ['/.well-known/oauth-protected-resource/mcp', MCP_URL],
+    ['/.well-known/oauth-protected-resource/api/mcp', LEGACY_MCP_URL],
+  ])('serves %s through the app with resource %s, on GET and HEAD', async (path, resource) => {
     const response = await h.fetch(new Request(`${BASE}${path}`))
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({
-      resource: MCP_URL,
+    expect(await response.json()).toEqual({
+      resource,
       authorization_servers: [`${BASE}/api/auth`],
+      bearer_methods_supported: ['header'],
+      dpop_signing_alg_values_supported: ['EdDSA', 'ES256', 'ES512', 'PS256', 'RS256'],
       scopes_supported: [...OAUTH_SCOPES],
     })
     expect((await h.fetch(new Request(`${BASE}${path}`, { method: 'HEAD' }))).status).toBe(200)
@@ -512,5 +526,204 @@ describe('OAuth routes', () => {
     const noRead = await h.fetch(new Request(`${BASE}/groups/${user.groupId}/expenses/export/json`, { headers: bearer(t) }))
     expect(noRead.status).toBe(403)
     expect(await noRead.json()).toEqual({ error: 'Read permission is no longer granted' })
+  })
+})
+
+// ---------- dual-resource mount (/mcp and /api/mcp) ----------
+
+describe('dual-resource mount (/mcp and /api/mcp)', () => {
+  const legacyMcp = () => mcpClient({ baseUrl: BASE, send: h.fetch, path: LEGACY_MCP_PATH })
+
+  it('serves the full OAuth authorization_code and refresh_token flow on /api/mcp with its own challenges', async () => {
+    const user = await member()
+    const legacy = legacyMcp()
+
+    // Unauthenticated 401 points resource_metadata at /.well-known/oauth-protected-resource/api/mcp.
+    const unauth = await legacy.rpc({ method: 'tools/list' })
+    expect(unauth.status).toBe(401)
+    expect(unauth.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+    expect(unauth.headers.get('cache-control')).toBe('no-store')
+
+    // Full authorize + token + read + write on /api/mcp.
+    const tokens = await connect({ user, resource: LEGACY_MCP_URL, scope: ALL })
+    expect(tokens.refresh_token).toBeTruthy()
+    const groups = await legacy.ok({ name: 'list_groups', headers: bearer(tokens) })
+    expect((groups['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+    const created = await legacy.ok({ name: 'create_expense', args: expense(user, 'Legacy path'), headers: bearer(tokens) })
+    expect(created['revision']).toBe(1)
+
+    // Refresh stays bound to /api/mcp and keeps working there.
+    const refreshedResponse = await token(
+      {
+        grant_type: 'refresh_token',
+        client_id: CLAUDE_CODE,
+        refresh_token: tokens.refresh_token ?? '',
+        resource: LEGACY_MCP_URL,
+      },
+      { 'x-forwarded-for': user.ip },
+    )
+    expect(refreshedResponse.status, await refreshedResponse.clone().text()).toBe(200)
+    const refreshed = (await refreshedResponse.json()) as Tokens
+    expect(refreshed.refresh_token).toBeTruthy()
+    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token)
+    expect((await legacy.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups']).toHaveLength(1)
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(refreshed) })).status).toBe(401)
+
+    // 403 step-up challenge on /api/mcp also points at /.well-known/oauth-protected-resource/api/mcp.
+    const readOnly = await connect({ user, resource: LEGACY_MCP_URL, scope: ALL, consentScope: 'agentsplit:read offline_access', prompt: 'consent' })
+    const blocked = await legacy.callTool({ name: 'create_expense', args: expense(user, 'Legacy blocked'), headers: bearer(readOnly) })
+    expect(blocked.status).toBe(403)
+    expect(blocked.headers.get('www-authenticate')).toBe(`${LEGACY_CHALLENGE}, error="insufficient_scope"`)
+  })
+
+  it('enforces strict per-path audience binding: /mcp tokens fail at /api/mcp and /api/mcp tokens fail at /mcp', async () => {
+    const user = await member()
+    const legacy = legacyMcp()
+    const primaryToken = await connect({ user, resource: MCP_URL })
+    const legacyToken = await connect({ user, resource: LEGACY_MCP_URL })
+
+    // Each token works at its own resource.
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(primaryToken) })).status).toBe(200)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(legacyToken) })).status).toBe(200)
+
+    // Cross-resource calls get 401 with the called path's own resource_metadata challenge.
+    const legacyAtPrimary = await h.mcp.rpc({ method: 'tools/list', headers: bearer(legacyToken) })
+    expect(legacyAtPrimary.status).toBe(401)
+    expect(legacyAtPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
+
+    const primaryAtLegacy = await legacy.rpc({ method: 'tools/list', headers: bearer(primaryToken) })
+    expect(primaryAtLegacy.status).toBe(401)
+    expect(primaryAtLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+  })
+
+  it('lets a dynamically registered client obtain tokens for both /mcp and /api/mcp', async () => {
+    const registered = await h.fetch(
+      new Request(`${BASE}/api/auth/oauth2/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          client_name: 'Dual resource DCR client',
+          redirect_uris: ['http://127.0.0.1/callback'],
+          token_endpoint_auth_method: 'none',
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          application_type: 'native',
+        }),
+      }),
+    )
+    expect(registered.status, await registered.clone().text()).toBe(201)
+    const client = (await registered.json()) as { client_id: string }
+    const user = await member()
+    const legacy = legacyMcp()
+
+    const primaryToken = await connect({ user, clientId: client.client_id, redirectUri: 'http://127.0.0.1:52001/callback', resource: MCP_URL })
+    const legacyToken = await connect({ user, clientId: client.client_id, redirectUri: 'http://127.0.0.1:52002/callback', resource: LEGACY_MCP_URL })
+
+    expect((await h.mcp.ok({ name: 'list_groups', headers: bearer(primaryToken) }))['groups']).toHaveLength(1)
+    expect((await legacy.ok({ name: 'list_groups', headers: bearer(legacyToken) }))['groups']).toHaveLength(1)
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(legacyToken) })).status).toBe(401)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(primaryToken) })).status).toBe(401)
+  })
+
+  it('accepts both /mcp and /api/mcp tokens on UserInfo, group exports and receipt downloads', async () => {
+    const user = await member()
+    const upload = await h.fetch(await receiptUpload({ baseUrl: BASE, groupId: user.groupId, file: png({ width: 16, height: 16, bytes: 64 }), cookie: user.cookie }))
+    expect(upload.status).toBe(200)
+    const uploaded = (await upload.json()) as { url: string }
+    const receiptUrl = `${BASE}${receiptDownloadPath({ groupId: user.groupId, url: uploaded.url })}`
+
+    const primaryToken = await connect({ user, resource: MCP_URL, scope: `openid email ${ALL}`, prompt: 'consent' })
+    const legacyToken = await connect({ user, resource: LEGACY_MCP_URL, scope: `openid email ${ALL}` })
+
+    for (const [label, tok] of [
+      ['/mcp', primaryToken],
+      ['/api/mcp', legacyToken],
+    ] as const) {
+      const info = await h.fetch(new Request(`${BASE}/api/auth/oauth2/userinfo`, { headers: bearer(tok) }))
+      expect(info.status, `${label} userinfo: ${await info.clone().text()}`).toBe(200)
+      expect(await info.json()).toMatchObject({ sub: user.id, email: `${user.id}@example.com` })
+
+      const exported = await h.fetch(new Request(`${BASE}/groups/${user.groupId}/expenses/export/json`, { headers: bearer(tok) }))
+      expect(exported.status, `${label} export`).toBe(200)
+      expect(((await exported.json()) as { id: string }).id).toBe(user.groupId)
+
+      const receipt = await h.fetch(new Request(receiptUrl, { headers: bearer(tok) }))
+      expect(receipt.status, `${label} receipt`).toBe(200)
+      expect(receipt.headers.get('content-type')).toBe('image/png')
+    }
+  })
+
+  it('binds DPoP proofs to the called path on both /mcp and /api/mcp', async () => {
+    const user = await member()
+    const legacy = legacyMcp()
+    const proof = await dpopKey()
+
+    // Mint a DPoP-bound token for /mcp.
+    const aPrimary = await authorize({ user, resource: MCP_URL })
+    const rPrimary = await token(
+      { grant_type: 'authorization_code', client_id: CLAUDE_CODE, redirect_uri: aPrimary.redirectUri, code: aPrimary.code, code_verifier: aPrimary.verifier, resource: MCP_URL },
+      { DPoP: await proof({ url: `${BASE}/api/auth/oauth2/token` }), 'x-forwarded-for': user.ip },
+    )
+    expect(rPrimary.status, await rPrimary.clone().text()).toBe(200)
+    const primaryDpop = (await rPrimary.json()) as Tokens
+
+    // Mint a DPoP-bound token for /api/mcp.
+    const aLegacy = await authorize({ user, resource: LEGACY_MCP_URL })
+    const rLegacy = await token(
+      { grant_type: 'authorization_code', client_id: CLAUDE_CODE, redirect_uri: aLegacy.redirectUri, code: aLegacy.code, code_verifier: aLegacy.verifier, resource: LEGACY_MCP_URL },
+      { DPoP: await proof({ url: `${BASE}/api/auth/oauth2/token` }), 'x-forwarded-for': user.ip },
+    )
+    expect(rLegacy.status, await rLegacy.clone().text()).toBe(200)
+    const legacyDpop = (await rLegacy.json()) as Tokens
+
+    // /mcp proof succeeds at /mcp, fails at /api/mcp; mismatched htu fails at /mcp.
+    expect(
+      (await h.mcp.rpc({ method: 'tools/list', headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: primaryDpop.access_token }) } })).status,
+    ).toBe(200)
+    const primaryWithLegacyHtu = await h.mcp.rpc({
+      method: 'tools/list',
+      headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: primaryDpop.access_token }) },
+    })
+    expect(primaryWithLegacyHtu.status).toBe(401)
+    expect(primaryWithLegacyHtu.headers.get('www-authenticate')).toBe(CHALLENGE)
+    const primaryAtLegacy = await legacy.rpc({
+      method: 'tools/list',
+      headers: { authorization: `DPoP ${primaryDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: primaryDpop.access_token }) },
+    })
+    expect(primaryAtLegacy.status).toBe(401)
+    expect(primaryAtLegacy.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+
+    // /api/mcp proof succeeds at /api/mcp, fails at /mcp; mismatched htu fails at /api/mcp.
+    expect(
+      (await legacy.rpc({ method: 'tools/list', headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: LEGACY_MCP_URL, accessToken: legacyDpop.access_token }) } })).status,
+    ).toBe(200)
+    const legacyWithPrimaryHtu = await legacy.rpc({
+      method: 'tools/list',
+      headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: legacyDpop.access_token }) },
+    })
+    expect(legacyWithPrimaryHtu.status).toBe(401)
+    expect(legacyWithPrimaryHtu.headers.get('www-authenticate')).toBe(LEGACY_CHALLENGE)
+    const legacyAtPrimary = await h.mcp.rpc({
+      method: 'tools/list',
+      headers: { authorization: `DPoP ${legacyDpop.access_token}`, DPoP: await proof({ url: MCP_URL, accessToken: legacyDpop.access_token }) },
+    })
+    expect(legacyAtPrimary.status).toBe(401)
+    expect(legacyAtPrimary.headers.get('www-authenticate')).toBe(CHALLENGE)
+  })
+
+  it('serves API keys and host/origin guards identically on /mcp and /api/mcp without redirecting', async () => {
+    const user = await member()
+    const key = await h.apiKey(user.id)
+    const legacy = legacyMcp()
+
+    for (const client of [h.mcp, legacy]) {
+      const reply = await client.callTool({ name: 'list_groups', headers: { 'x-api-key': key } })
+      expect(reply.status).toBe(200)
+      expect(reply.headers.get('cache-control')).toBe('no-store')
+      expect(reply.headers.get('location')).toBeNull()
+
+      const badOrigin = await client.rpc({ method: 'tools/list', headers: { 'x-api-key': key, origin: 'https://evil.example' } })
+      expect(badOrigin.status).toBe(403)
+    }
   })
 })

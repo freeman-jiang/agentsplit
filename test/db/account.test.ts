@@ -436,6 +436,7 @@ describe('security headers and readiness', () => {
     for (const path of ['/', '/sw.js']) expect({ path, headers: securityOf(await site.fetch(new Request(`${BASE}${path}`))) }).toEqual({ path, headers: documents })
     const answers = [
       new Request(`${BASE}/api/rpc`, { method: 'POST', headers: { origin: BASE, 'content-type': 'application/json' }, body: '[]' }),
+      new Request(`${BASE}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{}' }),
       new Request(`${BASE}/api/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{}' }),
       new Request(`${BASE}/api/auth/get-session`),
       new Request(`${BASE}/api/health/readiness`),
@@ -464,7 +465,7 @@ describe('security headers and readiness', () => {
   it('answers 503 with Retry-After and the security headers when no connection comes', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const failing = app(() => Promise.reject(new Error('timeout exceeded when trying to connect')))
-    for (const path of ['/api/rpc', '/api/mcp', '/household/expenses/export/csv']) {
+    for (const path of ['/api/rpc', '/mcp', '/api/mcp', '/household/expenses/export/csv']) {
       const response = await failing.fetch(new Request(`${BASE}${path}`, path === '/api/rpc' ? { method: 'POST', headers: { origin: BASE }, body: '[]' } : {}))
       expect({ path, status: response.status, retry: response.headers.get('retry-after') }).toEqual({ path, status: 503, retry: '5' })
       expect(response.headers.get('content-security-policy')).toBe(API_HEADERS['Content-Security-Policy'])

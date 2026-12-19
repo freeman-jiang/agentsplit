@@ -137,6 +137,9 @@ describe('slugs', () => {
     await expect(create(alice, { slug: 'ab' })).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
     await expect(create(alice, { slug: '-flat' })).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug' })
     await expect(create(alice, { slug: 'Settings' })).rejects.toMatchObject({ _tag: 'Invalid', message: 'This URL is reserved.' })
+    await expect(create(alice, { slug: 'mcp' })).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug', message: 'This URL is reserved.' })
+    await expect(create(alice, { slug: 'MCP' })).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug', message: 'This URL is reserved.' })
+    await expect(update(alice, g.id, 1, { slug: 'mcp' })).rejects.toMatchObject({ _tag: 'Invalid', field: 'slug', message: 'This URL is reserved.' })
   })
 
   it('refuses a slug in use by another group (P-GROUP-95)', async () => {

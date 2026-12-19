@@ -3,7 +3,18 @@
 // quotes them in its setup steps. No Effect import: the client uses this module.
 
 /** The MCP endpoint, on the app's origin. */
-export const MCP_PATH = '/api/mcp'
+export const MCP_PATH = '/mcp'
+
+/** The previous MCP endpoint, kept working for existing clients. */
+export const LEGACY_MCP_PATH = '/api/mcp'
+
+export type McpPath = typeof MCP_PATH | typeof LEGACY_MCP_PATH
+
+/** Every pathname that serves the MCP endpoint. */
+export const MCP_PATHS: ReadonlySet<string> = new Set<McpPath>([MCP_PATH, LEGACY_MCP_PATH])
+
+/** The MCP endpoint path for `pathname`, or null when it is not an MCP route. */
+export const mcpPathOf = (pathname: string): McpPath | null => (pathname === MCP_PATH || pathname === LEGACY_MCP_PATH ? pathname : null)
 
 /** The header that carries an API key, as clients write it. HTTP header names are case-insensitive. */
 export const API_KEY_HEADER = 'X-API-Key'

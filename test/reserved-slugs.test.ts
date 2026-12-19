@@ -13,6 +13,7 @@ it('reserves the first segment of every root route of the client', () => {
   for (const segment of segments) expect(slugProblem(segment), segment).toBe('This URL is reserved.')
 })
 
-it('reserves the client build’s chunk folder, which the server answers itself', () => {
+it('reserves the client build’s chunk folder and the MCP endpoint, which the server answers itself', () => {
   expect(slugProblem('assets')).toBe('This URL is reserved.')
+  expect(slugProblem('mcp')).toBe('This URL is reserved.')
 })

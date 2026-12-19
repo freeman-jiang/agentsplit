@@ -68,9 +68,9 @@ Production ran the bootstrap in the old app. The import copied the `auth_bootstr
 
 ## OAuth for agents
 
-Better Auth's OAuth provider issues tokens for the MCP endpoint (`/api/mcp`). The issuer is `<BASE_URL>/api/auth`.
+Better Auth's OAuth provider issues tokens for the MCP endpoint (`/mcp`, with `/api/mcp` kept for backwards compatibility). The issuer is `<BASE_URL>/api/auth`.
 
-- **Discovery.** `/.well-known/oauth-protected-resource/api/mcp` gives the protected-resource metadata, with `scopes_supported` `agentsplit:read agentsplit:write offline_access`. Better Auth serves the authorization-server metadata.
+- **Discovery.** `/.well-known/oauth-protected-resource/mcp` (and `/.well-known/oauth-protected-resource`) give the protected-resource metadata for `/mcp`, and `/.well-known/oauth-protected-resource/api/mcp` gives it for `/api/mcp`, each with `scopes_supported` `agentsplit:read agentsplit:write offline_access`. Better Auth serves the authorization-server metadata.
 - **Client registration.** A client registers through its Client ID Metadata Document (CIMD), as Claude Code and ChatGPT do. The server fetches the document only from public addresses, refuses redirects, and limits it to 5 KiB and 5 seconds (Better Auth's own limits). Older clients can use dynamic client registration, without an account, at most 20 times per IP address per hour. Registration alone grants no access.
 - **Authorization.** Authorization code with PKCE and refresh tokens. The consent page (`/settings/connections/consent`) shows the client and the scopes. Clearing **Allow changes** grants `agentsplit:read` only.
 - **Tokens.** Access tokens are signed JWTs that live 300 seconds. With `offline_access`, the client gets a refresh token that lives 30 days and rotates. The database stores every token as `base64url(sha256(token))`. A token can be bound to a DPoP key; a DPoP proof works once and must match the request URL.

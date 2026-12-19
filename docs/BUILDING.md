@@ -51,7 +51,7 @@ Run every command inside the dev shell, from the repository root: `direnv exec .
 
 ## Dev server
 
-The dev server is two processes: Vite serves the client and sends the server's paths (`SERVER_PATHS` in `src/shared/paths.ts`: `/api/`, `/.well-known/`, `/robots.txt`, `/sitemap.xml` and the exports) to the API server on `API_PORT`.
+The dev server is two processes: Vite serves the client and sends the server's paths (`SERVER_PATHS` in `src/shared/paths.ts`: `/mcp`, `/api/`, `/.well-known/`, `/robots.txt`, `/sitemap.xml` and the exports) to the API server on `API_PORT`.
 
 1. Create a dev database: `db-reset agentsplit_dev_<area>`.
 2. Apply the migrations: `DATABASE_URL=postgresql://postgres@127.0.0.1:5437/agentsplit_dev_<area> bun db/migrate.ts`.

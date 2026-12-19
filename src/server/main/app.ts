@@ -9,7 +9,7 @@ import type pg from 'pg'
 import { BUILD_HEADERS, IOS_BUILDS, type Builds } from '../../shared/clients'
 import { todayUtc } from '../../shared/dates'
 import { REQUEST_ID_RESPONSE_HEADER } from '../../shared/ids'
-import { MCP_PATH } from '../../shared/mcp'
+import { mcpPathOf } from '../../shared/mcp'
 import { AUTH_PATH, exportRouteOf, RECEIPTS_PATH, receiptUploadTokenOf, ROBOTS_PATH, RPC_PATH, SITEMAP_PATH } from '../../shared/paths'
 import { appleRevoker, appleSecretAgeProblem, type AppleSignIn } from '../auth/apple'
 import { createAuth, isAllowedAuthPathname, type Auth } from '../auth/auth'
@@ -258,8 +258,9 @@ export function createApp(platform: Platform) {
         return response
       })
     }
-    if (url.pathname === MCP_PATH)
-      return complete({ request, response: await handleMcp(request, { withDb, settings: mcpSettings }), cacheControl: 'no-store' })
+    const mcpPath = mcpPathOf(url.pathname)
+    if (mcpPath)
+      return complete({ request, response: await handleMcp(request, { withDb, settings: mcpSettings, path: mcpPath }), cacheControl: 'no-store' })
     // The server serves the protected-resource metadata itself: Better Auth's MCP plugin drops
     // offline_access from it, which left Claude Code without refresh tokens (docs/history/v2/OAUTH-CLAUDE-CODE.md).
     if (METADATA_PATHS.has(url.pathname)) return protectedResourceMetadata(request, baseUrl)

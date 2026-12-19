@@ -3,6 +3,7 @@
 // tools and the client build links to them. No Effect import: the client uses
 // this module.
 import { SECRET_TOKEN } from './ids'
+import { MCP_PATH } from './mcp'
 
 /** The Effect RPC endpoint. Its client joins the base URL with a slash, so the server also answers `${RPC_PATH}/`. */
 export const RPC_PATH = '/api/rpc'
@@ -89,4 +90,4 @@ export const expensePagePath = (expenseId: string) => `/expenses/${encodeURIComp
  * Every path the server answers instead of the SPA, as Vite's dev proxy keys:
  * a plain key is a prefix, a key that starts with ^ is a regular expression.
  */
-export const SERVER_PATHS = ['/api/', '/.well-known/', ROBOTS_PATH, SITEMAP_PATH, EXPORT_PREFIX] as const
+export const SERVER_PATHS = [`^${MCP_PATH}(?:\\?|$)`, '/api/', '/.well-known/', ROBOTS_PATH, SITEMAP_PATH, EXPORT_PREFIX] as const

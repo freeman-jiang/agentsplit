@@ -9,6 +9,7 @@ import { Result, Schema } from 'effect'
 import * as authSchema from '../../../db/schema/auth'
 import type { Db } from '../core/db'
 import { oauthRefusal } from './authenticate'
+import { mcpResources } from './constants'
 import { verifyOAuthRequest } from './oauth'
 import { refreshTokenOf, revokeOAuthConnection, tombstoneRevokedRefresh } from './oauth-connections'
 import { requestSession } from './session'
@@ -49,7 +50,7 @@ export async function handleAuthRoute(data: {
   const path = new URL(request.url).pathname
   if (path.endsWith('/oauth2/userinfo')) {
     // Better Auth's UserInfo checks the DPoP proof itself; a second check here would see the same proof as a replay.
-    const result = await verifyOAuthRequest(db, { request, baseUrl: data.baseUrl, dpop: false })
+    const result = await verifyOAuthRequest(db, { request, baseUrl: data.baseUrl, audience: mcpResources(data.baseUrl), dpop: false })
     if (result.kind !== 'ok') return oauthRefusal({ result, baseUrl: data.baseUrl })
   }
   const owner = request.method === 'POST' && path.endsWith('/oauth2/delete-consent') ? await consentOwner(db, { request, secret: data.secret, baseUrl: data.baseUrl }) : null

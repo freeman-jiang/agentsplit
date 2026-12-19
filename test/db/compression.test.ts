@@ -55,7 +55,7 @@ describe('origin compression', () => {
   it('gzips a buffered event-stream answer, as the MCP endpoint sends one', async () => {
     const event = `event: message\ndata: ${JSON.stringify({ result: { text: 'x'.repeat(4000) } })}\n\n`
     const response = compressed({
-      request: new Request(`${BASE}/api/mcp`, { method: 'POST', headers: { 'accept-encoding': 'gzip' } }),
+      request: new Request(`${BASE}/mcp`, { method: 'POST', headers: { 'accept-encoding': 'gzip' } }),
       body: new TextEncoder().encode(event).buffer,
       init: { status: 200, headers: new Headers({ 'content-type': 'text/event-stream' }) },
     })
