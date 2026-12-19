@@ -15,7 +15,7 @@ const STATIC_METHODS: ReadonlySet<string> = new Set(['initialize', 'tools/list',
 const KEY_HEADERS = ['accept', 'content-type', 'mcp-protocol-version', 'mcp-method', 'mcp-name'] as const
 
 /** At most this many stored answers: one per client version and protocol, so a caller cannot grow the store without limit. */
-const MAX_ANSWERS = 64
+export const MAX_ANSWERS = 64
 
 type JsonRpcId = string | number
 
@@ -28,7 +28,6 @@ type Stored = {
   readonly gzip: ((tail: Uint8Array) => Uint8Array<ArrayBuffer>) | null
 }
 
-const stored = new Map<string, Stored>()
 const encoder = new TextEncoder()
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -108,17 +107,31 @@ function respond(data: { request: Request; answer: Stored; id: JsonRpcId | undef
 }
 
 /**
+ * Creates a bounded store of static MCP answers (at most `maxAnswers` entries).
+ * Once the store is full, new keys return `serve()` directly without running
+ * high-effort pre-compression (`toStored`), letting `compressed()` in `app.ts`
+ * handle dynamic compression at low CPU.
+ */
+export function createStaticAnswerStore(options: { maxAnswers?: number } = {}) {
+  const maxAnswers = options.maxAnswers ?? MAX_ANSWERS
+  const store = new Map<string, Stored>()
+  return async function answer(data: { request: Request; body: unknown; serve: () => Promise<Response> }): Promise<Response> {
+    const key = keyOf(data.request, data.body)
+    if (key === null) return data.serve()
+    const id = isObject(data.body) && isId(data.body['id']) ? data.body['id'] : undefined
+    const found = store.get(key)
+    if (found) return respond({ request: data.request, answer: found, id })
+    if (store.size >= maxAnswers) return data.serve()
+    const response = await data.serve()
+    if (store.size >= maxAnswers) return response
+    const { stored: entry, bytes } = await toStored({ request: data.request, response, hasId: id !== undefined })
+    if (entry && store.size < maxAnswers) store.set(key, entry)
+    return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
+  }
+}
+
+/**
  * The answer to `body` from the store, or from `serve` (the SDK) when the
  * store has none yet. Requests that never have a stored answer go to `serve`.
  */
-export async function staticAnswer(data: { request: Request; body: unknown; serve: () => Promise<Response> }): Promise<Response> {
-  const key = keyOf(data.request, data.body)
-  if (key === null) return data.serve()
-  const id = isObject(data.body) && isId(data.body['id']) ? data.body['id'] : undefined
-  const found = stored.get(key)
-  if (found) return respond({ request: data.request, answer: found, id })
-  const response = await data.serve()
-  const { stored: answer, bytes } = await toStored({ request: data.request, response, hasId: id !== undefined })
-  if (answer && stored.size < MAX_ANSWERS) stored.set(key, answer)
-  return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
-}
+export const staticAnswer = createStaticAnswerStore()

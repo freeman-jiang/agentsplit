@@ -1,11 +1,10 @@
 // A stand-in for Cloudflare's edge and the tunnel connector, between the
 // benchmark's clients and the server. It serves the files of the client build
-// itself, caches public `s-maxage` responses (such as the static SPA shell)
-// like a Cloudflare Cache Rule, and forwards everything else (every /api/*
-// route and cache misses/revalidations) to the server with
-// `Accept-Encoding: br, gzip`, as cloudflared asks the origin. For each
-// forwarded request it counts the bytes that would leave the VM: the status
-// line, the response headers and the body as the server sent it.
+// itself, as the edge cache does, and forwards everything else (the API and
+// the SPA page) to the server with `Accept-Encoding: br, gzip`, as cloudflared
+// asks the origin. For each forwarded request it counts the bytes that would
+// leave the VM: the status line, the response headers and the body as the
+// server sent it.
 import { readdirSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { join, relative } from 'node:path'
@@ -47,16 +46,6 @@ export type Edge = {
   /** Names the phase that later exchanges belong to. */
   readonly setPhase: (phase: string) => void
   readonly close: () => Promise<void>
-}
-
-type CachedEntry = {
-  readonly status: number
-  readonly headers: Readonly<Record<string, string | string[]>>
-  readonly etag: string | null
-  readonly raw: Buffer
-  readonly decoded: Buffer
-  readonly encoding: ContentEncoding | null
-  expiresAt: number
 }
 
 /** The files of the client build by path, except the SPA page, which the server renders. */
@@ -103,22 +92,6 @@ const headerBytes = (response: http.IncomingMessage) => {
   return bytes
 }
 
-/** Positive s-maxage seconds from a public Cache-Control header, or null if not edge-cacheable. */
-function edgeTtlSeconds(cacheControl: string | string[] | undefined): number | null {
-  const text = (Array.isArray(cacheControl) ? cacheControl.join(', ') : (cacheControl ?? '')).toLowerCase()
-  if (!text || /\b(private|no-store)\b/.test(text) || !/\bpublic\b/.test(text)) return null
-  const match = /\bs-maxage=(\d+)\b/.exec(text)
-  const seconds = match ? Number(match[1]) : 0
-  return seconds > 0 ? seconds : null
-}
-
-function etagMatches(ifNoneMatch: string | string[] | undefined, etag: string | null): boolean {
-  if (!ifNoneMatch || !etag) return false
-  const header = Array.isArray(ifNoneMatch) ? ifNoneMatch.join(',') : ifNoneMatch
-  const clean = etag.trim().replace(/^W\//, '')
-  return header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === clean)
-}
-
 function copyHeaders(incoming: http.IncomingHttpHeaders): Record<string, string | string[]> {
   const copied: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(incoming)) {
@@ -154,31 +127,9 @@ function sendToClient(data: {
   response.end(request.method === 'HEAD' ? undefined : body)
 }
 
-/** Answers a client from an edge-cached entry, honoring the client's If-None-Match. */
-function serveCached(request: http.IncomingMessage, response: http.ServerResponse, entry: CachedEntry) {
-  if (etagMatches(request.headers['if-none-match'], entry.etag)) {
-    const outHeaders: Record<string, string | string[]> = { ...entry.headers }
-    delete outHeaders['content-encoding']
-    delete outHeaders['content-length']
-    response.writeHead(304, outHeaders)
-    response.end()
-    return
-  }
-  sendToClient({
-    request,
-    response,
-    status: entry.status,
-    headers: entry.headers,
-    raw: entry.raw,
-    decoded: entry.decoded,
-    encoding: entry.encoding,
-  })
-}
-
 /** Starts the edge on loopback `port`, in front of the server at `target`. */
 export async function startEdge(data: { clientDir: string; target: { host: string; port: number }; port: number }): Promise<Edge> {
   const files = staticFiles(data.clientDir)
-  const edgeCache = new Map<string, CachedEntry>()
   const exchanges: Exchange[] = []
   let phase = 'setup'
   // cloudflared keeps its connections to the origin open.
@@ -186,18 +137,10 @@ export async function startEdge(data: { clientDir: string; target: { host: strin
 
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://edge')
-    const isRead = request.method === 'GET' || request.method === 'HEAD'
-    const file = isRead ? files.get(url.pathname) : undefined
+    const file = request.method === 'GET' || request.method === 'HEAD' ? files.get(url.pathname) : undefined
     if (file) {
       response.writeHead(200, { 'Content-Type': file.type, 'Content-Length': file.bytes.byteLength, 'Cache-Control': 'public, max-age=31536000' })
       response.end(request.method === 'HEAD' ? undefined : file.bytes)
-      return
-    }
-    const cacheablePath = isRead && !url.pathname.startsWith('/api/')
-    const cacheKey = url.pathname + url.search
-    const cached = cacheablePath ? edgeCache.get(cacheKey) : undefined
-    if (cached && performance.now() < cached.expiresAt) {
-      serveCached(request, response, cached)
       return
     }
     const chunks: Buffer[] = []
@@ -209,10 +152,6 @@ export async function startEdge(data: { clientDir: string; target: { host: strin
       const at = phase
       const headers = { ...request.headers, 'accept-encoding': 'br, gzip' }
       delete headers['connection']
-      if (cacheablePath) {
-        if (cached?.etag) headers['if-none-match'] = cached.etag
-        else delete headers['if-none-match']
-      }
       const upstream = http.request({ host: data.target.host, port: data.target.port, method: request.method, path: request.url, headers, agent }, (answer) => {
         const parts: Buffer[] = []
         answer.on('data', (chunk: Buffer) => parts.push(chunk))
@@ -232,28 +171,7 @@ export async function startEdge(data: { clientDir: string; target: { host: strin
             encoding,
             milliseconds: performance.now() - started,
           })
-          const forwarded = copyHeaders(answer.headers)
-          const ttl = cacheablePath ? edgeTtlSeconds(answer.headers['cache-control']) : null
-          if (status === 304 && cached) {
-            if (ttl !== null) cached.expiresAt = performance.now() + ttl * 1000
-            serveCached(request, response, cached)
-            return
-          }
-          if (status === 200 && cacheablePath && ttl !== null && request.method === 'GET') {
-            const entry: CachedEntry = {
-              status: 200,
-              headers: forwarded,
-              etag: typeof answer.headers['etag'] === 'string' ? answer.headers['etag'] : null,
-              raw,
-              decoded,
-              encoding,
-              expiresAt: performance.now() + ttl * 1000,
-            }
-            edgeCache.set(cacheKey, entry)
-            serveCached(request, response, entry)
-            return
-          }
-          sendToClient({ request, response, status: status || 502, headers: forwarded, raw, decoded, encoding })
+          sendToClient({ request, response, status: status || 502, headers: copyHeaders(answer.headers), raw, decoded, encoding })
         })
       })
       upstream.on('error', (error) => {

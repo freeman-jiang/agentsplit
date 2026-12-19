@@ -26,11 +26,10 @@ describe('static files', () => {
   const serve = assetHandler(assets)
   const get = (path: string, headers: Record<string, string> = {}) => serve(new Request(`https://app.example${path}`, { headers }))
 
-  it('keeps hashed files for a year, sw.js at no-cache, and edge-caches the static SPA shell and root assets', async () => {
+  it('keeps hashed files for a year and revalidates everything else', async () => {
     expect((await get('/assets/index-abc123.js')).headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
-    expect((await get('/sw.js')).headers.get('cache-control')).toBe('no-cache')
-    for (const path of ['/', '/index.html', '/manifest.webmanifest', '/home-1234/expenses'])
-      expect((await get(path)).headers.get('cache-control'), path).toBe('public, max-age=0, s-maxage=300, stale-while-revalidate=60')
+    for (const path of ['/', '/index.html', '/sw.js', '/manifest.webmanifest', '/home-1234/expenses'])
+      expect((await get(path)).headers.get('cache-control'), path).toBe('no-cache')
   })
 
   it('serves the SPA page for app paths, but never for a missing chunk', async () => {

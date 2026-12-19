@@ -4,35 +4,36 @@ This document states how many monthly active people one small VM can host, and h
 
 ## Latest results
 
-The runs of 2026-12-19 on `7c5f9c1b` (the commit line shows the base) with Brotli dynamic compression (256 B threshold with a no-inflation guard), pre-compressed Brotli-11 and gzip-9 static MCP answers, and `s-maxage=300` edge caching on the static SPA shell, with the production host's calibration score of 1855, and the free tier alone: no backups are counted (the default).
+The runs of 2026-12-19 on `d22fc277` (the commit line shows the base) with Brotli dynamic compression (256 B threshold with a no-inflation guard) and pre-compressed Brotli-11 and gzip-9 static MCP answers, keeping `index.html` at `no-cache` (ETag 304 revalidation at the origin), with the production host's calibration score of 1855, and the free tier alone: no backups are counted (the default).
 
 | Limit, monthly active people | Typical (`--profile typical`) | Heavy (`--profile heavy`) |
 | --- | ---: | ---: |
-| Sustained CPU, a quarter of a core, busiest hour 3 × the average | **194,168** | 45,185 |
-| Disk, 20 GB, after a year of data | 241,681 | **39,588** |
+| Sustained CPU, a quarter of a core, busiest hour 3 × the average | **188,640** | 46,705 |
+| Disk, 20 GB, after a year of data | 246,221 | **39,705** |
 | Page cache, 400 MB | 768,000 | 768,000 |
-| Free data out, 1 GB a month | 9,052 | 2,128 |
+| Free data out, 1 GB a month | 8,647 | 2,039 |
 
 - **Typical person**: 8 app opens, 3 new expenses (1 in the web form, 2 by an agent), and 2 agent sessions with 6 reads, each month.
 - **Heavy person**: 30 app opens, 15 new expenses (5 in the web form, 10 by an agent), and 10 agent sessions with 30 reads, each month.
-- **Free data out capacity rose by 31% over the prior baseline** (`6,921` typical / `1,625` heavy on `89e4a97` with gzip-only compression above 1,024 B and `no-cache` on the SPA shell): typical origin egress fell from `151.5 KB` to `115.8 KB` per person-month (`9,052` people per free GB), and heavy origin egress fell from `645.1 KB` to `492.7 KB` per person-month (`2,128` people per free GB).
+- **Free data out capacity rose by 25% over the prior baseline** (`6,921` typical / `1,625` heavy on `89e4a97` with gzip-only compression above 1,024 B): typical origin egress fell from `151.5 KB` to `121.3 KB` per person-month (`8,647` people per free GB), and heavy origin egress fell from `645.1 KB` to `514.1 KB` per person-month (`2,039` people per free GB). The SPA shell (`index.html`) stays `no-cache` so deploys take effect immediately without chunk-version skew.
+- **CPU numbers are not directly comparable across runtime and calibration changes:** these runs use Bun 1.4.4 and PostgreSQL 18.7 (calibration scales `2.81` and `3.40` against target score `1855`), whereas the `89e4a97` baseline ran on Bun 1.3.13 and PostgreSQL 18.6 (scales `2.54` and `2.58`). Do not attribute the higher CPU capacity figures to compression alone.
 - **Receipts bypass the VM:** production runs `RECEIPT_DOWNLOADS=redirect`, so authorized receipt downloads redirect (`307`) directly to presigned object storage URLs and never consume VM egress.
-- **The VM's own limit** is CPU for typical people (`194,168`) and disk after one year for heavy people (`39,588`). The page cache does not bind: balances read `balance_totals`, which grows with people and currencies, not with expenses (migration 0020).
+- **The VM's own limit** is CPU for typical people (`188,640`) and disk after one year for heavy people (`39,705`). The page cache does not bind: balances read `balance_totals`, which grows with people and currencies, not with expenses (migration 0020).
 - **Idempotency keys** expire after 7 days (`IDEMPOTENCY_KEY_DAYS`), so the disk line counts 7 days of them, not a year. Before the expiry, the disk limit was 201,649 typical and 33,956 heavy people.
-- **Data out past the free 1 GB is cheap:** about $0.12 per GB ($0.01/month for 10,000 typical people; $0.44/month for 10,000 heavy people).
+- **Data out past the free 1 GB is cheap:** about $0.12 per GB ($0.02/month for 10,000 typical people; $0.47/month for 10,000 heavy people).
 - **Backups:** to count the production host's backups, pass `--backup-pulls 30 --dumps-kept 72 --dumps-per-month 720`.
 - **Before the capacity PRs #23–#26** (`f03236d`), the page cache bound first: at about 8,500 typical or 1,800 heavy people after a year of data.
 
 ### By expenses per person per day
 
-Each expense costs about the same, so the heavy run's measured costs give the limits for other rates. An agent's new expense costs 26.2 ms of target CPU and 2.9 KB of permanent disk (the expense, its payers and shares, and its history row with the snapshot). The rows below are the heavy month with more agent expenses; they are computed from the measurements, not measured as runs.
+Each expense costs about the same, so the heavy run's measured costs give the limits for other rates. An agent's new expense costs 18.7 ms of target CPU and 2.9 KB of permanent disk (the expense, its payers and shares, and its history row with the snapshot). The rows below are the heavy month with more agent expenses; they are computed from the measurements, not measured as runs.
 
 | New expenses per person | CPU limit | Disk limit, after one year |
 | --- | ---: | ---: |
-| 15 a month (heavy) | 45,000 | 40,000 |
-| 1 a day | 42,000 | 20,000 |
-| 5 a day | 26,000 | 4,000 |
-| 10 a day | 17,000 | 2,000 |
+| 15 a month (heavy) | 47,000 | 40,000 |
+| 1 a day | 44,000 | 20,000 |
+| 5 a day | 30,000 | 4,000 |
+| 10 a day | 21,000 | 2,000 |
 
 Past about one expense a day, disk binds, and it binds harder each year, because the ledger keeps every expense and its history. The history snapshot is the largest part (about 1.7 KB of the 2.9 KB).
 
@@ -45,7 +46,7 @@ direnv: nix-direnv: Using cached dev shell
 [capacity] Calibrating this machine
 [capacity] Reading the production host settings from the flake
 [capacity] Building (bun run build)
-[capacity] Starting PostgreSQL 18.7 settings in /tmp/agentsplit-capacity-kFsFjR
+[capacity] Starting PostgreSQL 18.7 settings in /tmp/agentsplit-capacity-yzTZf3
 [capacity] Seeding 60 people
 [capacity] Starting the server (bun --no-install dist/server/server.js)
 [capacity] Warming up
@@ -57,16 +58,16 @@ direnv: nix-direnv: Using cached dev shell
 [capacity] Phase "agent read": 360 units
 [capacity] Phase "agent new expense": 120 units
 [capacity] Waiting for the background work to finish
-AgentSplit capacity benchmark, 2026-12-19T00:40Z, commit 7c5f9c1b
+AgentSplit capacity benchmark, 2026-12-19T01:19Z, commit d22fc277
 People: 60 in 16 groups (4 6 4 3 2 5 2 6 5 6 2 2 4 2 4 6 people); seeded expenses per group: 468 11 32 14 27 39 51 47 38 16 387 33 48 35 51 51
 Seeded data: 5.3 MB in tables, 89.9 KB per person
 Server: the production build on Bun 1.4.4, pool 5; PostgreSQL 18.7 with the host's settings (shared_buffers 64MB, fsync on)
 Clients: 6 at a time; Chromium for app opens, fetch for MCP. Static files come from the edge stand-in, as from Cloudflare's cache.
 
-This machine: 6301 units/s (best of 7 rounds)
-Rounds: 6016 6213 6255 6253 6224 6278 6301
+This machine: 5205 units/s (best of 7 rounds)
+Rounds: 2865 3957 2937 3546 3896 3931 5205
 Machine: arm64, 0xd4f, Bun 1.4.4
-CPU scale: 3.40 = 6301 here / 1855 on the target
+CPU scale: 2.81 = 5205 here / 1855 on the target
 
 The month of one person, profile "typical" (assumed; flags change it):
   8 app opens (dashboard, Groups, the group's expenses), 1 of them add an expense in the form
@@ -76,64 +77,65 @@ The month of one person, profile "typical" (assumed; flags change it):
 Measured cost of each unit (CPU on this machine, bytes leaving the origin with headers):
 Unit                    Units  Requests/unit  Bun ms/unit  PG ms/unit  KB/unit  Per month
 ----------------------  -----  -------------  -----------  ----------  -------  ---------
-app open                  420            6.3         17.7        14.4     8.26          7
-app open + new expense     60           10.3         27.7        22.2    13.63          1
-agent connect             120            4.0          2.9         1.9    12.63          2
-agent read                360            1.0          1.7         1.4     0.98          6
-agent new expense         120            1.0          2.8         4.2     0.54          2
+app open                  420            7.3         21.9        19.1     8.82          7
+app open + new expense     60           11.2         32.7        29.5    14.18          1
+agent connect             120            4.0          2.6         1.8    12.63          2
+agent read                360            1.0          1.8         1.5     0.98          6
+agent new expense         120            1.0          3.8         5.9     0.54          2
 
 Each request at the origin (Accept-Encoding: br, gzip; bytes include the status line and headers):
 Request                                   Count  Status  Headers B  Body B  Decoded B      Enc  p50 ms
 ----------------------------------------  -----  ------  ---------  ------  ---------  -------  ------
-auth get-session                            480     200        299     228        468  br 100%       4
-mcp GET                                     120     405        278      83         83       0%       3
+auth get-session                            480     200        299     230        468  br 100%      14
+mcp GET                                     120     405        278      83         83       0%       2
 mcp initialize                              120     200        330   1,676      4,639  br 100%       2
-mcp notifications/initialized               120     202        208       0          0       0%       2
-mcp tools/call create_expense               120     200        329     221        422  br 100%      10
-mcp tools/call get_balances                  60     200        329     372      1,364  br 100%       5
+mcp notifications/initialized               120     202        208       0          0       0%       3
+mcp tools/call create_expense               120     200        329     221        422  br 100%      24
+mcp tools/call get_balances                  60     200        329     376      1,363  br 100%       6
 mcp tools/call get_group                    120     200        329     724      3,277  br 100%       6
-mcp tools/call list_expenses                 60     200        330   1,575     21,595  br 100%      10
+mcp tools/call list_expenses                 60     200        330   1,586     21,597  br 100%      10
 mcp tools/call list_groups                  120     200        329     313        657  br 100%       6
 mcp tools/list                              120     200        331  10,024     94,489  br 100%       3
-rpc balances.list+expenses.list             480     200        343   2,034     21,593  br 100%       5
-rpc expenses.create                          60     200        342     368        852  br 100%       7
-rpc expenses.list                            60     200        343   1,983     21,602  br 100%       4
-rpc feed.balances+feed.options+feed.list    622     200        343   2,764     40,278  br 100%      12
-rpc groups.directory                        480     200        342     195        291  br 100%       3
-rpc groups.get                              480     200        342     215        517  br 100%       3
-rpc groups.get+balances.list                 60     200        342     379      1,209  br 100%       3
-rpc reference.get                            60     200        343   1,402      5,087  br 100%       2
-rpc session.me                              480     200        297     137        137       0%       2
+page (SPA document)                         480     304        671       0          0       0%       1
+rpc balances.list+expenses.list             480     200        343   2,040     21,592  br 100%      11
+rpc expenses.create                          60     200        342     368        852  br 100%      14
+rpc expenses.list                            60     200        343   1,989     21,603  br 100%       6
+rpc feed.balances+feed.options+feed.list    603     200        343   2,776     40,373  br 100%      31
+rpc groups.directory                        480     200        342     195        290  br 100%       7
+rpc groups.get                              480     200        342     215        517  br 100%       7
+rpc groups.get+balances.list                 60     200        342     380      1,208  br 100%       4
+rpc reference.get                            60     200        343   1,402      5,087  br 100%       5
+rpc session.me                              480     200        297     137        137       0%       6
 
 Per person-month (measured):
-  Requests at the origin: 70
-  CPU on this machine: 318 ms (Bun 173, PostgreSQL 143, background after the run 2)
-  CPU on the target (x3.40): 1,080 ms
-  Bytes from the origin: 103.6 KB; with 64 B per packet (assumed): 115.8 KB
-  Database growth, live rows: 8.8 KB (2.9 KB per new expense; expenses, payers and shares 2.5 KB); before VACUUM FULL: 19.1 KB
-  Commits 214, WAL 34.8 KB, WAL fsyncs 46, data page writes 17, buffer reads 16,941 (3 from the OS)
-  Growth by table: activities 4.7 KB, idempotency_keys 1.6 KB, expense_shares 1.5 KB, expenses 1.2 KB
-  Dump (pg_dump -Fc): 5% of the table bytes; 91 ms CPU for 5.8 MB of tables (70 ms for an empty database)
-  Idle: Bun 0.50 ms/s, PostgreSQL 1.67 ms/s on this machine
+  Requests at the origin: 78
+  CPU on this machine: 397 ms (Bun 210, PostgreSQL 188, background after the run 0)
+  CPU on the target (x2.81): 1,115 ms
+  Bytes from the origin: 108.1 KB; with 64 B per packet (assumed): 121.3 KB
+  Database growth, live rows: 8.7 KB (2.9 KB per new expense; expenses, payers and shares 2.5 KB); before VACUUM FULL: 18.8 KB
+  Commits 213, WAL 35.0 KB, WAL fsyncs 46, data page writes 17, buffer reads 16,724 (3 from the OS)
+  Growth by table: activities 4.5 KB, idempotency_keys 1.6 KB, expense_shares 1.5 KB, expenses 1.2 KB
+  Dump (pg_dump -Fc): 5% of the table bytes; 111 ms CPU for 5.8 MB of tables (85 ms for an empty database)
+  Idle: Bun 0.33 ms/s, PostgreSQL 2.00 ms/s on this machine
 
 Capacity in monthly active people:
 Limit                             People                                                                                                                                Basis
 -------------------------------  -------  -----------------------------------------------------------------------------------------------------------------------------------
-Sustained CPU                    194,168               0.25 cores; 1,080 ms per person-month x peak factor 3 (assumed); idle 7.4 ms/s; hourly dumps of a year of data take 0%
-Free data out                      9,052                                1 GB/month; 115.8 KB of traffic + 0.0 KB of backup pulls (0 dumps/month of a year of data) per person
-Disk, after one year             241,681                       20 GB usable (assumed); 86.8 KB of data (idempotency keys for 7 days only) + 0 dumps (5% each) per person-year
+Sustained CPU                    188,640               0.25 cores; 1,115 ms per person-month x peak factor 3 (assumed); idle 6.5 ms/s; hourly dumps of a year of data take 0%
+Free data out                      8,647                                1 GB/month; 121.3 KB of traffic + 0.0 KB of backup pulls (0 dumps/month of a year of data) per person
+Disk, after one year             246,221                       20 GB usable (assumed); 85.2 KB of data (idempotency keys for 7 days only) + 0 dumps (5% each) per person-year
 Page cache, after one year       768,000  400 MB (assumed); 0.5 KB per person of balance_totals, which every balance reads; it grows with people and currencies, not expenses
-Disk writes                      615,839                                                                     45 IOPS; 63 WAL fsyncs and page writes per person-month x peak 3
-Disk reads, cache empty (floor)    1,122                                     22 IOPS if every buffer read missed the cache; does not bind while the page cache holds the data
+Disk writes                      620,260                                                                     45 IOPS; 63 WAL fsyncs and page writes per person-month x peak 3
+Disk reads, cache empty (floor)    1,136                                     22 IOPS if every buffer read missed the cache; does not bind while the page cache holds the data
 
-Binding limit: Free data out, at about 9,052 monthly active people.
-Binding limit of the VM itself (data out paid past the free allowance): Sustained CPU, at about 194,168.
+Binding limit: Free data out, at about 8,647 monthly active people.
+Binding limit of the VM itself (data out paid past the free allowance): Sustained CPU, at about 188,640.
 Backups: none counted (the default). Pass the host schedule to count them: --backup-pulls 30 --dumps-kept 72 --dumps-per-month 720.
-Paid data out at $0.12/GB above 1 GB: $0.01/month for 10,000 people, $1.21/month for 100,000.
-Memory at 6 parallel clients: Bun peak RSS 213.4 MB (MemoryMax 320M); PostgreSQL peak Pss 95.7 MB (MemoryHigh 192M, MemoryMax 256M); 1024 MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.
+Paid data out at $0.12/GB above 1 GB: $0.02/month for 10,000 people, $1.27/month for 100,000.
+Memory at 6 parallel clients: Bun peak RSS 221.4 MB (MemoryMax 320M); PostgreSQL peak Pss 90.7 MB (MemoryHigh 192M, MemoryMax 256M); 1024 MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.
 Rate limits: every person stayed under 60 writes/min, 120 MCP requests/min and 120 requests/min per API key; a 429 stops the run.
 Not counted: cloudflared's and Tailscale's CPU and keepalive traffic, the kernel, and journald.
-Run time: 113 s for 4222 requests.
+Run time: 168 s for 4683 requests.
 ```
 
 The exact output, heavy profile (`bun scripts/capacity.ts --profile heavy --target-score 1855`):
@@ -145,7 +147,7 @@ direnv: nix-direnv: Using cached dev shell
 [capacity] Calibrating this machine
 [capacity] Reading the production host settings from the flake
 [capacity] Building (bun run build)
-[capacity] Starting PostgreSQL 18.7 settings in /tmp/agentsplit-capacity-CkdYKQ
+[capacity] Starting PostgreSQL 18.7 settings in /tmp/agentsplit-capacity-jFmSgz
 [capacity] Seeding 60 people
 [capacity] Starting the server (bun --no-install dist/server/server.js)
 [capacity] Warming up
@@ -157,16 +159,16 @@ direnv: nix-direnv: Using cached dev shell
 [capacity] Phase "agent read": 1800 units
 [capacity] Phase "agent new expense": 600 units
 [capacity] Waiting for the background work to finish
-AgentSplit capacity benchmark, 2026-12-19T00:44Z, commit 7c5f9c1b
+AgentSplit capacity benchmark, 2026-12-19T01:25Z, commit d22fc277
 People: 60 in 16 groups (4 6 4 3 2 5 2 6 5 6 2 2 4 2 4 6 people); seeded expenses per group: 468 11 32 14 27 39 51 47 38 16 387 33 48 35 51 51
 Seeded data: 5.3 MB in tables, 89.9 KB per person
 Server: the production build on Bun 1.4.4, pool 5; PostgreSQL 18.7 with the host's settings (shared_buffers 64MB, fsync on)
 Clients: 6 at a time; Chromium for app opens, fetch for MCP. Static files come from the edge stand-in, as from Cloudflare's cache.
 
-This machine: 6477 units/s (best of 7 rounds)
-Rounds: 6052 6287 6477 6450 6472 6466 6455
+This machine: 6311 units/s (best of 7 rounds)
+Rounds: 6073 6311 6225 6274 6182 6256 6219
 Machine: arm64, 0xd4f, Bun 1.4.4
-CPU scale: 3.49 = 6477 here / 1855 on the target
+CPU scale: 3.40 = 6311 here / 1855 on the target
 
 The month of one person, profile "heavy" (assumed; flags change it):
   30 app opens (dashboard, Groups, the group's expenses), 5 of them add an expense in the form
@@ -176,65 +178,65 @@ The month of one person, profile "heavy" (assumed; flags change it):
 Measured cost of each unit (CPU on this machine, bytes leaving the origin with headers):
 Unit                    Units  Requests/unit  Bun ms/unit  PG ms/unit  KB/unit  Per month
 ----------------------  -----  -------------  -----------  ----------  -------  ---------
-app open                 1500            6.3         17.9        15.5     8.28         25
-app open + new expense    300           10.2         27.4        26.2    14.36          5
-agent connect             600            4.0          2.0         1.7    12.63         10
-agent read               1800            1.0          1.2         2.1     1.04         30
-agent new expense         600            1.0          2.0         5.5     0.54         10
+app open                 1500            7.3         17.6        17.1     8.87         25
+app open + new expense    300           11.2         26.3        26.6    14.99          5
+agent connect             600            4.0          2.1         1.6    12.63         10
+agent read               1800            1.0          1.2         1.6     1.04         30
+agent new expense         600            1.0          2.0         3.5     0.54         10
 
 Each request at the origin (Accept-Encoding: br, gzip; bytes include the status line and headers):
 Request                                   Count  Status  Headers B  Body B  Decoded B      Enc  p50 ms
 ----------------------------------------  -----  ------  ---------  ------  ---------  -------  ------
-auth get-session                           1800     200        299     229        468  br 100%       5
+auth get-session                           1800     200        299     228        468  br 100%       4
 mcp GET                                     600     405        278      83         83       0%       2
 mcp initialize                              600     200        330   1,677      4,640  br 100%       2
 mcp notifications/initialized               600     202        208       0          0       0%       2
-mcp tools/call create_expense               600     200        329     221        422  br 100%       9
-mcp tools/call get_balances                 420     200        329     374      1,365  br 100%       5
-mcp tools/call get_group                    480     200        329     725      3,278  br 100%       6
-mcp tools/call list_expenses                420     200        330   1,574     21,620  br 100%       8
+mcp tools/call create_expense               600     200        329     221        422  br 100%      10
+mcp tools/call get_balances                 420     200        329     374      1,366  br 100%       5
+mcp tools/call get_group                    480     200        329     725      3,278  br 100%       5
+mcp tools/call list_expenses                420     200        330   1,573     21,619  br 100%       8
 mcp tools/call list_groups                  480     200        329     314        658  br 100%       5
 mcp tools/list                              600     200        331  10,025     94,490  br 100%       3
-page (SPA document)                           1     304        721       0          0       0%       1
-rpc balances.list+expenses.list            1800     200        343   2,078     21,853  br 100%       5
-rpc expenses.create                         300     200        342     369        852  br 100%       7
-rpc expenses.list                           300     200        343   2,196     22,915  br 100%       4
-rpc feed.balances+feed.options+feed.list   2334     200        343   2,812     40,744  br 100%      14
-rpc groups.directory                       1800     200        342     194        290  br 100%       3
+page (SPA document)                        1800     304        671       0          0       0%       0
+rpc balances.list+expenses.list            1800     200        343   2,079     21,854  br 100%       5
+rpc expenses.create                         300     200        342     368        852  br 100%       7
+rpc expenses.list                           300     200        343   2,197     22,908  br 100%       4
+rpc feed.balances+feed.options+feed.list   2297     200        343   2,814     40,746  br 100%      14
+rpc groups.directory                       1800     200        342     195        290  br 100%       3
 rpc groups.get                             1800     200        342     215        517  br 100%       3
 rpc groups.get+balances.list                300     200        342     380      1,210  br 100%       3
 rpc reference.get                           300     200        343   1,402      5,087  br 100%       2
 rpc session.me                             1800     200        297     137        137       0%       2
 
 Per person-month (measured):
-  Requests at the origin: 289
-  CPU on this machine: 1,315 ms (Bun 661, PostgreSQL 653, background after the run 2)
-  CPU on the target (x3.49): 4,591 ms
-  Bytes from the origin: 441.6 KB; with 64 B per packet (assumed): 492.7 KB
-  Database growth, live rows: 51.5 KB (3.4 KB per new expense; expenses, payers and shares 18.5 KB); before VACUUM FULL: 72.0 KB
-  Commits 887, WAL 171.2 KB, WAL fsyncs 222, data page writes 25, buffer reads 67,146 (3 from the OS)
-  Growth by table: activities 25.5 KB, expense_shares 9.3 KB, expenses 7.7 KB, idempotency_keys 7.5 KB, expense_payers 1.5 KB
-  Dump (pg_dump -Fc): 6% of the table bytes; 126 ms CPU for 8.3 MB of tables (71 ms for an empty database)
-  Idle: Bun 0.33 ms/s, PostgreSQL 2.50 ms/s on this machine
+  Requests at the origin: 318
+  CPU on this machine: 1,310 ms (Bun 648, PostgreSQL 660, background after the run 3)
+  CPU on the target (x3.40): 4,457 ms
+  Bytes from the origin: 459.5 KB; with 64 B per packet (assumed): 514.1 KB
+  Database growth, live rows: 51.5 KB (3.4 KB per new expense; expenses, payers and shares 18.5 KB); before VACUUM FULL: 71.1 KB
+  Commits 884, WAL 170.1 KB, WAL fsyncs 222, data page writes 25, buffer reads 66,230 (3 from the OS)
+  Growth by table: activities 25.3 KB, expense_shares 9.3 KB, expenses 7.7 KB, idempotency_keys 7.6 KB, expense_payers 1.5 KB
+  Dump (pg_dump -Fc): 6% of the table bytes; 125 ms CPU for 8.3 MB of tables (68 ms for an empty database)
+  Idle: Bun 0.50 ms/s, PostgreSQL 2.17 ms/s on this machine
 
 Capacity in monthly active people:
 Limit                             People                                                                                                                                Basis
 -------------------------------  -------  -----------------------------------------------------------------------------------------------------------------------------------
-Sustained CPU                     45,185               0.25 cores; 4,591 ms per person-month x peak factor 3 (assumed); idle 9.9 ms/s; hourly dumps of a year of data take 0%
-Free data out                      2,128                                1 GB/month; 492.7 KB of traffic + 0.0 KB of backup pulls (0 dumps/month of a year of data) per person
-Disk, after one year              39,588                      20 GB usable (assumed); 529.7 KB of data (idempotency keys for 7 days only) + 0 dumps (6% each) per person-year
+Sustained CPU                     46,705               0.25 cores; 4,457 ms per person-month x peak factor 3 (assumed); idle 9.1 ms/s; hourly dumps of a year of data take 0%
+Free data out                      2,039                                1 GB/month; 514.1 KB of traffic + 0.0 KB of backup pulls (0 dumps/month of a year of data) per person
+Disk, after one year              39,705                      20 GB usable (assumed); 528.2 KB of data (idempotency keys for 7 days only) + 0 dumps (6% each) per person-year
 Page cache, after one year       768,000  400 MB (assumed); 0.5 KB per person of balance_totals, which every balance reads; it grows with people and currencies, not expenses
-Disk writes                      157,845                                                                    45 IOPS; 246 WAL fsyncs and page writes per person-month x peak 3
-Disk reads, cache empty (floor)      283                                     22 IOPS if every buffer read missed the cache; does not bind while the page cache holds the data
+Disk writes                      157,610                                                                    45 IOPS; 247 WAL fsyncs and page writes per person-month x peak 3
+Disk reads, cache empty (floor)      286                                     22 IOPS if every buffer read missed the cache; does not bind while the page cache holds the data
 
-Binding limit: Free data out, at about 2,128 monthly active people.
-Binding limit of the VM itself (data out paid past the free allowance): Disk, after one year, at about 39,588.
+Binding limit: Free data out, at about 2,039 monthly active people.
+Binding limit of the VM itself (data out paid past the free allowance): Disk, after one year, at about 39,705.
 Backups: none counted (the default). Pass the host schedule to count them: --backup-pulls 30 --dumps-kept 72 --dumps-per-month 720.
-Paid data out at $0.12/GB above 1 GB: $0.44/month for 10,000 people, $5.52/month for 100,000.
-Memory at 6 parallel clients: Bun peak RSS 225.1 MB (MemoryMax 320M); PostgreSQL peak Pss 91.6 MB (MemoryHigh 192M, MemoryMax 256M); 1024 MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.
+Paid data out at $0.12/GB above 1 GB: $0.47/month for 10,000 people, $5.76/month for 100,000.
+Memory at 6 parallel clients: Bun peak RSS 222.3 MB (MemoryMax 320M); PostgreSQL peak Pss 92.7 MB (MemoryHigh 192M, MemoryMax 256M); 1024 MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.
 Rate limits: every person stayed under 60 writes/min, 120 MCP requests/min and 120 requests/min per API key; a 429 stops the run.
 Not counted: cloudflared's and Tailscale's CPU and keepalive traffic, the kernel, and journald.
-Run time: 458 s for 17335 requests.
+Run time: 448 s for 19097 requests.
 ```
 
 ### Parallel writes to one group
@@ -249,7 +251,7 @@ The benchmark runs the production build on the dev box, replays a month of use f
 
 - **PostgreSQL**: a private PostgreSQL 18 instance in a temporary directory, with the settings of `nixosConfigurations.agentsplit` (`nix/host/default.nix`), which the script reads with `nix eval`. It listens only on a Unix socket, as on the host, and keeps `fsync` on. The database is `agentsplit_capacity`, made with `db-reset` and migrated with `db/migrate.ts`. The dev box's shared PostgreSQL is not used: it runs with `fsync` off and serves other checkouts, so its CPU time cannot be counted.
 - **Server**: `bun --no-install dist/server/server.js` from `bun run build`, with the environment of the host's systemd unit and of the launcher in `nix/package.nix` (`NODE_ENV=production`, the pool size of the host). The auth secrets are random and the Google client is a dummy. Receipts use `RECEIPT_DOWNLOADS=redirect` with an address where nothing listens: the month is text only, so no receipt request is made.
-- **Edge**: a small proxy (`scripts/capacity/edge.ts`) between the clients and the server stands in for Cloudflare and `cloudflared`. It serves the files of the client build itself, caches public `s-maxage` responses (such as the static SPA shell) as a Cloudflare Cache Rule does, and sends every `/api/*` request and cache miss or revalidation to the server with `Accept-Encoding: br, gzip`, as `cloudflared` asks the origin. It counts the bytes of each answer: the status line, the headers as HTTP/1.1 text, and the body as the server sent it.
+- **Edge**: a small proxy (`scripts/capacity/edge.ts`) between the clients and the server stands in for Cloudflare and `cloudflared`. It serves the files of the client build itself, as Cloudflare's cache does. It sends everything else (the API and the SPA page) to the server with `Accept-Encoding: br, gzip`, as `cloudflared` asks the origin. It counts the bytes of each answer: the status line, the headers as HTTP/1.1 text, and the body as the server sent it.
 - **Clients**: Chromium from the dev shell (through Playwright) for app opens, and `fetch` for the agent's MCP requests. Each person has a browser context with a signed session cookie (the test kit's `signIn`) and an API key from Better Auth's `createApiKey`. Each person sends its own `X-Forwarded-For` address, as `cloudflared` does, so Better Auth's per-address limits apply per person.
 
 ### The month of one person

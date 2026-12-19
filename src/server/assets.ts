@@ -1,9 +1,8 @@
 // The client build (dist/client), served from memory. Vite's hashed files
-// under /assets/ never change, so browsers keep them for a year. The service
-// worker (sw.js) stays no-cache so updates apply at once. The SPA shell and
-// non-hashed static root files revalidate in browsers (max-age=0) while letting
-// a shared edge cache them briefly (s-maxage=300). scripts/build-server.ts
-// writes the .br and .gz copies beside each text file.
+// under /assets/ never change, so browsers keep them for a year. Every other
+// file, and the SPA page, is revalidated on each load with its ETag, so a
+// deploy reaches every browser at once without chunk-version skew.
+// scripts/build-server.ts writes the .br and .gz copies beside each text file.
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -24,7 +23,6 @@ const TYPES: Readonly<Record<string, string>> = {
 }
 
 const IMMUTABLE = 'public, max-age=31536000, immutable'
-const EDGE_CACHED = 'public, max-age=0, s-maxage=300, stale-while-revalidate=60'
 const REVALIDATE = 'no-cache'
 
 type Variant = { readonly bytes: Uint8Array<ArrayBuffer>; readonly encoding: 'br' | 'gzip' | null }
@@ -92,7 +90,7 @@ export function loadAssets(data: { dir: string; baseUrl: string }): ReadonlyMap<
     assets.set(`/${name}`, {
       type: TYPES[extension(name)] ?? 'application/octet-stream',
       etag: `"${createHash('sha256').update(bytes).digest('base64url').slice(0, 27)}"`,
-      cacheControl: name.startsWith('assets/') ? IMMUTABLE : name === 'sw.js' ? REVALIDATE : EDGE_CACHED,
+      cacheControl: name.startsWith('assets/') ? IMMUTABLE : REVALIDATE,
       variants,
     })
   }
