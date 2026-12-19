@@ -6,7 +6,6 @@ import { ErrorState } from '../components/error-state'
 import { groupUrls } from './group-urls'
 import { addAppleSplashImages, registerServiceWorker } from './pwa'
 import { routeTree } from '../routeTree.gen'
-import { refreshSession } from '../queries/session'
 // Geist, self-hosted: the browser fetches only the subsets a page uses (Latin is 29 KB).
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
@@ -33,7 +32,6 @@ declare module '@tanstack/react-router' {
   }
 }
 
-refreshSession()
 void registerServiceWorker().catch((error: unknown) => console.error('Service worker registration failed', error))
 
 const root = document.getElementById('root')

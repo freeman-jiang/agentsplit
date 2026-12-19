@@ -6,7 +6,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { redirect } from '@tanstack/react-router'
 import { SESSION_REFRESH_KEY } from '../../shared/account'
 import { AUTH_PATH } from '../../shared/paths'
-import { rpc } from '../rpc'
+import { consumeBootMe, rpc } from '../rpc'
 import { keys } from './keys'
 
 /**
@@ -14,15 +14,23 @@ import { keys } from './keys'
  * visit that each show it read it once; a write to the account refreshes it
  * at once (afterWrite in keys.ts).
  */
-export const meQuery = queryOptions({ queryKey: keys.me, queryFn: () => rpc((api) => api('session.me', undefined)), staleTime: 60_000 })
+export const meQuery = queryOptions({
+  queryKey: keys.me,
+  queryFn: async () => {
+    const me = await (consumeBootMe() ?? rpc((api) => api('session.me', undefined)))
+    if (me) refreshSession()
+    return me
+  },
+  staleTime: 60_000,
+})
 
 /** At most one refresh an hour. Better Auth moves the expiry at most once a day (updateAge), so a closer refresh changes nothing. */
 const REFRESH_EVERY_MS = 60 * 60 * 1000
 
 /**
  * Lets Better Auth move the session's expiry (get-session); RPC calls only
- * read the session. A page load sends it when the last one from this browser
- * is an hour old or more, or unknown.
+ * read the session. A signed-in page load sends it when the last one from this
+ * browser is an hour old or more, or unknown.
  */
 export function refreshSession() {
   const now = Date.now()
@@ -33,7 +41,9 @@ export function refreshSession() {
   } catch {
     // No storage (a private window, blocked site data): refresh on every load, as before.
   }
-  void fetch(`${AUTH_PATH}/get-session`, { credentials: 'same-origin' }).catch((error: unknown) => console.error('Session refresh failed', error))
+  void fetch(`${AUTH_PATH}/get-session`, { credentials: 'same-origin' })
+    .then((response) => response.body?.cancel())
+    .catch((error: unknown) => console.error('Session refresh failed', error))
 }
 
 /** The sign-in page, returning to `next` (a same-origin path) afterwards. */
