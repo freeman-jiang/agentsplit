@@ -15,6 +15,7 @@ import { takeWrite } from '../rate-limit'
 import { apiKeyCount } from './api-key'
 import { APPLE_ISSUER, applePlugin, appleProviderOptions, appleTokenClientOf, checkAppleIdTokenNonce, type AppleSignIn } from './apple'
 import { ACCOUNT_FIELDS, AUTH_RATE_LIMIT, authPlugins, DAY_SECONDS } from './auth-options'
+import { wrapCimdMetadataFetch } from './cimd'
 import { accountLinking } from './linking'
 import { connectionClaims } from './oauth-connections'
 import { TOKEN_ENCRYPTION, withoutUnusedTokens } from './stored-tokens'
@@ -183,7 +184,7 @@ export function createAuth(config: AuthSettings & { readonly db: Db; readonly ap
         // metadata fetch uses Better Auth's Node fetcher: every DNS answer must be a public address, and
         // the connection is pinned to it, as in the current app. The plugin refuses redirects and any
         // status but 200, and limits the time (5 s) and the size (5 KiB).
-        fetchClientMetadataResource,
+        fetchClientMetadataResource: wrapCimdMetadataFetch(fetchClientMetadataResource),
         extensions: [connectionClaims(config.db)],
       }),
       // Tuples, so auth.api keeps the endpoint types of the other plugins.

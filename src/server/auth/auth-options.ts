@@ -49,6 +49,11 @@ export function authPlugins(config: {
       consentPage: '/settings/connections/consent',
       scopes: [...OAUTH_SCOPES],
       grantTypes: ['authorization_code', 'refresh_token'],
+      // Advertise none (with client_secret_basic/post for DCR) instead of private_key_jwt so
+      // CIMD clients publishing both none and private_key_jwt select none + PKCE S256.
+      advertisedMetadata: {
+        token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+      },
       accessTokenExpiresIn: LIMITS.accessTokenSeconds,
       refreshTokenExpiresIn: LIMITS.refreshTokenDays * DAY_SECONDS,
       // The stored form of every OAuth token, as in the current app.
