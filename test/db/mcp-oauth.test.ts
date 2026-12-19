@@ -775,3 +775,59 @@ describe('dual-resource mount (/mcp and /api/mcp)', () => {
     }
   })
 })
+
+describe('token rejection diagnostic logging', () => {
+  it('never leaks credentials from mis-encoded form bodies through the real Better Auth token handler', async () => {
+    const canaries = [
+      'canary-refresh-token-111111',
+      'canary-auth-code-222222',
+      'canary-pkce-verifier-333333',
+      'canary-path-refresh-444444',
+    ] as const
+    const bodies = [
+      `grant_type=refresh_token%26refresh_token%3D${canaries[0]}`,
+      `grant_type=authorization_code%26code%3D${canaries[1]}%26code_verifier%3D${canaries[2]}&client_id=x`,
+      `grant_type=refresh_token&client_id=https%3A%2F%2Fagent.example%2Foauth%2Fclient%26refresh_token%3D${canaries[3]}`,
+    ] as const
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      for (const [index, body] of bodies.entries()) {
+        const response = await h.fetch(
+          new Request(`${BASE}/api/auth/oauth2/token`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/x-www-form-urlencoded',
+              'x-forwarded-for': `203.0.113.${200 + index}`,
+            },
+            body,
+          }),
+        )
+        expect(response.ok, await response.clone().text()).toBe(false)
+      }
+
+      expect(warn).toHaveBeenCalledTimes(bodies.length)
+      expect(warn.mock.calls[0]?.[1]).toMatchObject({
+        grantType: 'other',
+        error: 'unsupported_grant_type',
+        errorReason: 'unsupported_grant_type',
+        clientIdHost: null,
+      })
+      expect(warn.mock.calls[1]?.[1]).toMatchObject({
+        grantType: 'other',
+        error: 'unsupported_grant_type',
+        errorReason: 'unsupported_grant_type',
+        clientIdHost: null,
+      })
+      expect(warn.mock.calls[2]?.[1]).toMatchObject({
+        grantType: 'refresh_token',
+        clientIdHost: 'agent.example',
+      })
+
+      const logged = JSON.stringify(warn.mock.calls)
+      for (const canary of canaries) expect(logged).not.toContain(canary)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
