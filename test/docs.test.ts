@@ -269,6 +269,7 @@ describe('agent setup instructions', () => {
   const consent = strip('src/client/routes/settings.connections.consent.tsx')
   const settings = strip('src/client/routes/settings.index.tsx')
   const auth = read('AUTH.md')
+  const readme = read('README.md')
 
   it('match the consent labels and do not hard-code Google-only sign-in', () => {
     expect(consent).toContain("'Allow access'")
@@ -289,12 +290,22 @@ describe('agent setup instructions', () => {
     expect(setup).toContain('https://chatgpt.com/plugins?view=personal')
     expect(setup).toContain('select <strong>Work</strong> if shown')
     expect(setup).not.toContain('Start a new <strong>Work</strong> chat')
-    // Claude: current two-step dialog labels, without removed one-page or blank client credential rows.
-    expect(setup).toContain("['Sign-in method', 'OAuth (or Sign in now)']")
-    expect(setup).toContain("['OAuth client', 'Claude’s OAuth client (CIMD) (or Use Claude’s published identity)']")
-    expect(setup).not.toContain("['Client ID'")
-    expect(setup).not.toContain("['Client secret'")
-    expect(setup).not.toContain('older one-page dialog')
+    // Claude: Plugins menu path, mobile note, and current two-step dialog labels.
+    const claudeGuide = setup.slice(setup.indexOf('export function ClaudeGuide'))
+    expect(claudeGuide).toContain('Add it on Claude web or desktop. It also appears in the Claude mobile app.')
+    expect(claudeGuide).toContain('Plugins → Add → Add custom connector')
+    expect(claudeGuide).toContain("rows={[['Server URL', <EndpointValue endpoint={props.endpoint} />]]}")
+    expect(claudeGuide).toContain("['Name', 'AgentSplit']")
+    expect(claudeGuide).toContain("['Sign-in method', 'OAuth (or Sign in now)']")
+    expect(claudeGuide).toContain("['OAuth client', 'Claude’s OAuth client (CIMD) (or Use Claude’s published identity)']")
+    expect(claudeGuide).not.toContain('Customize → Connectors')
+    expect(claudeGuide).not.toContain("['MCP server URL'")
+    expect(claudeGuide).not.toContain("['Client ID'")
+    expect(claudeGuide).not.toContain("['Client secret'")
+    expect(claudeGuide).not.toContain('older one-page dialog')
+    expect(readme).toContain('Plugins → Add → Add custom connector')
+    expect(readme).not.toContain('Customize → Connectors')
+    expect(doc).not.toContain('Customize → Connectors')
   })
 
   it('use the current Codex and Settings labels in the app and docs', () => {

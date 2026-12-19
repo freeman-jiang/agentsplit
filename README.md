@@ -27,7 +27,7 @@ AgentSplit is a private expense ledger (forked from [Spliit](https://github.com/
   ```
 
   In Claude Code, run `/mcp`, select `agentsplit`, and approve access. Clear **Allow changes** for read-only access.
-- **Claude:** open **Customize → Connectors → + Add → Add custom connector** with `https://agentsplit.net/api/mcp` and OAuth.
+- **Claude:** on the web or desktop, open **Plugins → Add → Add custom connector** with `https://agentsplit.net/api/mcp` and OAuth. Connectors added there also appear in the Claude mobile app.
 - **ChatGPT:** on the web (Plus or higher), open **Plugins → + / Add → Add custom MCP server** with `https://agentsplit.net/api/mcp`, OAuth, and `offline_access` in **Base scopes**.
 
 For Codex, API keys, and full client instructions, open [agentsplit.net/agents](https://agentsplit.net/agents) after sign-in or read [MCP.md](MCP.md).
