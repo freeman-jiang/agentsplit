@@ -85,7 +85,7 @@ describe('group URLs', () => {
   it('moves a group ID only for its members', async () => {
     const answer = async (response: Response) => ({ status: response.status, location: response.headers.get('location'), cacheControl: response.headers.get('cache-control'), body: await response.text() })
     const unknown = await answer(await get(`/groups/${'Z'.repeat(21)}`))
-    expect(unknown).toMatchObject({ status: 200, location: null, body: 'SPA page' })
+    expect(unknown).toMatchObject({ status: 200, location: null, cacheControl: 'private, no-store', body: 'SPA page' })
     for (const path of [`/groups/${SLUGGED}`, `/groups/${SLUGGED}/balances`, `/groups/${UNSLUGGED}`, `/${SLUGGED}/stats`, `/${UNSLUGGED}/stats`])
       for (const [who, cookie] of [['signed out', undefined], ['outsider', outsider], ['former member', former], ['ended session', ended], ['malformed cookie', malformed]] as const)
         expect(await answer(await get(path, cookie ? { cookie } : {})), `${path} ${who}`).toEqual(unknown)

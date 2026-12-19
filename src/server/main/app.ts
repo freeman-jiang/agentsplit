@@ -58,6 +58,13 @@ const AUTH_BODY_BYTES = 16 * 1024
 const MAX_RPC_BATCH = 32
 /** Client-side bound on the readiness SELECT 1 so a frozen database fails readiness cleanly. */
 const HEALTH_QUERY_MS = 5_000
+/** Public auth discovery and key endpoints with no per-user data that can be cached briefly at the edge. */
+const PUBLIC_AUTH_CACHE_PATHS: ReadonlySet<string> = new Set([
+  `${AUTH_PATH}/jwks`,
+  '/.well-known/oauth-authorization-server',
+  `/.well-known/oauth-authorization-server${AUTH_PATH}`,
+])
+const PUBLIC_METADATA_CACHE = 'public, max-age=60, s-maxage=300, stale-while-revalidate=60'
 
 export type Platform = {
   readonly config: AppSettings
@@ -135,8 +142,8 @@ export function createApp(platform: Platform) {
 
   /**
    * The response with its whole body read, and the given Cache-Control. Each
-   * buffered dynamic response passes here, so here it is gzipped for clients
-   * that accept it (compression.ts).
+   * buffered dynamic response passes here, so here it is compressed for clients
+   * that accept Brotli or gzip (compression.ts).
    */
   async function complete(data: { request: Request; response: Response; cacheControl: string }): Promise<Response> {
     const { request, response } = data
@@ -171,7 +178,13 @@ export function createApp(platform: Platform) {
     try {
       const ready = (auth ??= createAuth({ ...config, db: platform.pool, appleSignIn: apple }))
       const response = await handleAuthRoute({ db: platform.pool, request, baseUrl, secret, handle: (r) => ready.handler(r) })
-      return await complete({ request, response, cacheControl: 'no-store' })
+      const pathname = new URL(request.url).pathname
+      const publicMetadata =
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        response.status === 200 &&
+        !response.headers.has('set-cookie') &&
+        PUBLIC_AUTH_CACHE_PATHS.has(pathname)
+      return await complete({ request, response, cacheControl: publicMetadata ? PUBLIC_METADATA_CACHE : 'no-store' })
     } catch (error) {
       // Better Auth answers client errors itself (4xx). Only a real failure gets here.
       console.error('Auth handler failed', error)
@@ -287,6 +300,11 @@ export function createApp(platform: Platform) {
         return viewer ? groupRedirect(db, { path: idPath, userId: viewer.userId }) : null
       })
       if (target) return new Response(null, { status: 307, headers: { Location: `${target}${url.search}`, 'Cache-Control': 'private, no-store' } })
+      // Group ID paths redirect only for members, so the fallback page must never be cached at a shared edge.
+      const page = await asDocument(platform.assets(request))
+      const headers = new Headers(page.headers)
+      headers.set('Cache-Control', 'private, no-store')
+      return new Response(page.body, { status: page.status, statusText: page.statusText, headers })
     }
     return asDocument(platform.assets(request))
   }
