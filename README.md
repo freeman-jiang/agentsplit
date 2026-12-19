@@ -2,7 +2,7 @@
 
 Split expenses using your agent. Free and open source.
 
-Use the hosted app at [agentsplit.net](https://agentsplit.net) with Google or Apple sign-in, or connect an MCP client to `https://agentsplit.net/api/mcp`.
+Use the hosted app at [agentsplit.net](https://agentsplit.net) with Google or Apple sign-in, or connect an MCP client to `https://agentsplit.net/mcp`.
 
 <p>
   <picture>
@@ -18,17 +18,17 @@ AgentSplit is a private expense ledger (forked from [Spliit](https://github.com/
 
 1. Open [agentsplit.net](https://agentsplit.net) and sign in with Google or Apple.
 2. Create a private group or split a one-off expense.
-3. Connect an agent over MCP (`https://agentsplit.net/api/mcp`):
+3. Connect an agent over MCP (`https://agentsplit.net/mcp`):
 
 - **Claude Code:**
 
   ```sh
-  claude mcp add --transport http agentsplit https://agentsplit.net/api/mcp
+  claude mcp add --transport http agentsplit https://agentsplit.net/mcp
   ```
 
   In Claude Code, run `/mcp`, select `agentsplit`, and approve access. Clear **Allow changes** for read-only access.
-- **Claude:** on the web or desktop, open **Plugins → Add → Add custom connector** with `https://agentsplit.net/api/mcp` and OAuth. Connectors added there also appear in the Claude mobile app.
-- **ChatGPT:** on the web (Plus or higher), open **Plugins → + / Add → Add custom MCP server** with `https://agentsplit.net/api/mcp`, OAuth, and `offline_access` in **Base scopes**.
+- **Claude:** on the web or desktop, open **Plugins → Add → Add custom connector** with `https://agentsplit.net/mcp` and OAuth. Connectors added there also appear in the Claude mobile app.
+- **ChatGPT:** on the web (Plus or higher), open **Plugins → + / Add → Add custom MCP server** with `https://agentsplit.net/mcp`, OAuth, and `offline_access` in **Base scopes**.
 
 For Codex, API keys, and full client instructions, open [agentsplit.net/agents](https://agentsplit.net/agents) after sign-in or read [MCP.md](MCP.md).
 

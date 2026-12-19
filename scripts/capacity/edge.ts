@@ -10,6 +10,7 @@ import http from 'node:http'
 import { join, relative } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { accepts, type ContentEncoding } from '../../src/server/compression'
+import { MCP_PATHS } from '../../src/shared/mcp'
 
 const TYPES: Readonly<Record<string, string>> = {
   js: 'text/javascript; charset=utf-8',
@@ -72,7 +73,7 @@ function labelOf(data: { method: string; path: string; body: string }): string {
       return 'rpc (unreadable)'
     }
   }
-  if (path === '/api/mcp') {
+  if (MCP_PATHS.has(path)) {
     if (method !== 'POST') return `mcp ${method}`
     try {
       const message = JSON.parse(body) as { readonly method?: string; readonly params?: { readonly name?: string } }

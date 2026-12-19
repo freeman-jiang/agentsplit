@@ -1,6 +1,6 @@
 // Who is calling the MCP endpoint: an API key or an OAuth access token, with
 // the current app's rules (src/lib/mcp/authenticate.ts, src/lib/api-key-header.ts).
-import { API_KEY_HEADER } from '../../shared/mcp'
+import { API_KEY_HEADER, type McpPath } from '../../shared/mcp'
 import type { Db } from '../core/db'
 import type { Principal } from '../core/access'
 import { verifyApiKey } from './api-key'
@@ -36,14 +36,15 @@ export function readApiKey(headers: Headers): string | undefined {
 const unavailable = () => jsonError({ status: 503, message: 'Authentication is temporarily unavailable' })
 
 /** The answer to an OAuth request that verifyOAuthRequest refused. The MCP endpoint and UserInfo answer the same. */
-export function oauthRefusal(data: { result: Exclude<OAuthResult, { kind: 'ok' }>; baseUrl: string }): Response {
-  if (data.result.kind === 'no-read') return challenge({ baseUrl: data.baseUrl, status: 403, message: 'Read permission is no longer granted' })
-  return challenge({ baseUrl: data.baseUrl })
+export function oauthRefusal(data: { result: Exclude<OAuthResult, { kind: 'ok' }>; baseUrl: string; path?: McpPath }): Response {
+  const path = data.path ? { path: data.path } : {}
+  if (data.result.kind === 'no-read') return challenge({ baseUrl: data.baseUrl, ...path, status: 403, message: 'Read permission is no longer granted' })
+  return challenge({ baseUrl: data.baseUrl, ...path })
 }
 
-async function oauth(db: Db, data: { request: Request; baseUrl: string }): Promise<Authentication> {
-  const result = await verifyOAuthRequest(db, data)
-  if (result.kind !== 'ok') return { response: oauthRefusal({ result, baseUrl: data.baseUrl }) }
+async function oauth(db: Db, data: { request: Request; baseUrl: string; path?: McpPath }): Promise<Authentication> {
+  const result = await verifyOAuthRequest(db, { request: data.request, baseUrl: data.baseUrl })
+  if (result.kind !== 'ok') return { response: oauthRefusal({ result, baseUrl: data.baseUrl, ...(data.path ? { path: data.path } : {}) }) }
   return {
     principal: {
       userId: result.userId,
@@ -57,14 +58,15 @@ async function oauth(db: Db, data: { request: Request; baseUrl: string }): Promi
   }
 }
 
-export async function authenticate(db: Db, data: { request: Request; baseUrl: string }): Promise<Authentication> {
-  const { request, baseUrl } = data
+export async function authenticate(db: Db, data: { request: Request; baseUrl: string; path?: McpPath }): Promise<Authentication> {
+  const { request, baseUrl, path } = data
   const headers = request.headers
+  const challengePath = path ? { path } : {}
   try {
     const authorization = headers.get('authorization')
     if (!headers.has(API_KEY_HEADER) && /^DPoP [^\s,]{32,16384}$/i.test(authorization ?? '')) return await oauth(db, data)
     const key = readApiKey(headers)
-    if (!key) return { response: challenge({ baseUrl }) }
+    if (!key) return { response: challenge({ baseUrl, ...challengePath }) }
     // Issued API keys are opaque. OAuth access JWTs use the compact three-part form.
     if (!headers.has(API_KEY_HEADER) && key.split('.').length === 3) return await oauth(db, data)
     const verified = await verifyApiKey(db, key)
@@ -74,11 +76,11 @@ export async function authenticate(db: Db, data: { request: Request; baseUrl: st
         return {
           response: jsonError({ status: 429, message: 'API key request rate exceeded', headers: { 'Retry-After': String(Math.max(1, Math.ceil(verified.tryAgainInMs / 1000))) } }),
         }
-      if (headers.has(API_KEY_HEADER)) return { response: challenge({ baseUrl }) }
+      if (headers.has(API_KEY_HEADER)) return { response: challenge({ baseUrl, ...challengePath }) }
       return await oauth(db, data)
     }
     const account = verified.owner
-    if (!account?.verified) return { response: challenge({ baseUrl }) }
+    if (!account?.verified) return { response: challenge({ baseUrl, ...challengePath }) }
     return {
       principal: { userId: account.id, name: account.name, email: account.email, source: 'agent', agentKeyId: verified.key.id, scopes: null, oauthConnectionId: null },
     }

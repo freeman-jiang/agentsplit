@@ -16,7 +16,7 @@ import { sql } from 'drizzle-orm'
 import type { JWTPayload } from 'jose'
 import type { Db } from '../core/db'
 import { sha256Base64url } from '../core/ids'
-import { mcpResource, OAUTH_CONNECTION_CLAIM, oauthIssuer } from './constants'
+import { mcpResources, OAUTH_CONNECTION_CLAIM, oauthIssuer } from './constants'
 import { verifyConnection, type OAuthResult } from './oauth-connections'
 
 /** The jwt plugin's default grace period for rotated keys: 30 days. */
@@ -96,7 +96,7 @@ export async function verifyOAuthRequest(db: Db, data: { request: Request; baseU
     claims = await verifyJwsAccessToken(authorization.token, {
       jwksFetch: () => loadJwks(db),
       jwksCacheKey,
-      verifyOptions: { issuer: oauthIssuer(baseUrl), audience: mcpResource(baseUrl), requiredClaims: ['azp'] },
+      verifyOptions: { issuer: oauthIssuer(baseUrl), audience: mcpResources(baseUrl), requiredClaims: ['azp'] },
     })
     if (data.dpop !== false)
       await enforceDpopBinding({

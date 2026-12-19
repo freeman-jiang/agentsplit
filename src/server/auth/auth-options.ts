@@ -11,7 +11,7 @@ import { LIMITS } from '../../shared/limits'
 import { sha256Base64url } from '../core/ids'
 import { OAUTH_SCOPES } from '../../shared/account'
 import { APPLE_ACCOUNT_FIELDS } from './apple'
-import { mcpResource, oauthIssuer } from './constants'
+import { legacyMcpResource, mcpResource, mcpResources, oauthIssuer } from './constants'
 
 /** Better Auth takes its lifetimes in seconds. */
 export const DAY_SECONDS = 24 * 60 * 60
@@ -34,12 +34,17 @@ export function authPlugins(config: {
   extensions: OAuthProviderExtension[]
 } = { baseUrl: 'http://localhost', fetchClientMetadataResource: unavailableFetch, extensions: [] }) {
   const resource = mcpResource(config.baseUrl)
+  const legacyResource = legacyMcpResource(config.baseUrl)
   return [
     // No set-auth-jwt header on get-session: no client reads it, and each one is about 700 bytes and a signature.
     jwt({ jwt: { issuer: oauthIssuer(config.baseUrl) }, disableSettingJwtHeader: true }),
     mcp({
       resource,
-      resources: [{ identifier: resource, name: 'AgentSplit', allowedScopes: [...OAUTH_SCOPES] }],
+      resources: [
+        { identifier: resource, name: 'AgentSplit', allowedScopes: [...OAUTH_SCOPES] },
+        { identifier: legacyResource, name: 'AgentSplit', allowedScopes: [...OAUTH_SCOPES] },
+      ],
+      clientRegistrationDefaultResources: mcpResources(config.baseUrl),
       loginPage: '/sign-in',
       consentPage: '/settings/connections/consent',
       scopes: [...OAUTH_SCOPES],

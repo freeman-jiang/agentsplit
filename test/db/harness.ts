@@ -22,12 +22,13 @@ import { createPrivateContext, seedGroup } from '../kit/seed'
 import { signIn } from '../kit/session'
 import { fakeBucket } from './fake-bucket'
 import type { CurrencyCode } from '~/shared/currencies'
-import { MCP_PATH } from '~/shared/mcp'
+import { LEGACY_MCP_PATH, MCP_PATH } from '~/shared/mcp'
 import type { Builds } from '~/shared/clients'
 import type { Role } from '~/shared/vocabulary'
 
 export { BASE, SECRET }
 export const MCP_URL = `${BASE}${MCP_PATH}`
+export const LEGACY_MCP_URL = `${BASE}${LEGACY_MCP_PATH}`
 
 export type Harness = Awaited<ReturnType<typeof startHarness>>
 

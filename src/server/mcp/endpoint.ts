@@ -1,8 +1,8 @@
-// The /api/mcp endpoint: MCP Streamable HTTP in stateless JSON mode, as the
-// current app serves it (src/app/api/mcp/route.ts). Order: host and origin,
-// authentication, the rate limit, the scope step-up, the protocol header, then
-// the JSON-RPC call.
+// The /mcp and /api/mcp endpoints: MCP Streamable HTTP in stateless JSON mode.
+// Order: host and origin, authentication, the rate limit, the scope step-up,
+// the protocol header, then the JSON-RPC call.
 import { createMcpHandler, isLegacyRequest } from '@modelcontextprotocol/server'
+import type { McpPath } from '../../shared/mcp'
 import type { WithDb } from '../calls'
 import type { Db } from '../core/db'
 import { authenticate, type Authentication, type McpPrincipal } from '../auth/authenticate'
@@ -45,7 +45,7 @@ function hostAllowed(request: Request, baseUrl: string) {
 }
 
 /** The caller, if the credentials and the request budget allow the request. */
-async function admit(db: Db, data: { request: Request; baseUrl: string }): Promise<Authentication> {
+async function admit(db: Db, data: { request: Request; baseUrl: string; path: McpPath }): Promise<Authentication> {
   const authentication = await authenticate(db, data)
   if ('response' in authentication) return authentication
   let retryAfter: number
@@ -59,13 +59,13 @@ async function admit(db: Db, data: { request: Request; baseUrl: string }): Promi
   return authentication
 }
 
-export async function handleMcp(request: Request, data: { withDb: WithDb; settings: McpSettings }): Promise<Response> {
-  const { withDb, settings } = data
+export async function handleMcp(request: Request, data: { withDb: WithDb; settings: McpSettings; path: McpPath }): Promise<Response> {
+  const { withDb, settings, path } = data
   const { baseUrl } = settings
   if (!hostAllowed(request, baseUrl)) return jsonError({ status: 403, message: 'Origin or host is not allowed' })
 
   // The caller first, so a stranger's body is never read. The connection goes back before the body is read.
-  const caller = await withDb((db) => admit(db, { request, baseUrl }))
+  const caller = await withDb((db) => admit(db, { request, baseUrl, path }))
   if ('response' in caller) return caller.response
   const { principal } = caller
 
@@ -91,7 +91,7 @@ export async function handleMcp(request: Request, data: { withDb: WithDb; settin
         { status: 400, headers: noStore },
       )
     }
-    if (needsStepUp(principal, body)) return challenge({ baseUrl, status: 403 })
+    if (needsStepUp(principal, body)) return challenge({ baseUrl, path, status: 403 })
 
     // The SDK leaves this modern-protocol header check to the mounting server.
     if (body !== undefined && !(await isLegacyRequest(whole, body)) && !whole.headers.get('mcp-protocol-version')) {

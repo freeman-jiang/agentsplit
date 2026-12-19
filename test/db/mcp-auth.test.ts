@@ -64,27 +64,31 @@ describe('copied Better Auth values', () => {
 })
 
 describe('protected-resource metadata', () => {
-  it('lists offline_access with the read and write scopes, on GET and HEAD', async () => {
-    const r = protectedResourceMetadata(new Request(`${BASE}/.well-known/oauth-protected-resource/api/mcp`), BASE)
+  it.each([
+    ['/.well-known/oauth-protected-resource', `${BASE}/mcp`],
+    ['/.well-known/oauth-protected-resource/mcp', `${BASE}/mcp`],
+    ['/.well-known/oauth-protected-resource/api/mcp', `${BASE}/api/mcp`],
+  ])('lists offline_access with the read and write scopes for %s, on GET and HEAD', async (path, resource) => {
+    const r = protectedResourceMetadata(new Request(`${BASE}${path}`), BASE)
     expect(r.status).toBe(200)
     expect(await r.json()).toEqual({
-      resource: `${BASE}/api/mcp`,
+      resource,
       authorization_servers: [`${BASE}/api/auth`],
       bearer_methods_supported: ['header'],
       dpop_signing_alg_values_supported: ['EdDSA', 'ES256', 'ES512', 'PS256', 'RS256'],
       scopes_supported: [...OAUTH_SCOPES],
     })
-    const head = protectedResourceMetadata(new Request(`${BASE}/.well-known/oauth-protected-resource`, { method: 'HEAD' }), BASE)
+    const head = protectedResourceMetadata(new Request(`${BASE}${path}`, { method: 'HEAD' }), BASE)
     expect(head.status).toBe(200)
     expect(head.body).toBeNull()
-    expect(protectedResourceMetadata(new Request(`${BASE}/.well-known/oauth-protected-resource`, { method: 'POST' }), BASE).status).toBe(405)
+    expect(protectedResourceMetadata(new Request(`${BASE}${path}`, { method: 'POST' }), BASE).status).toBe(405)
   })
 
   it('differs from Better Auth’s own document only by offline_access', async () => {
-    const theirs = await h.betterAuth(new Request(`${BASE}/.well-known/oauth-protected-resource/api/mcp`))
+    const theirs = await h.betterAuth(new Request(`${BASE}/.well-known/oauth-protected-resource/mcp`))
     expect(theirs.status).toBe(200)
     const body = (await theirs.json()) as { scopes_supported: string[] }
-    const ours = (await protectedResourceMetadata(new Request(`${BASE}/.well-known/oauth-protected-resource/api/mcp`), BASE).json()) as Record<string, unknown>
+    const ours = (await protectedResourceMetadata(new Request(`${BASE}/.well-known/oauth-protected-resource/mcp`), BASE).json()) as Record<string, unknown>
     expect({ ...body, scopes_supported: [...body.scopes_supported, 'offline_access'] }).toEqual(ours)
   })
 })
