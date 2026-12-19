@@ -16,9 +16,10 @@ import { installAppleFetch } from '../auth/apple-fetch'
 import { readOperatorSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
 import { s3Bucket } from '../s3'
-import { deleteAccountCommand, protectTokensCommand, type CommandResult } from './admin-commands'
+import { deleteAccountCommand, protectTokensCommand, seedReviewerCommand, type CommandResult } from './admin-commands'
 
-const USAGE = 'Usage: agentsplit-admin delete-account <email or user ID> | agentsplit-admin protect-oauth-tokens'
+const USAGE =
+  'Usage: agentsplit-admin delete-account <email or user ID> | agentsplit-admin protect-oauth-tokens | agentsplit-admin seed-reviewer'
 
 type Command = { readonly args: number; readonly run: (data: { db: Db; args: readonly string[] }) => Promise<CommandResult> }
 
@@ -43,6 +44,14 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       const { secret } = readOperatorSettings(process.env)
       if (!secret) throw new Error('Set BETTER_AUTH_SECRET.')
       return protectTokensCommand({ db, secret })
+    },
+  },
+  'seed-reviewer': {
+    args: 0,
+    run: ({ db }) => {
+      const { reviewerLoginEmail } = readOperatorSettings(process.env)
+      if (!reviewerLoginEmail) throw new Error('Set REVIEWER_LOGIN_EMAIL to a valid email address.')
+      return seedReviewerCommand({ db, email: reviewerLoginEmail })
     },
   },
 }

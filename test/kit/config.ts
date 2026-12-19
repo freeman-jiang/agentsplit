@@ -16,5 +16,6 @@ export const testSettings = (over: Partial<AppSettings> = {}): AppSettings => ({
   maintenance: false,
   receiptDownloads: { mode: 'stream' },
   openaiAppsChallenge: undefined,
+  reviewerLogin: undefined,
   ...over,
 })
