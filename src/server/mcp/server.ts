@@ -18,6 +18,7 @@ const READ = [{ type: 'oauth2' as const, scopes: [OAUTH_READ_SCOPE] }]
 const WRITE = [{ type: 'oauth2' as const, scopes: [OAUTH_READ_SCOPE, OAUTH_WRITE_SCOPE] }]
 
 const annotations = (tool: McpTool) => ({
+  title: tool.title,
   readOnlyHint: tool.kind === 'read',
   destructiveHint: tool.destructive,
   idempotentHint: tool.idempotent,

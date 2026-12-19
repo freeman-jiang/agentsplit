@@ -159,7 +159,7 @@ describe('protocol', () => {
 })
 
 describe('tool advertisement', () => {
-  type AdvertisedAnnotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
+  type AdvertisedAnnotations = { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
   type Advertised = { name: string; title?: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
   type JsonNode = {
     type?: string | string[]
@@ -218,7 +218,7 @@ describe('tool advertisement', () => {
       if (!now) throw new Error(before.name)
       expect({ name: now.name, annotations: now.annotations, securitySchemes: now.securitySchemes, _meta: now._meta }).toEqual({
         name: before.name,
-        annotations: before.annotations,
+        annotations: { ...before.annotations, title: now.title },
         securitySchemes: before.securitySchemes,
         _meta: before._meta,
       })
@@ -274,8 +274,10 @@ describe('tool advertisement', () => {
       expect(title.length, tool.name).toBeGreaterThan(0)
       expect(title, tool.name).not.toContain('_')
       expect(title, tool.name).toBe(registered.title)
+      expect(tool.annotations.title, tool.name).toBe(tool.title)
       titles.add(title)
       expect(tool.annotations, tool.name).toEqual({
+        title,
         readOnlyHint: registered.kind === 'read',
         destructiveHint: registered.destructive,
         idempotentHint: registered.idempotent,
