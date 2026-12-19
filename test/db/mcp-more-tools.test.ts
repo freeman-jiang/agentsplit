@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SDK_INPUT_REFUSED } from '../kit/mcp'
 import type { ExpenseCreateArgument } from '~/server/mcp/tools/expenses'
+import { accountBalances } from '~/server/balances'
 import { exportCsv, exportJson } from '~/server/export'
 import { CURRENCY_CODES } from '~/shared/currencies'
 import { mcpExpense } from '../kit/drafts'
@@ -399,6 +400,86 @@ describe('balances', () => {
     expect(foreign).toMatchObject({ code: 'BAD_REQUEST', message: 'Participant does not belong to this group.' })
     const twice = await h.mcp.failure({ name: 'get_participant_balances', args: { groups: [{ groupId }, { groupId }] }, headers })
     expect(twice.message).toContain('Choose each group or private context only once.')
+  })
+
+  it('refuses duplicate groups resolved through IDs and slugs without leaking inaccessible aliases', async () => {
+    const owner = await newAccount('alias-alice', { name: 'Alice' })
+    const member = await newAccount('alias-bob', { name: 'Bob' })
+    const id = 'alias-trip'
+    const slug = 'trip-slug'
+    const [pa, pb] = ['alias-pa', 'alias-pb']
+    await h.group({
+      id,
+      slug,
+      name: 'Trip',
+      people: [pa, pb],
+      members: [
+        [owner.userId, pa, 'admin'],
+        [member.userId, pb, 'member'],
+      ],
+    })
+    const secretId = 'alias-secret'
+    const secretSlug = 'secret-slug'
+    await h.group({
+      id: secretId,
+      slug: secretSlug,
+      name: 'Secret',
+      people: ['alias-sb'],
+      members: [[member.userId, 'alias-sb', 'admin']],
+    })
+    await create({
+      groupId: id,
+      headers: owner.headers,
+      expense: mcpExpense({ paidBy: pa, people: [pa, pb], title: 'Tickets', amount: '20' }),
+    })
+
+    // Sanity check: single reference returns Alice's $10.00 balance.
+    const single = await checked('get_participant_balances', { groups: [{ groupId: id }] }, owner.headers)
+    expect(single['totals']).toEqual([{ currencyCode: 'USD', amount: '10.00' }])
+
+    const duplicate = { code: 'BAD_REQUEST', message: 'Choose each group or private context only once.' }
+    // (a) ID + slug, both omitting participantId
+    expect(await h.mcp.failure({ name: 'get_participant_balances', args: { groups: [{ groupId: id }, { groupId: slug }] }, headers: owner.headers })).toMatchObject(duplicate)
+    // (b) ID + slug, one omitting participantId and one naming the caller's participant (would double-count)
+    expect(
+      await h.mcp.failure({ name: 'get_participant_balances', args: { groups: [{ groupId: id }, { groupId: slug, participantId: pa }] }, headers: owner.headers }),
+    ).toMatchObject(duplicate)
+    // (c) ID + slug naming two different participants of the same group
+    expect(
+      await h.mcp.failure({
+        name: 'get_participant_balances',
+        args: { groups: [{ groupId: id, participantId: pb }, { groupId: slug, participantId: pa }] },
+        headers: owner.headers,
+      }),
+    ).toMatchObject(duplicate)
+    // (d) Case-insensitive slug duplicates
+    expect(
+      await h.mcp.failure({ name: 'get_participant_balances', args: { groups: [{ groupId: slug }, { groupId: slug.toUpperCase() }] }, headers: owner.headers }),
+    ).toMatchObject(duplicate)
+
+    // Authorization invariant: inaccessible or nonexistent aliases always fail as FORBIDDEN, never revealing that two references match.
+    for (const groups of [
+      [{ groupId: secretId }, { groupId: secretSlug }],
+      [{ groupId: secretSlug }, { groupId: secretSlug.toUpperCase() }],
+      [{ groupId: id }, { groupId: slug }, { groupId: secretId }],
+      [{ groupId: id }, { groupId: 'no-such-group' }],
+    ]) {
+      expect((await h.mcp.failure({ name: 'get_participant_balances', args: { groups }, headers: owner.headers })).code).toBe('FORBIDDEN')
+    }
+
+    // Service-level chokepoint: direct callers of accountBalances get the same duplicate and access checks.
+    const ownerPrincipal = principal(owner.userId)
+    await expect(h.withDb((db) => accountBalances(db, { principal: ownerPrincipal, scope: [{ groupId: id }, { groupId: id }] }))).rejects.toMatchObject({
+      _tag: 'Invalid',
+      message: 'Choose each group or private context only once.',
+    })
+    await expect(h.withDb((db) => accountBalances(db, { principal: ownerPrincipal, scope: [{ groupId: id }, { groupId: slug, participantId: pa }] }))).rejects.toMatchObject({
+      _tag: 'Invalid',
+      message: 'Choose each group or private context only once.',
+    })
+    await expect(h.withDb((db) => accountBalances(db, { principal: ownerPrincipal, scope: [{ groupId: secretId }, { groupId: secretSlug }] }))).rejects.toMatchObject({
+      _tag: 'Forbidden',
+    })
   })
 })
 

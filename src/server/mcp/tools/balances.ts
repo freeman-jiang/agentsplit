@@ -96,7 +96,7 @@ export const getParticipantBalances = defineTool({
     groups: optional(
       Schema.Array(Schema.Struct({ groupId: IdInput, participantId: optional(IdInput) }))
         .check(Schema.isMaxLength(LIMITS.pageMax))
-        .check(Schema.makeFilter((list) => new Set(list.map((g) => g.groupId)).size === list.length || 'Choose each group or private context only once.'))
+        .check(Schema.makeFilter((list) => new Set(list.map((g) => g.groupId)).size === list.length || balances.DUPLICATE_SCOPE_GROUP))
         .annotate({
           description:
             'Omit to include every currently accessible named group and private expense context, without a page-size cap. Supply a unique list to restrict the scope.',
