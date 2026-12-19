@@ -8,11 +8,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { GROUP_DENIED } from '~/shared/errors'
 import { LEGACY_MCP_PATH, MCP_PATH } from '~/shared/mcp'
 import { receiptDownloadPath } from '~/shared/paths'
-import { expenses, memberships } from '../../db/schema/app'
-import { oauthClientResource, oauthConsent, oauthResource, user as accounts } from '../../db/schema/auth'
+import { expenses, memberships, oauthConnections } from '../../db/schema/app'
+import { oauthClientResource, oauthConsent, oauthRefreshToken, oauthResource, user as accounts } from '../../db/schema/auth'
 import { OAUTH_CONNECTION_CLAIM } from '~/server/auth/constants'
 import { assertOAuthWrite, revokeOAuthConnection } from '~/server/auth/oauth-connections'
 import { removeExpiredDpopProofs } from '~/server/auth/oauth'
+import { sha256Base64url } from '~/server/core/ids'
 import { mcpExpense } from '../kit/drafts'
 import { counter } from '../kit/ids'
 import { png } from '../kit/images'
@@ -897,5 +898,210 @@ describe('CIMD auth method negotiation', () => {
     )
     expect(response.status, await response.clone().text()).toBe(400)
     expect(await response.json()).toMatchObject({ error: 'invalid_client' })
+  })
+})
+
+describe('default MCP resource when omitted on authorize and token', () => {
+  const legacyMcp = () => mcpClient({ baseUrl: BASE, send: h.fetch, path: LEGACY_MCP_PATH })
+
+  function decodeJwtPayload(jwt: string): { readonly aud?: string | readonly string[]; readonly [OAUTH_CONNECTION_CLAIM]?: string } {
+    const parts = jwt.split('.')
+    expect(parts).toHaveLength(3)
+    for (const part of parts) expect(part.length).toBeGreaterThan(0)
+    return JSON.parse(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')) as {
+      readonly aud?: string | readonly string[]
+      readonly [OAUTH_CONNECTION_CLAIM]?: string
+    }
+  }
+
+  it.each([
+    ['Claude Code CIMD client', CLAUDE_CODE, undefined],
+    ['dual-method CIMD client', DUAL_AUTH_CLIENT, 'https://dual-client.example/oauth/callback'],
+  ] as const)('mints a revocable JWT for %s when resource is omitted on both authorize and token', async (_label, clientId, redirectUri) => {
+    const user = await member()
+    const legacy = legacyMcp()
+
+    const auth = await authorize({ user, clientId, ...(redirectUri ? { redirectUri } : {}), resource: null, scope: ALL })
+    const initialRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: auth.clientId,
+        redirect_uri: auth.redirectUri,
+        code: auth.code,
+        code_verifier: auth.verifier,
+        resource: null,
+      },
+      { 'x-forwarded-for': auth.ip },
+    )
+    expect(initialRes.status, await initialRes.clone().text()).toBe(200)
+    const initial = (await initialRes.json()) as Tokens
+    const initialPayload = decodeJwtPayload(initial.access_token)
+    expect(initialPayload['aud']).toBe(MCP_URL)
+    expect(typeof initialPayload[OAUTH_CONNECTION_CLAIM]).toBe('string')
+    expect(initial.refresh_token).toBeTruthy()
+
+    const connections = await h.withDb((db) =>
+      db.select().from(oauthConnections).where(and(eq(oauthConnections.userId, user.id), eq(oauthConnections.clientId, clientId))),
+    )
+    expect(connections).toHaveLength(1)
+    expect(connections[0]?.id).toBe(initialPayload[OAUTH_CONNECTION_CLAIM])
+
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(initial) })).status).toBe(200)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(initial) })).status).toBe(200)
+    expect(((await h.mcp.ok({ name: 'list_groups', headers: bearer(initial) }))['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+    expect(((await legacy.ok({ name: 'list_groups', headers: bearer(initial) }))['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+
+    const refreshRes = await token(
+      {
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        refresh_token: initial.refresh_token ?? '',
+        resource: null,
+      },
+      { 'x-forwarded-for': user.ip },
+    )
+    expect(refreshRes.status, await refreshRes.clone().text()).toBe(200)
+    const refreshed = (await refreshRes.json()) as Tokens
+    const refreshedPayload = decodeJwtPayload(refreshed.access_token)
+    expect(refreshedPayload['aud']).toBe(MCP_URL)
+    expect(refreshedPayload[OAUTH_CONNECTION_CLAIM]).toBe(initialPayload[OAUTH_CONNECTION_CLAIM])
+    expect(((await h.mcp.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+    expect(((await legacy.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+
+    await h.withDb((db) => revokeOAuthConnection(db, { userId: user.id, clientId }))
+    expect((await h.mcp.rpc({ method: 'tools/list', headers: bearer(refreshed) })).status).toBe(401)
+    expect((await legacy.rpc({ method: 'tools/list', headers: bearer(refreshed) })).status).toBe(401)
+  })
+
+  it('upgrades a pre-existing refresh token with resources: null to a JWT when resource is omitted on refresh', async () => {
+    const user = await member()
+    const initial = await connect({ user, scope: ALL })
+    const rawRefresh = initial.refresh_token ?? ''
+    expect(rawRefresh).toBeTruthy()
+    const hashedRefresh = sha256Base64url(rawRefresh)
+
+    // Simulate a refresh token issued before defaulting existed: no bound resources and no oauth_connections row yet.
+    await h.withDb(async (db) => {
+      await db.update(oauthRefreshToken).set({ resources: null }).where(eq(oauthRefreshToken.token, hashedRefresh))
+      await db.delete(oauthConnections).where(and(eq(oauthConnections.userId, user.id), eq(oauthConnections.clientId, CLAUDE_CODE)))
+    })
+
+    const refreshRes = await token(
+      {
+        grant_type: 'refresh_token',
+        client_id: CLAUDE_CODE,
+        refresh_token: rawRefresh,
+        resource: null,
+      },
+      { 'x-forwarded-for': user.ip },
+    )
+    expect(refreshRes.status, await refreshRes.clone().text()).toBe(200)
+    const refreshed = (await refreshRes.json()) as Tokens
+    const payload = decodeJwtPayload(refreshed.access_token)
+    expect(payload['aud']).toBe(MCP_URL)
+    expect(typeof payload[OAUTH_CONNECTION_CLAIM]).toBe('string')
+    expect(((await h.mcp.ok({ name: 'list_groups', headers: bearer(refreshed) }))['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+
+    const rotatedHash = sha256Base64url(refreshed.refresh_token ?? '')
+    const [rotated] = await h.withDb((db) => db.select({ resources: oauthRefreshToken.resources }).from(oauthRefreshToken).where(eq(oauthRefreshToken.token, rotatedHash)))
+    expect(rotated?.resources).toEqual([MCP_URL])
+  })
+
+  it('preserves explicit and stored resources, malformed empty resource=, and unknown code errors', async () => {
+    const user = await member()
+
+    // /authorize with resource=/api/mcp + /token omitting resource keeps /api/mcp aud.
+    const storedLegacyAuth = await authorize({ user, resource: LEGACY_MCP_URL, scope: ALL })
+    const storedLegacyRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: storedLegacyAuth.clientId,
+        redirect_uri: storedLegacyAuth.redirectUri,
+        code: storedLegacyAuth.code,
+        code_verifier: storedLegacyAuth.verifier,
+        resource: null,
+      },
+      { 'x-forwarded-for': storedLegacyAuth.ip },
+    )
+    expect(storedLegacyRes.status, await storedLegacyRes.clone().text()).toBe(200)
+    const storedLegacyTokens = (await storedLegacyRes.json()) as Tokens
+    expect(decodeJwtPayload(storedLegacyTokens.access_token)['aud']).toBe(LEGACY_MCP_URL)
+
+    // Refreshing that /api/mcp token while omitting resource also keeps /api/mcp aud.
+    const storedLegacyRefreshRes = await token(
+      {
+        grant_type: 'refresh_token',
+        client_id: storedLegacyAuth.clientId,
+        refresh_token: storedLegacyTokens.refresh_token ?? '',
+        resource: null,
+      },
+      { 'x-forwarded-for': storedLegacyAuth.ip },
+    )
+    expect(storedLegacyRefreshRes.status, await storedLegacyRefreshRes.clone().text()).toBe(200)
+    const storedLegacyRefreshed = (await storedLegacyRefreshRes.json()) as Tokens
+    expect(decodeJwtPayload(storedLegacyRefreshed.access_token)['aud']).toBe(LEGACY_MCP_URL)
+
+    // /authorize omitting resource + /token passing resource=/api/mcp keeps /api/mcp aud.
+    const tokenLegacyAuth = await authorize({ user, resource: null, scope: ALL })
+    const tokenLegacyRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: tokenLegacyAuth.clientId,
+        redirect_uri: tokenLegacyAuth.redirectUri,
+        code: tokenLegacyAuth.code,
+        code_verifier: tokenLegacyAuth.verifier,
+        resource: LEGACY_MCP_URL,
+      },
+      { 'x-forwarded-for': tokenLegacyAuth.ip },
+    )
+    expect(tokenLegacyRes.status, await tokenLegacyRes.clone().text()).toBe(200)
+    expect(decodeJwtPayload(((await tokenLegacyRes.json()) as Tokens).access_token)['aud']).toBe(LEGACY_MCP_URL)
+
+    // /authorize with resource=/mcp + /token passing resource=/api/mcp stays 400 invalid_target.
+    const mismatchAuth = await authorize({ user, resource: MCP_URL, scope: ALL })
+    const mismatchRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: mismatchAuth.clientId,
+        redirect_uri: mismatchAuth.redirectUri,
+        code: mismatchAuth.code,
+        code_verifier: mismatchAuth.verifier,
+        resource: LEGACY_MCP_URL,
+      },
+      { 'x-forwarded-for': mismatchAuth.ip },
+    )
+    expect(mismatchRes.status, await mismatchRes.clone().text()).toBe(400)
+    expect(await mismatchRes.json()).toMatchObject({ error: 'invalid_target' })
+
+    // /token with explicit empty resource= is not overridden.
+    const emptyResourceAuth = await authorize({ user, resource: null, scope: ALL })
+    const emptyResourceRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: emptyResourceAuth.clientId,
+        redirect_uri: emptyResourceAuth.redirectUri,
+        code: emptyResourceAuth.code,
+        code_verifier: emptyResourceAuth.verifier,
+        resource: '',
+      },
+      { 'x-forwarded-for': emptyResourceAuth.ip },
+    )
+    expect(emptyResourceRes.status, await emptyResourceRes.clone().text()).toBe(400)
+    expect(await emptyResourceRes.json()).toMatchObject({ error: 'invalid_request' })
+
+    // /token with unknown/invalid code and omitted resource is forwarded untouched and stays 400 invalid_grant.
+    const unknownCodeRes = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: CLAUDE_CODE,
+        redirect_uri: 'http://localhost:41234/callback',
+        code: 'nonexistent-authorization-code',
+        code_verifier: random(),
+        resource: null,
+      },
+      { 'x-forwarded-for': user.ip },
+    )
+    expect(unknownCodeRes.status, await unknownCodeRes.clone().text()).toBe(400)
+    expect(await unknownCodeRes.json()).toMatchObject({ error: 'invalid_grant' })
   })
 })
