@@ -4,14 +4,17 @@ import { describe, expect, test } from 'vitest'
 import { SignInError, signInErrorMessage } from '../src/client/routes/-sign-in-error'
 
 describe('signInErrorMessage and SignInError', () => {
-  test('maps state_security_mismatch to the actionable recovery message', () => {
-    const expected = "Sign-in didn't finish. This can happen when it moves between browsers. Try Continue with Google again here."
-    expect(signInErrorMessage('state_security_mismatch')).toBe(expected)
+  test.each(['state_mismatch', 'state_security_mismatch'] as const)(
+    'maps %s to the actionable recovery message',
+    (code) => {
+      const expected = "Sign-in didn't finish. This can happen when it moves between browsers. Try Continue with Google again here."
+      expect(signInErrorMessage(code)).toBe(expected)
 
-    const html = renderToStaticMarkup(createElement(SignInError, { error: 'state_security_mismatch' }))
-    expect(html).toContain('role="alert"')
-    expect(html).toContain("Sign-in didn&#x27;t finish. This can happen when it moves between browsers. Try Continue with Google again here.")
-  })
+      const html = renderToStaticMarkup(createElement(SignInError, { error: code }))
+      expect(html).toContain('role="alert"')
+      expect(html).toContain("Sign-in didn&#x27;t finish. This can happen when it moves between browsers. Try Continue with Google again here.")
+    },
+  )
 
   test('formats other error codes cleanly', () => {
     expect(signInErrorMessage('access_denied')).toBe('Sign-in failed (access_denied). Try again.')

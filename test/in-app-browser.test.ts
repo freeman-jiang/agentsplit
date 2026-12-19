@@ -115,8 +115,8 @@ const STANDARD_USER_AGENTS: ReadonlyArray<readonly [name: string, userAgent: str
   ],
   ['empty user agent', ''],
   [
-    'lookalike tokens (online/, wvga)',
-    'Mozilla/5.0 (Linux; Android 14; wvga) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 online/1.0',
+    'lookalike tokens (OnLine/, Line/test, wvga)',
+    'Mozilla/5.0 (Linux; Android 14; wvga) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 OnLine/1.0 Line/test',
   ],
 ]
 

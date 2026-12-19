@@ -4,7 +4,7 @@
  * lose their state cookie across that boundary.
  */
 const IN_APP_BROWSER_PATTERN =
-  /\b(?:Twitter for iP(?:hone|ad)|TwitterAndroid|FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|MicroMessenger|Snapchat)\b|\bLine\/|;\s*wv[;)]/
+  /\b(?:Twitter for iP(?:hone|ad)|TwitterAndroid|FBAN|FBAV|FB_IAB|Instagram|LinkedInApp|MicroMessenger|Snapchat)\b|\sLine\/\d|;\s*wv[;)]/
 
 export const IN_APP_BROWSER_NOTICE = 'Google sign-in may not finish inside this app. Open this page in your browser.'
 
