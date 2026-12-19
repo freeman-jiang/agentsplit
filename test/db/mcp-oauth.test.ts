@@ -21,9 +21,11 @@ import { principal } from '../kit/people'
 import { receiptUpload } from '../kit/upload'
 import { BASE, LEGACY_MCP_URL, MCP_URL, startHarness, type Harness } from './harness'
 
-/** Claude Code's published Client ID Metadata Document, as served on 2026-11-05. */
-const { CLAUDE_CODE, CLAUDE_CODE_METADATA } = vi.hoisted(() => {
+/** Synthetic and published CIMD metadata documents served in-process for OAuth tests. */
+const { CLAUDE_CODE, CLAUDE_CODE_METADATA, DUAL_AUTH_CLIENT, DUAL_AUTH_METADATA, PRIVATE_KEY_ONLY_CLIENT, PRIVATE_KEY_ONLY_METADATA } = vi.hoisted(() => {
   const clientId = 'https://claude.ai/oauth/claude-code-client-metadata'
+  const dualClientId = 'https://dual-client.example/oauth/client-metadata.json'
+  const jwtOnlyClientId = 'https://jwt-only.example/oauth/client-metadata.json'
   return {
     CLAUDE_CODE: clientId,
     CLAUDE_CODE_METADATA: {
@@ -35,14 +37,40 @@ const { CLAUDE_CODE, CLAUDE_CODE_METADATA } = vi.hoisted(() => {
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     },
+    DUAL_AUTH_CLIENT: dualClientId,
+    DUAL_AUTH_METADATA: {
+      client_id: dualClientId,
+      client_name: 'Dual Auth CIMD Client',
+      client_uri: 'https://dual-client.example',
+      redirect_uris: ['https://dual-client.example/oauth/callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      jwks_uri: 'https://dual-client.example/.well-known/jwks.json',
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    },
+    PRIVATE_KEY_ONLY_CLIENT: jwtOnlyClientId,
+    PRIVATE_KEY_ONLY_METADATA: {
+      client_id: jwtOnlyClientId,
+      client_name: 'Private Key JWT Only Client',
+      client_uri: 'https://jwt-only.example',
+      redirect_uris: ['https://jwt-only.example/oauth/callback'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      jwks_uri: 'https://jwt-only.example/.well-known/jwks.json',
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_methods_supported: ['private_key_jwt'],
+    },
   }
 })
 // The app fetches CIMD documents with Better Auth's Node transport (node:https, not fetch).
-// Here it answers Claude Code's document only, so the tests never reach the network.
+// Here it answers only the test documents above, so the tests never reach the network.
 vi.mock('@better-auth/cimd/node', () => ({
   fetchClientMetadataResource: async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (url === CLAUDE_CODE) return Response.json(CLAUDE_CODE_METADATA)
+    if (url === DUAL_AUTH_CLIENT) return Response.json(DUAL_AUTH_METADATA)
+    if (url === PRIVATE_KEY_ONLY_CLIENT) return Response.json(PRIVATE_KEY_ONLY_METADATA)
     throw new Error(`Unexpected network request: ${url}`)
   },
 }))
@@ -195,7 +223,8 @@ describe('Claude Code flow emulation', () => {
       authorization_response_iss_parameter_supported: true,
     })
     expect(serverMeta['code_challenge_methods_supported']).toContain('S256')
-    expect(serverMeta['token_endpoint_auth_methods_supported']).toEqual(expect.arrayContaining(['none', 'client_secret_basic', 'client_secret_post', 'private_key_jwt']))
+    expect(serverMeta['token_endpoint_auth_methods_supported']).toEqual(['none', 'client_secret_basic', 'client_secret_post'])
+    expect(serverMeta['token_endpoint_auth_methods_supported']).not.toContain('private_key_jwt')
 
     // 3. Authorize, consent and token with the challenge’s scope give a write token with a refresh token.
     const tokens = await connect({ user, scope: ALL })
@@ -829,5 +858,44 @@ describe('token rejection diagnostic logging', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('CIMD auth method negotiation', () => {
+  it('connects a CIMD client advertising both private_key_jwt and none via none + PKCE S256', async () => {
+    const user = await member()
+    const redirectUri = 'https://dual-client.example/oauth/callback'
+    const tokens = await connect({ user, clientId: DUAL_AUTH_CLIENT, redirectUri })
+    expect(tokens.refresh_token).toBeTruthy()
+
+    const groups = await h.mcp.ok({ name: 'list_groups', headers: bearer(tokens) })
+    expect((groups['groups'] as { id: string }[]).map((g) => g.id)).toEqual([user.groupId])
+
+    const refreshedResponse = await token(
+      { grant_type: 'refresh_token', client_id: DUAL_AUTH_CLIENT, refresh_token: tokens.refresh_token ?? '' },
+      { 'x-forwarded-for': user.ip },
+    )
+    expect(refreshedResponse.status, await refreshedResponse.clone().text()).toBe(200)
+  })
+
+  it('keeps rejecting client_auth none for a CIMD client advertising only private_key_jwt', async () => {
+    const user = await member()
+    const redirectUri = 'https://jwt-only.example/oauth/callback'
+    const auth = await authorize({ user, clientId: PRIVATE_KEY_ONLY_CLIENT, redirectUri })
+    expect(auth.code).toBeTruthy()
+
+    const response = await token(
+      {
+        grant_type: 'authorization_code',
+        client_id: PRIVATE_KEY_ONLY_CLIENT,
+        redirect_uri: redirectUri,
+        code: auth.code,
+        code_verifier: auth.verifier,
+        resource: auth.resource,
+      },
+      { 'x-forwarded-for': auth.ip },
+    )
+    expect(response.status, await response.clone().text()).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'invalid_client' })
   })
 })
