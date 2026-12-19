@@ -1,6 +1,7 @@
 import { Effect, Layer } from 'effect'
 import * as groups from '../groups'
-import { Api, AppConfig, read, write } from '../rpc'
+import { Api, AppConfig, ReceiptBucket, read, write } from '../rpc'
+import { purgeDeletedReceipts } from '../storage'
 
 export const GroupsHandlers = Layer.mergeAll(
   Api.toLayerHandler('groups.directory', ({ offset }) => read((db, principal) => groups.listDirectory(db, { principal, offset }))),
@@ -17,6 +18,15 @@ export const GroupsHandlers = Layer.mergeAll(
   ),
   Api.toLayerHandler('groups.deletePerson', ({ groupId, expectedRevision, idempotencyKey, participantId }) =>
     write((db, principal) => groups.deletePerson(db, { principal, groupId, expectedRevision, idempotencyKey, participantId })),
+  ),
+  Api.toLayerHandler('groups.delete', ({ groupId, expectedRevision, idempotencyKey }) =>
+    Effect.flatMap(ReceiptBucket, (bucket) =>
+      write(async (db, principal, afterCommit) => {
+        const { deletedReceiptIds, ...deleted } = await groups.deleteGroup(db, { principal, groupId, expectedRevision, idempotencyKey })
+        if (deletedReceiptIds.length > 0) afterCommit((withDb) => purgeDeletedReceipts({ withDb, bucket, receiptIds: deletedReceiptIds }))
+        return deleted
+      }),
+    ),
   ),
   Api.toLayerHandler('groups.access', ({ idempotencyKey, request }) =>
     Effect.gen(function* () {

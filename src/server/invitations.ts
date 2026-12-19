@@ -88,15 +88,15 @@ export async function createInvitation(
   }
 }
 
-/** Revokes pending invitations of a group: one by ID, or every one of a participant. Returns the revoked rows. */
-export async function revokeInvitations(tx: Db, data: { groupId: string } & ({ invitationId: string } | { participantId: string })) {
+/** Revokes pending invitations of a group: one by ID, every one of a participant, or all of the group. Returns the revoked rows. */
+export async function revokeInvitations(tx: Db, data: { groupId: string } & ({ invitationId: string } | { participantId: string } | { all: true })) {
   return tx
     .update(invitations)
     .set({ revokedAt: new Date() })
     .where(
       and(
         eq(invitations.groupId, data.groupId),
-        'invitationId' in data ? eq(invitations.id, data.invitationId) : eq(invitations.participantId, data.participantId),
+        'invitationId' in data ? eq(invitations.id, data.invitationId) : 'participantId' in data ? eq(invitations.participantId, data.participantId) : undefined,
         isNull(invitations.acceptedAt),
         isNull(invitations.revokedAt),
       ),

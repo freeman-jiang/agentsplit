@@ -702,7 +702,9 @@ enum Api {
         var name: String
         var participantCount: Double
         var createdAt: String
-        private enum CodingKeys: String, CodingKey { case id = "id"; case slug = "slug"; case name = "name"; case participantCount = "participantCount"; case createdAt = "createdAt" }
+        var revision: Double? = nil
+        var canDelete: Bool? = nil
+        private enum CodingKeys: String, CodingKey { case id = "id"; case slug = "slug"; case name = "name"; case participantCount = "participantCount"; case createdAt = "createdAt"; case revision = "revision"; case canDelete = "canDelete" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(id, forKey: .id)
@@ -710,6 +712,8 @@ enum Api {
             try container.encode(name, forKey: .name)
             try container.encode(participantCount, forKey: .participantCount)
             try container.encode(createdAt, forKey: .createdAt)
+            try container.encodeIfPresent(revision, forKey: .revision)
+            try container.encodeIfPresent(canDelete, forKey: .canDelete)
         }
     }
 
@@ -1255,6 +1259,17 @@ enum Api {
         }
     }
 
+    struct GroupDeleted: Codable, Hashable, Sendable, Identifiable {
+        var id: String
+        var deleted: Bool
+        private enum CodingKeys: String, CodingKey { case id = "id"; case deleted = "deleted" }
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(deleted, forKey: .deleted)
+        }
+    }
+
     struct GroupDetails: Codable, Hashable, Sendable, Identifiable {
         var kind: Api.GroupKind
         var id: String
@@ -1268,7 +1283,8 @@ enum Api {
         var people: [Api.Person]
         var unboundMembers: [Api.GroupDetails.UnboundMember]
         var invitations: [Api.Invitation]
-        private enum CodingKeys: String, CodingKey { case kind = "kind"; case id = "id"; case slug = "slug"; case name = "name"; case information = "information"; case defaultCurrency = "defaultCurrency"; case revision = "revision"; case role = "role"; case participantId = "participantId"; case people = "people"; case unboundMembers = "unboundMembers"; case invitations = "invitations" }
+        var canDelete: Bool? = nil
+        private enum CodingKeys: String, CodingKey { case kind = "kind"; case id = "id"; case slug = "slug"; case name = "name"; case information = "information"; case defaultCurrency = "defaultCurrency"; case revision = "revision"; case role = "role"; case participantId = "participantId"; case people = "people"; case unboundMembers = "unboundMembers"; case invitations = "invitations"; case canDelete = "canDelete" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(kind, forKey: .kind)
@@ -1283,6 +1299,7 @@ enum Api {
             try container.encode(people, forKey: .people)
             try container.encode(unboundMembers, forKey: .unboundMembers)
             try container.encode(invitations, forKey: .invitations)
+            try container.encodeIfPresent(canDelete, forKey: .canDelete)
         }
 
         struct UnboundMember: Codable, Hashable, Sendable {
@@ -2574,6 +2591,24 @@ enum Api {
                     try container.encode(expectedRevision, forKey: .expectedRevision)
                     try container.encode(idempotencyKey, forKey: .idempotencyKey)
                     try container.encode(participantId, forKey: .participantId)
+                }
+            }
+        }
+
+        enum GroupsDelete: RpcProcedure {
+            static let tag = "groups.delete"
+            typealias Success = Api.GroupDeleted
+
+            struct Payload: Codable, Hashable, Sendable {
+                var groupId: String
+                var expectedRevision: Double
+                var idempotencyKey: String
+                private enum CodingKeys: String, CodingKey { case groupId = "groupId"; case expectedRevision = "expectedRevision"; case idempotencyKey = "idempotencyKey" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(groupId, forKey: .groupId)
+                    try container.encode(expectedRevision, forKey: .expectedRevision)
+                    try container.encode(idempotencyKey, forKey: .idempotencyKey)
                 }
             }
         }

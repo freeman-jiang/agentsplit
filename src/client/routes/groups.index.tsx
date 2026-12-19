@@ -1,13 +1,18 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Calendar, Loader2, MoreHorizontal, Plus, RefreshCw, Star, Users } from 'lucide-react'
-import { useSyncExternalStore } from 'react'
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { requireSignedIn } from '~/client/queries/session'
 import { cn } from '~/client/cn'
 import { isZero, totalBalanceNotes } from '~/client/components/balance/net'
 import { TotalAmounts } from '~/client/components/balance/totals'
+import { DeleteGroupDialog } from '~/client/components/delete-group-dialog'
+import { clearGroupMarks, useGroupMarks } from '~/client/components/group-marks'
 import { formatMoment } from '~/client/dates'
 import { directoryQuery } from '~/client/queries/groups'
+import { afterWrite } from '~/client/queries/keys'
+import { newIdempotencyKey, rpc } from '~/client/rpc'
 import { oneOf, positiveIntegerParam, searchParams } from '~/client/search'
 import { Alert, AlertDescription } from '~/client/ui/alert'
 import { Button } from '~/client/ui/button'
@@ -52,54 +57,6 @@ function LoadError() {
   )
 }
 
-// ---------- starred and archived groups, kept in this browser only ----------
-
-const STARRED = 'starredGroups'
-const ARCHIVED = 'archivedGroups'
-const listeners = new Set<() => void>()
-
-/** A stored list of group IDs; anything that is not a list of strings reads as empty (P-GROUP-17). */
-function readList(key: string): string[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(value) && value.every((v) => typeof v === 'string') ? value : []
-  } catch {
-    return []
-  }
-}
-function writeList(key: string, ids: string[]) {
-  localStorage.setItem(key, JSON.stringify(ids))
-  for (const listener of listeners) listener()
-}
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  window.addEventListener('storage', listener)
-  return () => {
-    listeners.delete(listener)
-    window.removeEventListener('storage', listener)
-  }
-}
-/** The stored lists as one string snapshot, so React re-renders only when they change. */
-const snapshot = () => JSON.stringify([readList(STARRED), readList(ARCHIVED)])
-
-function useGroupMarks() {
-  const [starred, archived] = JSON.parse(useSyncExternalStore(subscribe, snapshot)) as [string[], string[]]
-  return {
-    starred,
-    archived,
-    toggleStar: (id: string) => {
-      if (starred.includes(id)) return writeList(STARRED, starred.filter((g) => g !== id))
-      writeList(STARRED, [...starred, id])
-      writeList(ARCHIVED, archived.filter((g) => g !== id)) // starring also unarchives (P-GROUP-14)
-    },
-    toggleArchive: (id: string) => {
-      if (archived.includes(id)) return writeList(ARCHIVED, archived.filter((g) => g !== id))
-      writeList(ARCHIVED, [...archived, id])
-      writeList(STARRED, starred.filter((g) => g !== id)) // archiving also unstars (P-GROUP-15)
-    },
-  }
-}
-
 // ---------- page ----------
 
 function GroupsPage({ children }: { children: React.ReactNode }) {
@@ -126,9 +83,12 @@ type Group = (typeof Directory.Type)['groups'][number]
 function Groups() {
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
+  const queryClient = useQueryClient()
   const offset = search.offset ?? 0
   const { data } = useSuspenseQuery(directoryQuery(offset))
   const marks = useGroupMarks()
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const deleting = data.groups.find((g) => g.id === deletingId) ?? null
   const denied = search.access === 'denied' && (
     <Alert variant="destructive">
       <AlertDescription>You cannot open that group. It does not exist, or you are not a member. Ask a group admin for an invitation.</AlertDescription>
@@ -158,7 +118,14 @@ function Groups() {
   const list = (groups: Group[]) => (
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {groups.map((g) => (
-        <GroupCard key={g.id} group={g} starred={marks.starred.includes(g.id)} archived={marks.archived.includes(g.id)} marks={marks} />
+        <GroupCard
+          key={g.id}
+          group={g}
+          starred={marks.starred.includes(g.id)}
+          archived={marks.archived.includes(g.id)}
+          marks={marks}
+          onDelete={() => setDeletingId(g.id)}
+        />
       ))}
     </ul>
   )
@@ -200,11 +167,47 @@ function Groups() {
           </section>
         )}
       </div>
+      <DeleteGroupDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeletingId(null)}
+        groupName={deleting?.name ?? ''}
+        onConfirm={async () => {
+          if (!deleting) return
+          try {
+            await rpc((api) =>
+              api('groups.delete', {
+                groupId: deleting.id,
+                expectedRevision: deleting.revision ?? 0,
+                idempotencyKey: newIdempotencyKey(),
+              }),
+            )
+            clearGroupMarks(deleting.id)
+            if (data.groups.length === 1 && offset > 0) {
+              await navigate({ search: (s) => ({ ...s, offset: Math.max(0, offset - LIMITS.directoryPage) }) })
+            }
+            toast.success('Group deleted')
+          } finally {
+            await afterWrite({ queryClient, scope: 'left', groupId: deleting.id })
+          }
+        }}
+      />
     </GroupsPage>
   )
 }
 
-function GroupCard({ group, starred, archived, marks }: { group: Group; starred: boolean; archived: boolean; marks: ReturnType<typeof useGroupMarks> }) {
+function GroupCard({
+  group,
+  starred,
+  archived,
+  marks,
+  onDelete,
+}: {
+  group: Group
+  starred: boolean
+  archived: boolean
+  marks: ReturnType<typeof useGroupMarks>
+  onDelete: () => void
+}) {
   const navigate = useNavigate()
   const params = { group: groupRef(group) }
   return (
@@ -241,6 +244,11 @@ function GroupCard({ group, starred, archived, marks }: { group: Group; starred:
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
                 <DropdownMenuItem onSelect={() => marks.toggleArchive(group.id)}>{archived ? 'Unarchive group' : 'Archive group'}</DropdownMenuItem>
+                {group.canDelete && (
+                  <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={onDelete}>
+                    Delete group
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </span>

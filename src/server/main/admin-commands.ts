@@ -7,16 +7,20 @@ import { APPLE_MANUAL_REVOKE } from '../../shared/account'
 import { deleteAccount } from '../account'
 import type { RevokeApple } from '../auth/apple'
 import { protectStoredTokens } from '../auth/stored-tokens'
+import type { Bucket } from '../bucket'
 import { serializable, type Db } from '../core/db'
+import { purgeDeletedReceipts } from '../storage'
 
 export type CommandResult = { readonly exitCode: number; readonly out: readonly string[]; readonly err: readonly string[] }
 
 /**
  * Deletes the account with email or ID `who` exactly as Settings does: the
- * same deletion, then the same Apple revocation after the commit. A failed
- * revocation keeps the deletion; the output says what to tell the person.
+ * same deletion, then receipt purge (for any orphaned named groups) and Apple
+ * revocation after the commit. A failed purge or revocation keeps the
+ * deletion; the hourly job retries receipt purge, and the output says what
+ * to tell the person for Apple.
  */
-export async function deleteAccountCommand(data: { db: Db; who: string; revokeApple: RevokeApple }): Promise<CommandResult> {
+export async function deleteAccountCommand(data: { db: Db; who: string; revokeApple: RevokeApple; bucket?: Bucket }): Promise<CommandResult> {
   const found = await data.db.execute<{ id: string }>(sql`SELECT id FROM "user" WHERE lower(email) = lower(${data.who}) OR id = ${data.who}`)
   const [account, ...others] = found.rows
   if (!account || others.length > 0) return { exitCode: 1, out: [], err: [`No single account has the email or ID ${data.who}. Nothing changed.`] }
@@ -28,6 +32,11 @@ export async function deleteAccountCommand(data: { db: Db; who: string; revokeAp
     if (error instanceof Invalid) return { exitCode: 1, out: [], err: [`${error.message} Nothing changed.`] }
     if (error instanceof NotFound) return { exitCode: 1, out: [], err: [`No account has the ID ${error.id}. Nothing changed.`] }
     throw error
+  }
+  if (data.bucket && result.deletedReceiptIds.length > 0) {
+    await purgeDeletedReceipts({ db: data.db, bucket: data.bucket, receiptIds: result.deletedReceiptIds }).catch((error: unknown) =>
+      console.error('Purging receipts of orphaned groups failed; the hourly job retries it', error),
+    )
   }
   const deleted = `Deleted account ${account.id}. It left ${result.groupsLeft} group(s).`
   const apple = await data.revokeApple(result.apple)

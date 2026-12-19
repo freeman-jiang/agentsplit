@@ -368,6 +368,23 @@ export const deletedAccounts = pgTable('deleted_accounts', {
   deletedAt: now(),
 })
 
+/**
+ * Named groups deleted by their last remaining active member (src/server/groups.ts)
+ * or when that member deletes their account (src/server/account.ts). The group row,
+ * expenses and history stay so the ledger remains append-only; readers exclude
+ * these groups, their slugs are released, open invitations are revoked, and their
+ * receipt objects leave storage.
+ */
+export const deletedGroups = pgTable('deleted_groups', {
+  groupId: text()
+    .primaryKey()
+    .references(() => groups.id, { onDelete: 'restrict' }),
+  deletedBy: text()
+    .notNull()
+    .references(() => user.id, { onDelete: 'restrict' }),
+  deletedAt: now(),
+})
+
 export const expenseDocuments = pgTable(
   'expense_documents',
   {

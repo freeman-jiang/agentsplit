@@ -4,7 +4,9 @@ import { ChevronDown, LogOut, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { DeleteDialog } from '~/client/components/delete-dialog'
+import { DeleteGroupDialog } from '~/client/components/delete-group-dialog'
 import { GroupForm } from '~/client/components/group-form'
+import { clearGroupMarks } from '~/client/components/group-marks'
 import { InvitationLink } from '~/client/components/invitation-link'
 import { deleteConsequences } from '~/client/components/people'
 import { describeError } from '~/client/errors'
@@ -139,6 +141,14 @@ function useActions(details: Details, onPeopleSaved: PeopleSaved) {
     onPeopleSaved({ expected, revision: result.revision })
     return result
   }
+  const deleteGroup = () => async () => {
+    const expected = details.revision
+    const result = await rpc((api) => api('groups.delete', { groupId: details.id, expectedRevision: expected, idempotencyKey: newIdempotencyKey() }))
+    clearGroupMarks(details.id)
+    await navigate({ to: '/groups' })
+    toast.success('Group deleted')
+    return result
+  }
   return {
     busy,
     error,
@@ -148,6 +158,7 @@ function useActions(details: Details, onPeopleSaved: PeopleSaved) {
       access: (request: typeof AccessRequest.Type) => run({ work: access(request), rethrow: true, scope: accessScope }),
       savePeople: (participants: Parameters<typeof savePeople>[0]) => run({ work: savePeople(participants), rethrow: true }),
       deletePerson: (participantId: string) => run({ work: deletePerson(participantId), rethrow: true }),
+      deleteGroup: () => run({ work: deleteGroup(), rethrow: true, scope: () => ({ scope: 'left', groupId: details.id }) }),
     },
   }
 }
@@ -415,21 +426,34 @@ function People({ details, onPeopleSaved }: { details: Details; onPeopleSaved: P
           </div>
         </form>
       )}
-      {/* Leaving is destructive, so it sits apart from the people actions. */}
+      {/* Leaving or deleting is destructive, so it sits apart from the people actions. */}
       <div className="border-t pt-4">
-        <DeleteDialog
-          trigger={
-            <Button variant="ghost" className="-ms-4 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy}>
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              Leave group
-            </Button>
-          }
-          title="Leave this group?"
-          description="You will need a new invitation to return."
-          confirm="Leave group"
-          pending="Leaving…"
-          onConfirm={() => actions.confirmed.access({ action: 'leave', groupId: details.id })}
-        />
+        {details.canDelete ? (
+          <DeleteGroupDialog
+            trigger={
+              <Button variant="ghost" className="-ms-4 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete group
+              </Button>
+            }
+            groupName={details.name}
+            onConfirm={() => actions.confirmed.deleteGroup()}
+          />
+        ) : (
+          <DeleteDialog
+            trigger={
+              <Button variant="ghost" className="-ms-4 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy}>
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Leave group
+              </Button>
+            }
+            title="Leave this group?"
+            description="You will need a new invitation to return."
+            confirm="Leave group"
+            pending="Leaving…"
+            onConfirm={() => actions.confirmed.access({ action: 'leave', groupId: details.id })}
+          />
+        )}
       </div>
       <DeleteDialog
         open={deleting !== null}

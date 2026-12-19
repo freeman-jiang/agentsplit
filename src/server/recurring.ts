@@ -88,6 +88,7 @@ async function nextDueLink(tx: Db, data: { today: string; groupId?: string | und
     SELECT l.id, l.group_id, l.current_frame_expense_id, l.next_expense_date::text AS next_expense_date, l.anchor_day
     FROM recurring_links l
     WHERE l.next_expense_created_at IS NULL AND l.next_expense_date <= ${data.today}::date
+      AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = l.group_id)
       ${data.groupId ? sql`AND l.group_id = ${data.groupId}` : sql``}
       ${data.skip.size ? sql`AND l.id NOT IN (${textList([...data.skip])})` : sql``}
     ORDER BY l.next_expense_date, l.id

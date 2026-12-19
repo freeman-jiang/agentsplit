@@ -173,6 +173,19 @@ describe('the Privacy page', () => {
       ],
     },
     {
+      what: 'what group deletion does and keeps',
+      heading: 'Retention',
+      inProfile: [
+        'The last remaining member of a named group can delete it on the web, and deleting an account also deletes any named group where that person was the last remaining active member.',
+        'Deleting a group removes it from the app for good, frees its URL slug, revokes any pending invitations, and permanently deletes its receipt images from storage',
+        'Archived group, expense and activity records stay in the database and backups.',
+      ],
+      onPage: [
+        'The last remaining member of a group can delete it; deleting your account also deletes any group where you were the last member.',
+        'Deleting a group removes it from the app for good and permanently deletes its receipt images, while archived expense records stay in our database and backups.',
+      ],
+    },
+    {
       what: 'that the stored sign-in tokens are encrypted',
       heading: 'What is stored',
       inProfile: [

@@ -30,6 +30,10 @@ export const DirectoryGroup = Schema.Struct({
   name: Schema.String,
   participantCount: Schema.Number,
   createdAt: Timestamp,
+  /** Current revision, sent so the directory can delete a group cleanly. Optional for older builds. */
+  revision: Schema.optionalKey(Schema.Number),
+  /** True when the caller is the sole active member (and admin) and may delete this group. Optional for older builds. */
+  canDelete: Schema.optionalKey(Schema.Boolean),
 })
 
 export const Directory = Schema.Struct({
@@ -85,6 +89,8 @@ export const GroupDetails = Schema.Struct({
   unboundMembers: Schema.Array(Schema.Struct({ userId: Schema.String, name: Schema.String, email: Schema.String, role: RoleSchema })),
   /** Pending invitations, for admins only; members get an empty list. */
   invitations: Schema.Array(Invitation),
+  /** True when the caller is the sole active member (and admin) of a named group and may delete it. Optional for older builds. */
+  canDelete: Schema.optionalKey(Schema.Boolean),
 })
 
 export const GroupCreateInput = Schema.Struct({
@@ -112,6 +118,8 @@ export const GroupChanges = Schema.Struct({
 })
 
 export const GroupWritten = Schema.Struct({ id: Schema.String, slug: Schema.NullOr(Schema.String), revision: Schema.Number })
+
+export const GroupDeleted = Schema.Struct({ id: Schema.String, deleted: Schema.Literal(true) })
 
 /** A new group and the invitations that its participants' emails created, in the order of the participants. */
 export const GroupCreated = Schema.Struct({ ...GroupWritten.fields, invitations: Schema.Array(CreatedInvitation) })
@@ -175,6 +183,12 @@ export class GroupsApi extends RpcGroup.make(
   Rpc.make('groups.deletePerson', {
     payload: { groupId: Id, expectedRevision: Schema.Number, idempotencyKey: IdempotencyKey, participantId: Id },
     success: GroupWritten,
+    error: WriteError,
+  }),
+  /** Deletes a named group permanently (sole active member only; web/app only, never agents or API keys). */
+  Rpc.make('groups.delete', {
+    payload: { groupId: Id, expectedRevision: Schema.Number, idempotencyKey: IdempotencyKey },
+    success: GroupDeleted,
     error: WriteError,
   }),
   Rpc.make('groups.access', { payload: { idempotencyKey: IdempotencyKey, request: AccessRequest }, success: AccessResult, error: WriteError }),

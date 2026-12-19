@@ -286,12 +286,13 @@ function DeleteAccount() {
     <section className="space-y-3 border-t pt-6">
       <h2 className="text-xl font-medium">Delete account</h2>
       <p className="text-sm text-muted-foreground">
-        You leave every group and your agents lose access. Expenses, receipts and history stay. Balances show you as “Deleted person”.
+        You leave every group and your agents lose access. Any group where you are the last member is deleted along with its receipt images.
+        In shared groups, expenses, receipts and history stay, and balances show you as “Deleted person”.
         Some records can still contain your name or email address. You cannot undo this.
       </p>
       <DeleteDialog
         title="Delete your account?"
-        description="You leave every group and your agents lose access. Shared records stay. To remove your receipt images, delete them under Storage and limits on the web Account page first. You cannot undo this."
+        description="You leave every group and your agents lose access. Any group where you are the last member is deleted along with its receipt images. Shared records stay. To remove your receipt images, delete them under Storage and limits on the web Account page first. You cannot undo this."
         confirm="Delete account"
         pending="Deleting…"
         onConfirm={async () => {
