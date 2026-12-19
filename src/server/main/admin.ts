@@ -15,6 +15,7 @@ import { appleRevoker } from '../auth/apple'
 import { installAppleFetch } from '../auth/apple-fetch'
 import { readOperatorSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
+import { s3Bucket } from '../s3'
 import { deleteAccountCommand, protectTokensCommand, type CommandResult } from './admin-commands'
 
 const USAGE = 'Usage: agentsplit-admin delete-account <email or user ID> | agentsplit-admin protect-oauth-tokens'
@@ -25,10 +26,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   'delete-account': {
     args: 1,
     run: ({ db, args }) => {
-      const { apple, secret } = readOperatorSettings(process.env)
+      const { apple, secret, s3 } = readOperatorSettings(process.env)
       // The revoke calls go through the Apple relay when one is set, as the server's do.
       if (apple) installAppleFetch({ relay: apple.relay })
-      return deleteAccountCommand({ db, who: args[0] ?? '', revokeApple: appleRevoker(apple && secret ? { settings: apple, secret } : undefined) })
+      return deleteAccountCommand({
+        db,
+        who: args[0] ?? '',
+        revokeApple: appleRevoker(apple && secret ? { settings: apple, secret } : undefined),
+        ...(s3 ? { bucket: s3Bucket(s3) } : {}),
+      })
     },
   },
   'protect-oauth-tokens': {

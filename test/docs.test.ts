@@ -169,7 +169,20 @@ describe('the Privacy page', () => {
         'Expenses, payers, shares, receipts and the history stay, so the other members\' balances do not change, and balances show the person as "Deleted person". The saved revision snapshots and activity rows keep the name that they recorded, so other members can still see the original name in some activity records and exports.',
       ],
       onPage: [
-        'When it can, deletion also asks Apple to end Sign in with Apple. Expenses, receipts and history stay, so that balances stay correct.',
+        'When it can, deletion also asks Apple to end Sign in with Apple. In shared groups, expenses, receipts and history stay, so that balances stay correct.',
+      ],
+    },
+    {
+      what: 'what group deletion does and keeps',
+      heading: 'Retention',
+      inProfile: [
+        'The last remaining member of a named group can delete it on the web, and deleting an account also deletes any named group where that person was the last remaining active member.',
+        'Deleting a group removes it from the app for good, frees its URL slug, revokes any pending invitations, and permanently deletes its receipt images from storage',
+        "The group's expenses and activity history stay in the database and backups.",
+      ],
+      onPage: [
+        'The last remaining member of a group can delete it; deleting your account also deletes any group where you were the last member.',
+        'Deleting a group removes it from the app for good and permanently deletes its receipt images, while the group’s expenses and history stay in our database and backups.',
       ],
     },
     {

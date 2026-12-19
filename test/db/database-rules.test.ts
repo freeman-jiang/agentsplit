@@ -365,6 +365,18 @@ describe('0019: a signed share weight only for a negative amount split by amount
   })
 })
 
+describe('0025: deleted groups', () => {
+  it('keeps a group deletion permanent: refuses updates, deletes and truncates', async () => {
+    const g = await newGroup()
+    const deleter = id('user')
+    await insertUser(deleter)
+    await run(`INSERT INTO deleted_groups (group_id, deleted_by) VALUES ($1, $2)`, [g.group, deleter])
+    await refuses('23514', `DELETE FROM deleted_groups WHERE group_id = $1`, [g.group])
+    await refuses('23514', `UPDATE deleted_groups SET deleted_at = now() - interval '1 day' WHERE group_id = $1`, [g.group])
+    await refuses('23514', `TRUNCATE deleted_groups`)
+  })
+})
+
 describe('the shared value lists and limits', () => {
   type Check = { table: string; name: string; columns: string[]; definition: string }
   const checks = async () =>

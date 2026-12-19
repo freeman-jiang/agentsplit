@@ -8,6 +8,7 @@ export const keys = {
   account: ['account'],
   consentClient: (clientId: string) => ['consent-client', clientId],
   reference: ['reference'],
+  storage: ['storage'],
   storageUsage: ['storage', 'usage'],
   ownReceipts: (order: string) => ['storage', 'receipts', order],
   directories: ['directory'],
@@ -53,7 +54,9 @@ export function afterWrite(data: { queryClient: QueryClient } & WriteScope) {
   if (data.scope === 'account') return queryClient.invalidateQueries()
   if (data.scope === 'left') queryClient.removeQueries({ queryKey: keys.group(data.groupId) })
   return Promise.all(
-    [keys.group(data.groupId), keys.feed, keys.directories, keys.expenseContexts].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    [keys.group(data.groupId), keys.feed, keys.directories, keys.expenseContexts, ...(data.scope === 'left' ? [keys.storage] : [])].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
   )
 }
 

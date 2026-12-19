@@ -28,6 +28,7 @@ Google Cloud and Cloudflare protect this data under their data processing terms.
 | Expenses | Title, vendor, notes, amounts, payers, splits, category, dates, recurrence, and the receipt references. |
 | Receipts | The JPEG and PNG images that people and agents attach, with each image's size and the account that uploaded it. |
 | Receipt deletions | For each receipt deleted for good: which receipt, the account that deleted it, and when. |
+| Group deletions | For each deleted group: which group, the account that deleted it, and when. |
 | Activity history | One immutable snapshot per expense revision, group changes, and the authenticated actor of each change: account, name, source (web or agent) and agent key or connection ID. |
 | Agent connections | Hashed API keys; OAuth clients, consents, connections and hashed tokens; the JWT signing keys, encrypted with `BETTER_AUTH_SECRET`. |
 | Rate-limit counters | Per account: the MCP request budget and the write budget. Per IP address (for IPv6, its network prefix) and route: Better Auth's counters for sign-in and client registration. |
@@ -66,6 +67,7 @@ Google Cloud and Cloudflare protect this data under their data processing terms.
 - No expense is ever hard-deleted. A deleted expense leaves current views and balances, but its revisions and receipt references stay in the history.
 - A receipt can be deleted for good by the account that uploaded it or by an admin of its group, in Settings or with the agent tool `delete_receipts`. The image is removed from storage at once; if storage fails, the hourly job removes it within an hour. Each current expense that shows it gets a new revision without it. The history keeps the receipt pointer, and every view of it shows "Receipt deleted by <name> on <date>" instead of the image. Downloads of it answer 410.
 - Backups made before a receipt deletion still hold the image until they expire (below).
+- The last remaining member of a named group can delete it on the web, and deleting an account also deletes any named group where that person was the last remaining active member. Deleting a group removes it from the app for good, frees its URL slug, revokes any pending invitations, and permanently deletes its receipt images from storage (retried by the hourly job if storage fails). The group's expenses and activity history stay in the database and backups.
 - The activity history is append-only. Database triggers reject updates and deletes of it. They protect against ordinary application changes, not against a privileged database administrator or the loss of the host.
 - Leaving or removing a member keeps their bookkeeping identity and history.
 - A revoked API key is deleted. A revoked OAuth connection keeps a revoked marker; its tokens and consent are deleted.

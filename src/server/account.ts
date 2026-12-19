@@ -14,6 +14,7 @@ import { SIGN_IN_PROVIDERS, type SignInProvider } from '../shared/vocabulary'
 import type { ApplePending } from './auth/apple'
 import { clientStillGranted, revokeOAuthConnection } from './auth/oauth-connections'
 import { accessText, recordGroupEvent } from './activity'
+import { tombstoneGroup } from './groups'
 import { iso, textList } from './sql'
 
 type AccountRow = {
@@ -146,6 +147,7 @@ export async function deleteAccount(tx: Db, data: { userId: string }) {
   const sole = await tx.execute<{ name: string }>(sql`
     SELECT g.name FROM memberships m JOIN groups g ON g.id = m.group_id
     WHERE m.user_id = ${userId} AND m.active AND m.role = 'admin' AND g.kind <> 'private'
+      AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id)
       AND NOT EXISTS (SELECT 1 FROM memberships o WHERE o.group_id = m.group_id AND o.active AND o.role = 'admin' AND o.user_id <> m.user_id)
       AND EXISTS (SELECT 1 FROM memberships o WHERE o.group_id = m.group_id AND o.active AND o.user_id <> m.user_id)
     ORDER BY g.name, g.id
@@ -168,6 +170,26 @@ export async function deleteAccount(tx: Db, data: { userId: string }) {
     WHERE m.user_id = ${userId} AND m.group_id = p.group_id AND m.participant_id = p.id
   `)
 
+  // Named groups left with no active members are permanently tombstoned and their receipts queued for purge.
+  const leftGroupIds = left.rows.map((row) => row.group_id)
+  const deletedReceiptIds: string[] = []
+  if (leftGroupIds.length > 0) {
+    const orphaned = await tx.execute<{ id: string; revision: number }>(sql`
+      SELECT g.id, g.revision
+      FROM groups g
+      WHERE g.id IN (${textList(leftGroupIds)})
+        AND g.kind = 'named'
+        AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id)
+        AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.group_id = g.id AND m.active)
+      ORDER BY g.id
+      FOR UPDATE
+    `)
+    for (const group of orphaned.rows) {
+      const receiptIds = await tombstoneGroup(tx, { group, principal })
+      deletedReceiptIds.push(...receiptIds)
+    }
+  }
+
   // Read before the account rows go; Apple is called only after the commit.
   const apple = await applePending(tx, userId)
   await tx.update(oauthConnections).set({ revokedAt: new Date() }).where(and(eq(oauthConnections.userId, userId), isNull(oauthConnections.revokedAt)))
@@ -182,7 +204,7 @@ export async function deleteAccount(tx: Db, data: { userId: string }) {
     .set({ name: DELETED_PERSON, email: deletedAccountEmail(userId), emailVerified: false, image: null, updatedAt: new Date() })
     .where(eq(authSchema.user.id, userId))
   await tx.insert(deletedAccounts).values({ userId })
-  return { deleted: true as const, groupsLeft: left.rows.length, apple }
+  return { deleted: true as const, groupsLeft: left.rows.length, apple, deletedReceiptIds }
 }
 
 /** The client a consent page names, or null when it is unknown or disabled. */

@@ -64,7 +64,8 @@ export async function groupNamedBy(tx: Db, data: { id: string }): Promise<string
 export const memberCte = (data: { principal: Principal; groupId: string }) => sql`g AS (
   SELECT g.*, m.role, m.participant_id, m.active
   FROM groups g JOIN memberships m ON m.group_id = g.id AND m.user_id = ${data.principal.userId}
-  WHERE g.id = ${groupIdOfInput(data.groupId)})`
+  WHERE g.id = ${groupIdOfInput(data.groupId)}
+    AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id))`
 
 /**
  * The caller's active memberships, as the subquery `(group_id, participant_id,
@@ -72,7 +73,8 @@ export const memberCte = (data: { principal: Principal; groupId: string }) => sq
  * check is memberCte.
  */
 export const myMemberships = (userId: string) =>
-  sql`(SELECT m.group_id, m.participant_id, m.role FROM memberships m WHERE m.user_id = ${userId} AND m.active)`
+  sql`(SELECT m.group_id, m.participant_id, m.role FROM memberships m WHERE m.user_id = ${userId} AND m.active
+    AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = m.group_id))`
 
 /** The row of a statement built on memberCte, or the denial. A group that does not exist and one the caller cannot see look the same. */
 export function requireActive<T extends { active: boolean | null }>(row: T | undefined): T {

@@ -2,8 +2,8 @@
 // email-bound invitations. Every function checks access itself, so the RPC
 // handlers and the MCP tools cannot skip it. Ported from the current app's
 // createGroup and updateGroup (src/lib/api.ts) and src/lib/group-access.ts.
-import { and, eq, ne, or, sql, type SQL } from 'drizzle-orm'
-import { groups, invitations, memberships, participants } from '../../db/schema/app'
+import { and, eq, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
+import { deletedGroups, groups, invitations, memberships, participants, recurringLinks } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
 import { Conflict, Forbidden, groupAccessDenied, Invalid, NotFound } from '../shared/api'
 import type { AccessRequest, CreatedInvitation, GroupChanges, GroupCreated, GroupCreateInput } from '../shared/api/groups'
@@ -19,9 +19,10 @@ import { accessText, groupSnapshot, recordGroupEvent } from './activity'
 import { formatTotals, netsCte, totalsJson } from './balances'
 import { idempotent } from './idempotency'
 import { accountName, displayNames } from './people'
+import { deletedForGood } from './receipt-quota'
 import { iso, textList } from './sql'
 
-/** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups are never deleted. */
+/** The named groups that `userId` created, from their create_group activities (LIMITS.groupsCreated). Groups stay counted after deletion. */
 export const groupsCreated = (userId: string) => sql`(SELECT count(*)::int FROM activities a JOIN groups g ON g.id = a.group_id AND g.kind = 'named'
   WHERE a.type = 'create_group' AND a.actor_user_id = ${userId})`
 
@@ -38,7 +39,8 @@ type ChangesInput = typeof GroupChanges.Type
  */
 const groupPage = (data: { principal: Principal; offset: number; limit: number; refs?: SQL }) => sql`page AS (
   SELECT g.id, g.slug, g.name, g.information, g.revision, g.default_currency, g.created_at,
-    (SELECT count(*)::int FROM participants p WHERE p.group_id = g.id AND p.deleted_at IS NULL) AS participant_count
+    (SELECT count(*)::int FROM participants p WHERE p.group_id = g.id AND p.deleted_at IS NULL) AS participant_count,
+    (m.role = 'admin' AND (SELECT count(*)::int FROM memberships am WHERE am.group_id = g.id AND am.active) = 1) AS can_delete
   FROM ${myMemberships(data.principal.userId)} m JOIN groups g ON g.id = m.group_id
   WHERE g.kind = 'named'
     ${data.refs ? sql`AND g.id IN (SELECT ${groupIdOf(sql`r.ref`)} FROM ${data.refs})` : sql``}
@@ -47,7 +49,7 @@ const groupPage = (data: { principal: Principal; offset: number; limit: number; 
 )`
 
 type DirectoryRow = {
-  groups: { id: string; slug: string | null; name: string; participantCount: number; createdAt: string }[]
+  groups: { id: string; slug: string | null; name: string; participantCount: number; createdAt: string; revision: number; canDelete: boolean }[]
   totals: { currency: CurrencyCode; net: string }[]
   unbound: number
 }
@@ -65,7 +67,7 @@ export async function listDirectory(db: Db, data: { principal: Principal; offset
     ${netsCte}
     SELECT
       coalesce((SELECT json_agg(json_build_object('id', id, 'slug', slug, 'name', name, 'participantCount', participant_count,
-        'createdAt', ${iso(sql`created_at`)}) ORDER BY created_at DESC, id DESC) FROM page), '[]') AS groups,
+        'createdAt', ${iso(sql`created_at`)}, 'revision', revision, 'canDelete', can_delete) ORDER BY created_at DESC, id DESC) FROM page), '[]') AS groups,
       ${totalsJson} AS totals,
       (SELECT count(*)::int FROM mine WHERE participant_id IS NULL) AS unbound
   `)
@@ -227,6 +229,7 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
     })),
     unboundMembers: g.unbound,
     invitations: g.invitations,
+    canDelete: g.kind === 'named' && g.role === 'admin' && g.members.length === 1,
     /** Every active member in the order they joined, with their account name; MCP's get_group lists them. */
     members: g.members,
     /** The expense of a private context; null for a named group. */
@@ -475,6 +478,89 @@ export async function deletePerson(
   })
 }
 
+/**
+ * Permanently tombstones a named group whose locked row is `group`: records it
+ * in `deleted_groups`, frees its slug (bumping its revision with an activity
+ * snapshot), revokes all open invitations, stops open recurring links, and
+ * marks every non-deleted receipt of the group in `deleted_receipts` so its
+ * storage object can be purged after commit (freeing every uploader's quota).
+ * Returns the newly marked receipt IDs for the caller's after-commit purge.
+ */
+export async function tombstoneGroup(
+  tx: Db,
+  data: { group: { id: string; revision: number }; principal: Principal },
+): Promise<string[]> {
+  const { group, principal } = data
+  await tx.insert(deletedGroups).values({ groupId: group.id, deletedBy: principal.userId })
+  const revision = group.revision + 1
+  await tx.update(groups).set({ slug: null, revision }).where(eq(groups.id, group.id))
+  await recordGroupEvent(tx, {
+    groupId: group.id,
+    type: 'update_group',
+    principal,
+    groupRevision: revision,
+    data: 'Group deleted',
+    snapshot: await currentSnapshot(tx, group.id),
+  })
+  await revokeInvitations(tx, { groupId: group.id, all: true })
+  await tx.delete(recurringLinks).where(and(eq(recurringLinks.groupId, group.id), isNull(recurringLinks.nextExpenseCreatedAt)))
+  const marked = await tx.execute<{ receipt_id: string }>(sql`
+    INSERT INTO deleted_receipts (receipt_id, deleted_by)
+    SELECT r.id, ${principal.userId}
+    FROM receipts r
+    WHERE r.group_id = ${group.id}
+      AND NOT ${deletedForGood(sql`r`)}
+    ON CONFLICT (receipt_id) DO NOTHING
+    RETURNING receipt_id
+  `)
+  return marked.rows.map((r) => r.receipt_id)
+}
+
+/**
+ * Permanently deletes a named group. Only a signed-in person via the app (never
+ * an agent or API key) who is the sole remaining active member (and admin) may
+ * delete it. Returns the receipt IDs newly marked for storage purge after commit.
+ */
+export async function deleteGroup(
+  tx: Db,
+  data: { principal: Principal; groupId: string; expectedRevision: number; idempotencyKey: string | null },
+): Promise<{ id: string; deleted: true; deletedReceiptIds: string[] }> {
+  if (data.principal.source !== 'web' || data.principal.agentKeyId !== null)
+    throw new Forbidden({ message: 'Only a signed-in person can delete a group.' })
+  let deletedReceiptIds: string[] = []
+  const request = { op: 'delete_group', groupId: data.groupId, expectedRevision: data.expectedRevision }
+  const result = await idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request }, async () => {
+    const me = await requireMember(tx, { principal: data.principal, groupId: data.groupId, admin: 'Only group admins can delete a group.' })
+    const groupId = me.groupId
+    const group = await lockGroup(tx, groupId)
+    const [alreadyDeleted] = await tx.select({ groupId: deletedGroups.groupId }).from(deletedGroups).where(eq(deletedGroups.groupId, groupId))
+    if (alreadyDeleted) throw groupAccessDenied()
+    if (group.kind !== 'named')
+      throw new Invalid({ message: 'A private expense is not a named group. Delete the expense instead.' })
+    if (group.revision !== data.expectedRevision) throw new Conflict({ entity: 'group', id: groupId, currentRevision: group.revision })
+    const [active] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(memberships)
+      .where(and(eq(memberships.groupId, groupId), eq(memberships.active, true)))
+    if ((active?.count ?? 0) > 1)
+      throw new Invalid({ message: 'Only the last remaining member can delete a group.', reason: 'state' })
+    await tx
+      .update(memberships)
+      .set({ active: false })
+      .where(and(eq(memberships.userId, data.principal.userId), eq(memberships.groupId, groupId)))
+    await recordGroupEvent(tx, {
+      groupId,
+      type: 'leave_group',
+      principal: data.principal,
+      data: accessText.left(data.principal.name),
+      participantId: me.participantId,
+    })
+    deletedReceiptIds = await tombstoneGroup(tx, { group, principal: data.principal })
+    return { id: groupId, deleted: true as const }
+  })
+  return { ...result, deletedReceiptIds }
+}
+
 // ---------- writes: access ----------
 
 type AccessResult = {
@@ -521,6 +607,7 @@ async function applyAccess(
   const groupId = pendingInvitation?.groupId ?? (input.action === 'join' ? null : (await resolveGroup(tx, input.groupId)))
   if (!groupId) throw groupAccessDenied()
   const group = await lockGroup(tx, groupId)
+  const [groupDeleted] = await tx.select({ groupId: deletedGroups.groupId }).from(deletedGroups).where(eq(deletedGroups.groupId, groupId))
   const [membership] = await tx.select().from(memberships).where(and(eq(memberships.userId, me.userId), eq(memberships.groupId, groupId)))
   const done = (joined = true): { result: AccessResult; url: null } => ({ result: { groupId, joined, invitation: null }, url: null })
   const log = (entry: { type: 'join_group' | 'leave_group' | 'update_group'; data: string; participantId?: string | null }) =>
@@ -531,6 +618,7 @@ async function applyAccess(
     if (!invitation) throw groupAccessDenied()
     const problem = invitationProblem({ invitation, email: me.email })
     if (problem === 'closed') throw new Forbidden({ message: 'This invitation is expired, revoked, or addressed to a different email' })
+    if (groupDeleted) throw groupAccessDenied()
     if (problem === 'no-participant' || !invitation.participantId)
       throw new Invalid({ message: 'This older invitation has no participant identity. Ask an admin to issue a new invitation.', reason: 'state' })
     if (membership?.participantId && membership.participantId !== invitation.participantId)
@@ -555,7 +643,7 @@ async function applyAccess(
     return done()
   }
 
-  if (!membership?.active) throw groupAccessDenied()
+  if (groupDeleted || !membership?.active) throw groupAccessDenied()
   if (group.kind === 'private') {
     if (input.action === 'remove_member' || input.action === 'set_role') throw new Forbidden({ message: 'Private expense membership cannot be reassigned.' })
     if (input.action === 'invite' || input.action === 'bind_member') {
@@ -673,7 +761,11 @@ async function inviteParticipant(
 }
 
 async function resolveGroup(tx: Db, ref: string) {
-  const result = await tx.execute<{ id: string | null }>(sql`SELECT ${groupIdOfInput(ref)} AS id`)
+  const result = await tx.execute<{ id: string | null }>(sql`
+    SELECT g.id FROM groups g
+    WHERE g.id = ${groupIdOfInput(ref)}
+      AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id)
+  `)
   return result.rows[0]?.id ?? null
 }
 
@@ -698,7 +790,13 @@ export async function previewInvitation(db: Db, data: { principal: Principal; to
       ? { status: 'other-account' as const, invitedEmail: invitation.email }
       : { status: 'unavailable' as const }
   }
-  const [group] = await db.select({ kind: groups.kind, name: groups.name }).from(groups).where(eq(groups.id, invitation.groupId))
+  const [group] = await db
+    .execute<{ kind: GroupKind; name: string }>(sql`
+      SELECT g.kind, g.name FROM groups g
+      WHERE g.id = ${invitation.groupId}
+        AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id)
+    `)
+    .then((r) => r.rows)
   if (!group) return { status: 'unavailable' as const }
   return { status: 'valid' as const, kind: group.kind, groupName: group.name, participantName: invitation.participantName ?? '' }
 }

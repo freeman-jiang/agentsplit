@@ -155,15 +155,33 @@ function checkedSecret(data: { secret: string; optional: (name: string) => strin
 
 /**
  * What the operator commands read besides DATABASE_URL (main/admin.ts): the
- * auth secret, which decrypts the stored tokens, and the Apple settings,
- * which revoke them. Each may be unset; the Apple settings need the secret.
+ * auth secret, which decrypts the stored tokens, the Apple settings, which
+ * revoke them, and optional S3 settings, which purge deleted receipts. Each
+ * may be unset; the Apple settings need the secret.
  */
-export function readOperatorSettings(env: Env): { readonly secret: string | undefined; readonly apple: AppleSettings | undefined } {
+export function readOperatorSettings(env: Env): {
+  readonly secret: string | undefined
+  readonly apple: AppleSettings | undefined
+  readonly s3: ServerSettings['s3'] | undefined
+} {
   const optional = optionalIn(env)
   const apple = readApple(optional)
   const secret = optional('BETTER_AUTH_SECRET')
   if (apple && !secret) throw new Error('Set BETTER_AUTH_SECRET: it decrypts the Apple tokens to revoke')
-  return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple }
+  const endpoint = optional('S3_UPLOAD_ENDPOINT')
+  const accessKeyId = optional('S3_UPLOAD_KEY')
+  const secretAccessKey = optional('S3_UPLOAD_SECRET')
+  const s3 =
+    endpoint && accessKeyId && secretAccessKey
+      ? {
+          endpoint,
+          region: optional('S3_UPLOAD_REGION') ?? 'garage',
+          bucket: optional('S3_UPLOAD_BUCKET') ?? 'agentsplit-receipts',
+          accessKeyId,
+          secretAccessKey,
+        }
+      : undefined
+  return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple, s3 }
 }
 
 /** The settings in `env`. Throws on the first missing or malformed one. */
