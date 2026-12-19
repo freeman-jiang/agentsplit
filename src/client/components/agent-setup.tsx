@@ -132,34 +132,31 @@ export function ChatGptGuide(props: { endpoint: string }) {
 }
 
 export function ClaudeGuide(props: { endpoint: string }) {
-  // Claude's documented install link opens Add custom connector with the name and URL filled in
+  // Claude's install link redirects to /plugins and opens Add custom connector with the URL and name filled in
   // (claude.com/docs/connectors/building/directory-vs-custom). The user still reviews and confirms.
   const claudeQuery = new URLSearchParams({ modal: 'add-custom-connector', connectorName: 'AgentSplit', connectorUrl: props.endpoint })
   const claudeInstall = `https://claude.ai/customize/connectors?${claudeQuery}`
   const claudeOrganizationInstall = `https://claude.ai/admin-settings/connectors?${claudeQuery}`
   return (
     <Guide title="Claude">
+      <p className="text-muted-foreground">Add it on Claude web or desktop. It also appears in the Claude mobile app.</p>
       <ol className="list-decimal space-y-3 ps-5">
         <li>
           On Claude web, open{' '}
           <a href={claudeInstall} className="underline">
             Add custom connector
           </a>
-          . The link fills in the name and the URL. You can also open <strong>Customize → Connectors → + Add → Add custom connector</strong>.
+          . The link fills in the URL and name. On Claude web or desktop, you can also open <strong>Plugins → Add → Add custom connector</strong>.
         </li>
         <li>
-          Check the URL (and name, if shown), then click <strong>Continue</strong>:
+          Check or enter the server URL, then click <strong>Continue</strong>:
+          <Fields rows={[['Server URL', <EndpointValue endpoint={props.endpoint} />]]} />
+        </li>
+        <li>
+          Confirm the name and keep the detected settings, then click <strong>Add</strong>:
           <Fields
             rows={[
               ['Name', 'AgentSplit'],
-              ['MCP server URL', <EndpointValue endpoint={props.endpoint} />],
-            ]}
-          />
-        </li>
-        <li>
-          Check the name and keep the detected settings, then click <strong>Add</strong>:
-          <Fields
-            rows={[
               ['Sign-in method', 'OAuth (or Sign in now)'],
               ['OAuth client', 'Claude’s OAuth client (CIMD) (or Use Claude’s published identity)'],
             ]}
