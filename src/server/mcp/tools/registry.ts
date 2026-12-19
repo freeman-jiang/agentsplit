@@ -29,6 +29,7 @@ type JsonValue = string | number | boolean | null | readonly JsonValue[] | { rea
 /** A tool as the server registers it. Generic types are erased by defineTool. */
 export type McpTool = {
   readonly name: McpToolName
+  readonly title: string
   readonly description: string
   /** Reads need agentsplit:read; writes also need agentsplit:write and run in one transaction. */
   readonly kind: 'read' | 'write'
@@ -119,6 +120,7 @@ function excessKeys(schema: JsonValue | undefined, value: unknown, path: string,
 
 type ToolSpec<N extends McpToolName, I extends Schema.Top, O extends Schema.Top> = {
   readonly name: N
+  readonly title: string
   readonly description: string
   readonly kind: 'read' | 'write'
   /** Writes are destructive unless they say otherwise; reads never are. */
@@ -137,12 +139,14 @@ type ToolSpec<N extends McpToolName, I extends Schema.Top, O extends Schema.Top>
  * start builds none of them and a tool call builds only that tool's input schema.
  */
 export function defineTool<N extends McpToolName, I extends Schema.Top & Schema.ConstraintDecoder<unknown>, O extends Schema.Top>(spec: ToolSpec<N, I, O>): McpTool & { readonly name: N } {
+  if (spec.title.trim().length === 0) throw new Error(`MCP tool ${spec.name} requires a non-empty title`)
   let input: JsonSchema | undefined
   let output: JsonSchema | undefined
   const inputSchema = () => (input ??= jsonSchemaOf({ schema: spec.input, strict: spec.strict }))
   const decoder = Schema.decodeUnknownResult(spec.input, { errors: 'all' })
   return {
     name: spec.name,
+    title: spec.title,
     description: spec.description,
     kind: spec.kind,
     destructive: spec.kind === 'write' && (spec.destructive ?? true),

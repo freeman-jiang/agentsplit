@@ -25,6 +25,7 @@ const Usage = Schema.Struct({
 
 export const getStorageUsage = defineTool({
   name: 'get_storage_usage',
+  title: 'Get storage usage',
   kind: 'read',
   description: `Your receipt storage use against the fair-use quota (bytes of the receipts you uploaded and have not deleted), plus the groups you created and your API keys against their limits. ${FAIR_USE} To free space, find receipts with list_receipts and delete them with delete_receipts.`,
   input: NoArguments,
@@ -35,6 +36,7 @@ export const getStorageUsage = defineTool({
 
 export const listReceipts = defineTool({
   name: 'list_receipts',
+  title: 'List receipts',
   kind: 'read',
   description:
     'List the receipts you uploaded and have not deleted, in groups you belong to, largest first (order=largest, default) or oldest first (order=oldest). Optional groupId, olderThan (upload time) and minBytes filter them. Each has its receiptId for delete_receipts, its group, the expense that shows it (null when none does; deleted=true for a deleted expense), its size, upload time and an authenticated downloadUrl. Follow nextCursor for more.',
@@ -90,6 +92,7 @@ export const listReceipts = defineTool({
 
 export const deleteReceipts = defineTool({
   name: 'delete_receipts',
+  title: 'Delete receipts',
   kind: 'write',
   description:
     'Permanently delete receipts by receiptId (from list_receipts, or documents[].receiptId of get_expense). Only the uploader or an admin of the receipt’s group may delete it. The image is removed from storage and frees the uploader’s space. Every current expense that shows it gets a new audited revision without it; history stays append-only, so old revisions and the activity log keep the reference and show it as deleted, and downloads answer 410. This cannot be undone. Download a receipt first if it may be needed. Returns the bytes freed; an already deleted receipt frees 0.',

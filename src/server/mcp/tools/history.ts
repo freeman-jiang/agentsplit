@@ -34,6 +34,7 @@ const segment = (c: Segment) => ({ key: c.key, categoryId: c.categoryId, groupin
 
 export const getSpendingStats = defineTool({
   name: 'get_spending_stats',
+  title: 'Get spending stats',
   kind: 'read',
   description:
     'Read spending totals, participant shares, categories, monthly trends and recurrence estimates in one selected currency. Optional participantId and inclusive from/to dates select the view. Discover other available currencies in availableCurrencyCodes. Money is exact decimal text. Payments are not spending.',
@@ -138,6 +139,7 @@ export const getSpendingStats = defineTool({
 
 export const listActivity = defineTool({
   name: 'list_activity',
+  title: 'List activity',
   kind: 'read',
   description:
     'Paginate append-only audit history with optional expenseId, activityType, inclusive UTC from/to dates, or precise recordedFrom/recordedTo timestamps. order=asc walks evolution; desc shows newest first. asOf selects a recorded-time cutoff; atActivityId selects an exact inclusive boundary. Reuse the returned atActivityId on every subsequent page with the same filters/order for a stable view. Includes snapshots, previousSnapshot, deletion markers and actor identity from authenticated web sessions or keys; legacy labels may be unverified. agentKeyId is shown for your own changes only. Uploaded bytes are pointers only. Explicit historical queries omit the current expense convenience field.',
@@ -232,6 +234,7 @@ export const listActivity = defineTool({
 
 export const exportGroup = defineTool({
   name: 'export_group',
+  title: 'Export group',
   kind: 'read',
   description:
     'Export the authorized group as CSV or JSON. Returns filename, contentType and complete UTF-8 content. JSON includes preserved audit history; deleted expenses are excluded from current expense rows. This read does not process recurrence.',

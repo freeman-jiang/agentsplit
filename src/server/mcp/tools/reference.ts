@@ -16,6 +16,7 @@ const FAIR_USE_TEXT = new Intl.ListFormat('en', { type: 'conjunction' }).format(
 
 export const getReferenceData = defineTool({
   name: 'get_reference_data',
+  title: 'Get reference data',
   kind: 'read',
   description:
     `Discover category IDs, supported currencies and decimal precision, split modes, recurrence rules, whether receipt uploads are enabled with their MIME/size limits, and the fair-use limits: ${FAIR_USE_TEXT}.`,

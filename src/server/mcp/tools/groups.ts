@@ -21,6 +21,7 @@ import { DateTime, DeletedParticipant, GroupFields, groupFields, GroupParticipan
 
 export const listGroups = defineTool({
   name: 'list_groups',
+  title: 'List groups',
   kind: 'read',
   description:
     'List named groups available to your user; ungrouped private contexts are excluded. Use list_all_expenses to discover both grouped and ungrouped expenses. Keys inherit the same memberships. Page with nextCursor while hasMore is true; optionally supply a subset of groupIds.',
@@ -68,6 +69,7 @@ const GroupWire = Schema.Struct({ ...GroupFields, participants: Schema.Array(Gro
 
 export const getGroup = defineTool({
   name: 'get_group',
+  title: 'Get group',
   kind: 'read',
   description:
     'Read group or private accounting-context details (context.kind and context.expenseId distinguish them), its revision, participant IDs, member roles, pending invitations (admins only), group/export links, and participant IDs referenced by expenses. group.deletedParticipants lists people an admin deleted, with deletedAt: expenses, balances and history may still name them, but do not add them to new expenses (a payment that settles their balance is allowed) or to update_group. access.participantId is your fixed identity (null means an admin must bind a legacy account). Each member is tied to one participant, but any member may record another participant as payer; authenticated authorship remains separate.',
@@ -153,6 +155,7 @@ const GroupInputFields = {
 
 export const createGroup = defineTool({
   name: 'create_group',
+  title: 'Create group',
   kind: 'write',
   destructive: false,
   description:
@@ -194,6 +197,7 @@ export const createGroup = defineTool({
 
 export const updateGroup = defineTool({
   name: 'update_group',
+  title: 'Update group',
   kind: 'write',
   description:
     'Admins only: edit group settings (including optional unique slug) or participants using a partial changes object and the current expectedRevision from get_group. Omitted fields stay unchanged. changes.participants is the full list of current participants (group.participants, never deletedParticipants): existing participant IDs preserve identities and may be renamed, and entries without IDs create participants. A participant left out is an error; use delete_participant to remove one. currencyCode must be a supported code.',
@@ -229,6 +233,7 @@ export const updateGroup = defineTool({
 
 export const deleteParticipant = defineTool({
   name: 'delete_participant',
+  title: 'Delete participant',
   kind: 'write',
   description:
     'Admins only: delete a participant from a named group with the current expectedRevision from get_group. Their membership ends and their open invitations are revoked. Their expenses, balances and history stay unchanged and keep naming them; get_group then lists them in group.deletedParticipants. You cannot delete yourself (leave with manage_group_access instead), and this cannot be undone.',
@@ -279,6 +284,7 @@ const AccessInput = Schema.Struct({
 
 export const manageGroupAccess = defineTool({
   name: 'manage_group_access',
+  title: 'Manage group access',
   kind: 'write',
   description: `Manage membership: join with an email-bound invitation shareUrl; leave with groupId. Admin actions: invite with groupId, email and participantId (an existing unclaimed participant) (returns a single-use URL valid for ${LIMITS.invitationDays} days; share it with the intended person), revoke_invitation with invitationId, remove_member with userId, set_role with userId and role=${ROLES.join('|')}. Read members, their fixed participantId, and pending invitations with get_group. For an unbound legacy member only, an admin can bind_member with userId, verified email and participantId. For a private ungrouped expense, renew_invitation with groupId and participantId atomically replaces its invitation, including an expired one; only its original email can be invited. For a new named-group participant, first call update_group preserving all existing participants, then invite the returned participantId. This returns a link and sends no email. joined is true only after a join. Identity bindings cannot be changed; removal retains the identity and history. The last admin cannot leave or be demoted. A group URL grants no access. Changes apply immediately to all user keys; ledger history is preserved. Pass idempotencyKey so retries never duplicate or revoke; secret invitation URLs are returned once and omitted on replay.`,
   input: AccessInput,
