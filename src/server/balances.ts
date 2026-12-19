@@ -158,11 +158,15 @@ type AccountRow = {
   totals: NetTotal[]
   unbound: string[]
   denied: string[]
+  duplicate: boolean
   foreign: string[]
 }
 
 /** Groups or contexts to include, each with an optional participant to inspect instead of the caller's own. */
 export type BalanceScope = ReadonlyArray<{ readonly groupId: string; readonly participantId?: string | undefined }>
+
+/** Refusal when a balance scope names the same group or private context more than once, even through different aliases. */
+export const DUPLICATE_SCOPE_GROUP = 'Choose each group or private context only once.'
 
 /**
  * The caller's own balance in every named group and private context with
@@ -171,12 +175,13 @@ export type BalanceScope = ReadonlyArray<{ readonly groupId: string; readonly pa
  *
  * A scope (MCP get_participant_balances) limits the groups and may name
  * another participant of a group. A group outside the caller's access fails
- * the whole read, as does a participant from another group.
+ * the whole read, as do duplicate resolved groups or a participant from
+ * another group.
  */
 export async function accountBalances(db: Db, data: { principal: Principal; scope?: BalanceScope }) {
   const scope = data.scope ? JSON.stringify(data.scope.map((s) => ({ ref: groupRef(s.groupId), participant_id: s.participantId ?? null }))) : null
   const result = await db.execute<{ result: AccountRow }>(sql`
-    WITH s AS (SELECT DISTINCT ${groupIdOf(sql`s.ref`)} AS group_id, s.participant_id FROM json_to_recordset(${scope ?? '[]'}::json) AS s(ref text, participant_id text)),
+    WITH s AS (SELECT ${groupIdOf(sql`s.ref`)} AS group_id, s.participant_id FROM json_to_recordset(${scope ?? '[]'}::json) AS s(ref text, participant_id text)),
     mine AS (
       SELECT m.group_id, ${scope ? sql`coalesce(s.participant_id, m.participant_id)` : sql`m.participant_id`} AS participant_id
       FROM ${myMemberships(data.principal.userId)} m ${scope ? sql`JOIN s ON s.group_id = m.group_id` : sql``}
@@ -189,12 +194,14 @@ export async function accountBalances(db: Db, data: { principal: Principal; scop
       'totals', ${totalsJson},
       'unbound', coalesce((SELECT json_agg(group_id) FROM mine WHERE participant_id IS NULL), '[]'),
       'denied', coalesce((SELECT json_agg(s.group_id) FROM s WHERE NOT EXISTS (SELECT 1 FROM mine WHERE mine.group_id = s.group_id)), '[]'),
+      'duplicate', ${scope ? sql`exists(SELECT 1 FROM mine GROUP BY group_id HAVING count(*) > 1)` : sql`false`},
       'foreign', coalesce((SELECT json_agg(s.group_id) FROM s WHERE s.participant_id IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.id = s.participant_id AND p.group_id = s.group_id)), '[]')
     ) AS result
   `)
-  const row = result.rows[0]?.result ?? { rows: [], totals: [], unbound: [], denied: [], foreign: [] }
+  const row = result.rows[0]?.result ?? { rows: [], totals: [], unbound: [], denied: [], duplicate: false, foreign: [] }
   if (row.denied.length) throw groupAccessDenied()
+  if (row.duplicate) throw new Invalid({ message: DUPLICATE_SCOPE_GROUP })
   if (row.foreign.length) throw new Invalid({ message: 'Participant does not belong to this group.', field: 'participantId' })
   return {
     balances: row.rows.map((r) => ({ ...r, amount: formatMinor({ amount: minor(BigInt(r.amount)), currency: r.currency }) })),
