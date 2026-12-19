@@ -12,7 +12,7 @@ import { createAuth } from '~/server/auth/auth'
 import type { Principal } from '~/server/core/access'
 import { makeDb, type Db } from '~/server/core/db'
 import { API_HEADERS, documentHeaders } from '~/server/headers'
-import { safeNextPath } from '~/shared/account'
+import { isSafeCallback, safeNextPath } from '~/shared/account'
 import { LIMITS } from '~/shared/limits'
 import { Forbidden, Invalid, NotFound } from '~/shared/api'
 import { BASE, SECRET, testSettings } from '../kit/config'
@@ -316,8 +316,27 @@ describe('sign-in destination', () => {
   it('keeps same-origin paths and refuses everything else', () => {
     expect(safeNextPath('/invite/abc?x=1#y')).toBe('/invite/abc?x=1#y')
     expect(safeNextPath('/our-flat/expenses')).toBe('/our-flat/expenses')
-    for (const bad of ['//evil.example', '/\\evil.example', '/\\/evil.example', 'https://evil.example', 'evil', '', '/\tx', '/sign-in?next=/x', null])
-      expect(safeNextPath(bad)).toBeNull()
+    for (const bad of [
+      '//evil.example',
+      '///evil.example',
+      '/.//evil.example',
+      '/%2e//evil.example',
+      '/a/..//evil.example',
+      '/\\evil.example',
+      '/\\/evil.example',
+      'https://evil.example',
+      'evil',
+      '',
+      '/\tx',
+      '/sign-in?next=/x',
+      null,
+    ])
+      expect(safeNextPath(bad), String(bad)).toBeNull()
+
+    expect(isSafeCallback('/invite/abc?x=1#y', BASE)).toBe(true)
+    expect(isSafeCallback(`${BASE}/invite/abc`, BASE)).toBe(true)
+    for (const bad of ['//evil.example', '///evil.example', '/.//evil.example', '/%2e//evil.example', '/a/..//evil.example', '/\\evil.example', 'https://evil.example/'])
+      expect(isSafeCallback(bad, BASE), bad).toBe(false)
   })
 
   it('is checked by the server too: Better Auth refuses a foreign callback', async () => {
@@ -339,7 +358,8 @@ describe('sign-in destination', () => {
     expect(google.host).toBe('accounts.google.com')
     // Better Auth's defaults repeat the configured scopes, as in v1; the set is what counts.
     expect([...new Set(google.searchParams.get('scope')?.split(' '))].sort()).toEqual(['email', 'openid', 'profile'])
-    for (const bad of ['/\\evil.example', '//evil.example', 'https://evil.example/']) expect({ bad, status: (await start(bad)).status }).toEqual({ bad, status: 403 })
+    for (const bad of ['/\\evil.example', '//evil.example', '///evil.example', '/.//evil.example', '/%2e//evil.example', '/a/..//evil.example', 'https://evil.example/'])
+      expect({ bad, status: (await start(bad)).status }).toEqual({ bad, status: 403 })
   })
 
   it('keeps the web client for the browser sign-in when the iPhone client is set too', async () => {
