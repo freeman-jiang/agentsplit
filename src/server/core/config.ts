@@ -66,6 +66,8 @@ export type AppSettings = AuthSettings & {
    * which the page's img-src then allows (receipt-routes.ts, headers.ts).
    */
   readonly receiptDownloads: { readonly mode: 'stream' } | { readonly mode: 'redirect'; readonly origin: string }
+  /** OPENAI_APPS_CHALLENGE: plain-text token served at /.well-known/openai-apps-challenge for OpenAI domain verification; unset, that path answers 404. */
+  readonly openaiAppsChallenge: string | undefined
 }
 
 export type ServerSettings = {
@@ -223,6 +225,7 @@ export function readSettings(env: Env): ServerSettings {
       maintenance: flag('AGENTSPLIT_MAINTENANCE'),
       // Path-style presigned URLs are on the endpoint's origin (s3.ts).
       receiptDownloads: downloads === 'redirect' ? { mode: 'redirect', origin: new URL(endpoint).origin } : { mode: 'stream' },
+      openaiAppsChallenge: optional('OPENAI_APPS_CHALLENGE'),
     },
     databaseUrl: required('DATABASE_URL'),
     poolSize: whole('DATABASE_POOL_SIZE', 10, 'connections'),

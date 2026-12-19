@@ -43,7 +43,16 @@ import { maintenanceResponse } from '../maintenance'
 import { handleMcp } from '../mcp/endpoint'
 import type { McpSettings } from '../mcp/server'
 import { withPerfHeaders } from '../perf'
-import { HEALTH_PATHS, LIVENESS_PATH, livenessResponse, readinessResponse, robotsTxt, sitemapXml } from '../public-pages'
+import {
+  HEALTH_PATHS,
+  LIVENESS_PATH,
+  OPENAI_APPS_CHALLENGE_PATH,
+  livenessResponse,
+  openaiAppsChallengeResponse,
+  readinessResponse,
+  robotsTxt,
+  sitemapXml,
+} from '../public-pages'
 import { downloadReceipt, downloadReceiptArchive, putUpload, uploadReceipt } from '../receipt-routes'
 import { removeStaleUploads } from '../receipt-uploads'
 import { materializeDue } from '../recurring'
@@ -254,6 +263,7 @@ export function createApp(platform: Platform) {
     // The server serves the protected-resource metadata itself: Better Auth's MCP plugin drops
     // offline_access from it, which left Claude Code without refresh tokens (docs/history/v2/OAUTH-CLAUDE-CODE.md).
     if (METADATA_PATHS.has(url.pathname)) return protectedResourceMetadata(request, baseUrl)
+    if (url.pathname === OPENAI_APPS_CHALLENGE_PATH) return openaiAppsChallengeResponse({ request, token: config.openaiAppsChallenge })
     // OAuth discovery: Better Auth serves the authorization-server metadata.
     if (url.pathname.startsWith(`${AUTH_PATH}/`) || url.pathname.startsWith('/.well-known/')) {
       if (!isAllowedAuthPathname(url.pathname)) return jsonError({ status: 404, message: 'Not found' })
