@@ -18,6 +18,12 @@ export default defineConfig(({ command }) => {
         routesDirectory: './src/client/routes',
         generatedRouteTree: './src/client/routeTree.gen.ts',
         autoCodeSplitting: true,
+        // Keep the `/` route shell and above-the-fold hero in the entry bundle so
+        // signed-out visitors render without a post-session chunk round trip; Dashboard
+        // and below-the-fold landing sections remain lazy-loaded from index.tsx.
+        codeSplittingOptions: {
+          splitBehavior: ({ routeId }) => (routeId === '/' ? [] : undefined),
+        },
       }),
       react(),
       tailwindcss(),

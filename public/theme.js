@@ -39,4 +39,21 @@
       apply()
     },
   }
+  // Start session.me while the app bundle downloads; rpc.ts reads the response once.
+  if (typeof fetch === 'function') {
+    window.agentsplitBootMe = fetch('/api/rpc', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      priority: 'high',
+      body: '[{"_tag":"Request","id":"0","tag":"session.me","payload":null,"headers":[]}]',
+    }).then(
+      function (response) {
+        return { response: response }
+      },
+      function (error) {
+        return { error: error }
+      },
+    )
+  }
 })()

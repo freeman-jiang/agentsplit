@@ -69,19 +69,19 @@ let timer: ReturnType<typeof setTimeout> | undefined
 /** Calls made within the same 5 ms share one HTTP request: one round trip per screen. */
 const BATCH_WINDOW_MS = 5
 
-async function flush() {
-  const batch = queue
-  queue = []
-  timer = undefined
-  let requestId: string | null = null
+// `error` is `unknown` because fetch() can reject with any thrown value.
+type BootMeOutcome = { readonly response: Response } | { readonly error: unknown }
+
+declare global {
+  interface Window {
+    agentsplitBootMe?: Promise<BootMeOutcome>
+  }
+}
+
+async function decodeBatch(data: { response: Response; batch: readonly Pending[] }) {
+  const { response, batch } = data
+  const requestId = response.headers.get(REQUEST_ID_RESPONSE_HEADER)
   try {
-    const response = await fetch(RPC_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(batch.map((p) => ({ _tag: 'Request', id: p.id, tag: p.tag, payload: p.payload, headers: [] }))),
-    })
-    requestId = response.headers.get(REQUEST_ID_RESPONSE_HEADER)
     if (!response.ok) throw new RpcFailure(`The server answered ${response.status}`, requestId)
     const messages = (await response.json()) as ExitMessage[]
     const byId = new Map(messages.filter((m) => m._tag === 'Exit').map((m) => [m.requestId, m.exit]))
@@ -95,8 +95,56 @@ async function flush() {
       }
     }
   } catch (error) {
-    for (const p of batch) p.reject(error instanceof RpcFailure ? error : new RpcFailure(error instanceof Error ? error.message : 'The request failed', requestId))
+    throw error instanceof RpcFailure ? error : new RpcFailure(error instanceof Error ? error.message : 'The request failed', requestId)
   }
+}
+
+// `error` is `unknown` because it comes from a caught rejection.
+function rejectBatch(data: { batch: readonly Pending[]; error: unknown }) {
+  const { batch, error } = data
+  const failure = error instanceof RpcFailure ? error : new RpcFailure(error instanceof Error ? error.message : 'The request failed', null)
+  for (const p of batch) p.reject(failure)
+}
+
+async function flush() {
+  const batch = queue
+  queue = []
+  timer = undefined
+  try {
+    const response = await fetch(RPC_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(batch.map((p) => ({ _tag: 'Request', id: p.id, tag: p.tag, payload: p.payload, headers: [] }))),
+    })
+    await decodeBatch({ response, batch })
+  } catch (error) {
+    rejectBatch({ batch, error })
+  }
+}
+
+/**
+ * Consumes the one-shot `session.me` request started by public/theme.js while
+ * the client bundle was downloading, or returns null when none is pending.
+ */
+export function consumeBootMe(): Promise<SuccessOf<'session.me'>> | null {
+  const boot = typeof window !== 'undefined' ? window.agentsplitBootMe : undefined
+  if (!boot) return null
+  delete window.agentsplitBootMe
+  return new Promise((resolve, reject: (error: RpcError) => void) => {
+    const pending: Pending = { id: '0', tag: 'session.me', payload: null, resolve: resolve as (value: unknown) => void, reject }
+    void boot.then(async (outcome) => {
+      if ('error' in outcome) {
+        rejectBatch({ batch: [pending], error: outcome.error })
+        return
+      }
+      try {
+        await decodeBatch({ response: outcome.response, batch: [pending] })
+      } catch (error) {
+        rejectBatch({ batch: [pending], error })
+      }
+    })
+  })
 }
 
 function call<T extends Tag>(tag: T, payload: PayloadOf<T>): Promise<SuccessOf<T>> {

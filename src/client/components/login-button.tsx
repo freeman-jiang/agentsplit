@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, useState, type ReactNode } from 'react'
-import { authCall, authClient } from '~/client/auth-client'
 import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from '~/client/in-app-browser'
 import { referenceQuery } from '~/client/queries/expenses'
 import { signInProvidersOf } from '~/shared/account'
@@ -138,20 +137,28 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
   async function start(provider: SignInProvider) {
     setPending(provider)
     setError('')
-    // Better Auth checks the callback on the server too: only this origin's paths pass.
-    const result = await authCall({
-      run: () =>
-        authClient.signIn.social({
-          provider,
-          callbackURL: props.callbackURL,
-          errorCallbackURL: props.errorCallbackURL,
-          ...(props.selectAccount ? { additionalParams: PROVIDERS[provider].selectAccount } : {}),
-        }),
-      refused: failed(provider),
-      failed: failed(provider),
-    })
-    if ('error' in result) {
-      setError(result.error)
+    try {
+      // Load the Better Auth client on demand so visitors do not download it before clicking sign-in.
+      const { authCall, authClient } = await import('~/client/auth-client')
+      // Better Auth checks the callback on the server too: only this origin's paths pass.
+      const result = await authCall({
+        run: () =>
+          authClient.signIn.social({
+            provider,
+            callbackURL: props.callbackURL,
+            errorCallbackURL: props.errorCallbackURL,
+            ...(props.selectAccount ? { additionalParams: PROVIDERS[provider].selectAccount } : {}),
+          }),
+        refused: failed(provider),
+        failed: failed(provider),
+      })
+      if ('error' in result) {
+        setError(result.error)
+        setPending(null)
+      }
+    } catch (cause) {
+      console.error('Could not load sign-in client', cause)
+      setError(failed(provider))
       setPending(null)
     }
   }
