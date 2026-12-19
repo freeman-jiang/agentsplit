@@ -7,12 +7,29 @@ import type { Db } from '~/server/core/db'
 
 const BASE = 'https://agentsplit.example'
 const TOKEN_URL = `${BASE}/api/auth/oauth2/token`
-// Token route handling never touches the database.
-const UNUSED_DB = {} as Db
 
-async function callTokenRoute(data: { request: Request; handle: (request: Request) => Promise<Response> }) {
+type StubTokenRow = { readonly value?: string; readonly expiresAt?: Date; readonly resources?: readonly string[] | null }
+
+function stubDb(data: { rows?: readonly StubTokenRow[]; onSelect?: () => void } = {}): Db {
+  const rows = data.rows ?? []
+  // Minimal Drizzle query-chain test double for unit tests without a PostgreSQL connection.
+  return {
+    select: () => {
+      data.onSelect?.()
+      return {
+        from: () => ({
+          where: () => ({
+            limit: async () => [...rows],
+          }),
+        }),
+      }
+    },
+  } as unknown as Db
+}
+
+async function callTokenRoute(data: { request: Request; handle: (request: Request) => Promise<Response>; db?: Db }) {
   return handleAuthRoute({
-    db: UNUSED_DB,
+    db: data.db ?? stubDb(),
     request: data.request,
     baseUrl: BASE,
     secret: 'test-only-secret-0123456789abcdef',
@@ -503,5 +520,92 @@ describe('OAuth token rejection logging', () => {
       hasRedirectUri: false,
       clientIdHost: null,
     })
+  })
+
+  it('logs hasResource: false from the original request when defaulting resource and strips stale content-length', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const originalBody = new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: 'https://agent.example/oauth/client',
+      code: 'unbound-auth-code',
+      code_verifier: 'pkce-verifier-value',
+    }).toString()
+    let forwardedBody = ''
+    let forwardedContentLength: string | null = 'not-checked'
+    let forwardedCustomHeader: string | null = null
+
+    const response = await callTokenRoute({
+      db: stubDb({
+        rows: [
+          {
+            value: JSON.stringify({
+              type: 'authorization_code',
+              query: { client_id: 'https://agent.example/oauth/client', scope: 'agentsplit:read' },
+              resource: [],
+            }),
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        ],
+      }),
+      request: new Request(TOKEN_URL, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded; charset=utf-8',
+          'content-length': String(originalBody.length),
+          'x-test-header': 'keep-me',
+        },
+        body: originalBody,
+      }),
+      handle: async (request) => {
+        forwardedBody = await request.text()
+        forwardedContentLength = request.headers.get('content-length')
+        forwardedCustomHeader = request.headers.get('x-test-header')
+        return Response.json({ error: 'invalid_grant', error_description: 'code verification failed' }, { status: 400 })
+      },
+    })
+
+    const forwardedParams = new URLSearchParams(forwardedBody)
+    expect(response.status).toBe(400)
+    expect(forwardedParams.get('resource')).toBe(`${BASE}/mcp`)
+    expect(forwardedParams.get('code')).toBe('unbound-auth-code')
+    expect(forwardedParams.get('code_verifier')).toBe('pkce-verifier-value')
+    expect(forwardedContentLength).toBeNull()
+    expect(forwardedCustomHeader).toBe('keep-me')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith('OAuth token request rejected', {
+      status: 400,
+      error: 'invalid_grant',
+      errorReason: 'pkce_failed',
+      grantType: 'authorization_code',
+      clientAuth: 'none',
+      hasClientId: true,
+      hasCodeVerifier: true,
+      hasResource: false,
+      hasRedirectUri: false,
+      clientIdHost: 'agent.example',
+    })
+  })
+
+  it('skips DB lookup and leaves explicit empty resource= untouched', async () => {
+    const onSelect = vi.fn()
+    const rawBody = 'grant_type=authorization_code&code=some-code&resource='
+    let receivedBody = ''
+
+    const response = await callTokenRoute({
+      db: stubDb({ onSelect }),
+      request: new Request(TOKEN_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: rawBody,
+      }),
+      handle: async (request) => {
+        receivedBody = await request.text()
+        return Response.json({ error: 'invalid_request' }, { status: 400 })
+      },
+    })
+
+    expect(response.status).toBe(400)
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(receivedBody).toBe(rawBody)
   })
 })

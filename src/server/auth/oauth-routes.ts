@@ -5,12 +5,16 @@
 // - Deleting a consent revokes the user's connections for that client (P-MCP-138).
 // - UserInfo applies the MCP endpoint's connection, consent and verified-user checks (P-MCP-139).
 // - Rejected token requests log non-secret diagnostic metadata without altering the response.
+// - Form-encoded token requests that omit `resource` default to the canonical MCP resource when
+//   the authorization code or refresh token has no bound resource, preventing opaque access tokens.
 import { and, eq } from 'drizzle-orm'
 import { Result, Schema } from 'effect'
 import * as authSchema from '../../../db/schema/auth'
 import { AUTH_PATH } from '../../shared/paths'
 import type { Db } from '../core/db'
+import { sha256Base64url } from '../core/ids'
 import { oauthRefusal } from './authenticate'
+import { mcpResource } from './constants'
 import { verifyOAuthRequest } from './oauth'
 import { refreshTokenOf, revokeOAuthConnection, tombstoneRevokedRefresh } from './oauth-connections'
 import { requestSession } from './session'
@@ -198,20 +202,38 @@ async function cloneBodyText(source: Request | Response): Promise<string | null>
   }
 }
 
-/** Parses a JSON object body safely; returns null for malformed JSON or non-object values. */
 // Untyped JSON boundary values are narrowed field by field before use.
+function asJsonObject(value: unknown): Readonly<Record<string, unknown>> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  return value as Readonly<Record<string, unknown>>
+}
+
+/** Parses a JSON object body safely; returns null for malformed JSON or non-object values. */
 function parseJsonObject(text: string): Readonly<Record<string, unknown>> | null {
   try {
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-    return parsed as Readonly<Record<string, unknown>>
+    return asJsonObject(JSON.parse(text))
   } catch {
     return null
   }
 }
 
-// Boundary values from JSON error payloads are narrowed individually before mapping to allowlists.
+// Boundary values from JSON payloads are narrowed individually before use.
 const nonEmptyString = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null)
+
+const mediaTypeOf = (contentType: string) => contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+
+// Boundary values from Better Auth's verification JSON are narrowed before inspecting resources.
+function hasBoundResource(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.some((item) => typeof item === 'string' && item.trim().length > 0)
+  return false
+}
+
+function singleNonEmptyParam(data: { params: URLSearchParams; key: string }): string | null {
+  const values = data.params.getAll(data.key)
+  const value = values.length === 1 ? values[0] : undefined
+  return value && value.length > 0 ? value : null
+}
 
 function parseFormTokenFields(text: string): TokenBodyFields {
   const params = new URLSearchParams(text)
@@ -230,7 +252,7 @@ function parseFormTokenFields(text: string): TokenBodyFields {
 
 function parseTokenBodyFields(data: { contentType: string; text: string }): TokenBodyFields {
   if (data.text.length === 0) return EMPTY_TOKEN_FIELDS
-  const mediaType = data.contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  const mediaType = mediaTypeOf(data.contentType)
   if (mediaType === 'application/x-www-form-urlencoded' || mediaType === '') return parseFormTokenFields(data.text)
   return EMPTY_TOKEN_FIELDS
 }
@@ -276,18 +298,68 @@ function clientAuthOf(data: { request: Request; fields: TokenBodyFields }): Toke
 }
 
 /** Extracts non-secret diagnostic metadata from a POST /oauth2/token request before Better Auth consumes it. */
-async function tokenRequestMeta(request: Request): Promise<TokenRequestMeta> {
-  const text = await cloneBodyText(request)
-  const fields = text === null ? EMPTY_TOKEN_FIELDS : parseTokenBodyFields({ contentType: request.headers.get('content-type') ?? '', text })
+function tokenRequestMeta(data: { request: Request; text: string | null }): TokenRequestMeta {
+  const fields = data.text === null ? EMPTY_TOKEN_FIELDS : parseTokenBodyFields({ contentType: data.request.headers.get('content-type') ?? '', text: data.text })
   return {
     grantType: safeGrantType(fields.grantType),
-    clientAuth: clientAuthOf({ request, fields }),
+    clientAuth: clientAuthOf({ request: data.request, fields }),
     hasClientId: fields.clientId !== null,
     hasCodeVerifier: fields.hasCodeVerifier,
     hasResource: fields.hasResource,
     hasRedirectUri: fields.hasRedirectUri,
     clientIdHost: safeClientIdHost(fields.clientId),
   }
+}
+
+/**
+ * True when an authorization code or refresh token has no bound RFC 8707 resource,
+ * so Better Auth would mint an opaque access token instead of a signed JWT.
+ */
+async function needsDefaultMcpResource(data: { db: Db; params: URLSearchParams }): Promise<boolean> {
+  const grantType = singleNonEmptyParam({ params: data.params, key: 'grant_type' })
+  if (grantType === 'authorization_code') {
+    const code = singleNonEmptyParam({ params: data.params, key: 'code' })
+    if (!code) return false
+    const [row] = await data.db
+      .select({ value: authSchema.verification.value, expiresAt: authSchema.verification.expiresAt })
+      .from(authSchema.verification)
+      .where(eq(authSchema.verification.identifier, sha256Base64url(code)))
+      .limit(1)
+    if (!row || row.expiresAt.getTime() < Date.now()) return false
+    const parsed = parseJsonObject(row.value)
+    if (!parsed || parsed['type'] !== 'authorization_code') return false
+    const query = asJsonObject(parsed['query'])
+    if (!query) return false
+    return !hasBoundResource(parsed['resource']) && !hasBoundResource(query['resource'])
+  }
+  if (grantType === 'refresh_token') {
+    const refreshToken = singleNonEmptyParam({ params: data.params, key: 'refresh_token' })
+    if (!refreshToken) return false
+    const [row] = await data.db
+      .select({ resources: authSchema.oauthRefreshToken.resources })
+      .from(authSchema.oauthRefreshToken)
+      .where(eq(authSchema.oauthRefreshToken.token, sha256Base64url(refreshToken)))
+      .limit(1)
+    return Boolean(row && (!row.resources || row.resources.length === 0))
+  }
+  return false
+}
+
+/**
+ * Supplies the canonical MCP resource when a form-encoded token request omits `resource`
+ * and the underlying authorization code or refresh token has no bound resource either.
+ */
+async function withDefaultMcpResource(data: { db: Db; request: Request; bodyText: string | null; baseUrl: string }): Promise<Request> {
+  if (data.bodyText === null || data.bodyText.length === 0) return data.request
+  if (mediaTypeOf(data.request.headers.get('content-type') ?? '') !== 'application/x-www-form-urlencoded') return data.request
+  const params = new URLSearchParams(data.bodyText)
+  // Explicit empty resource= is malformed; leave it untouched so Better Auth rejects it.
+  if (params.has('resource')) return data.request
+  if (!(await needsDefaultMcpResource({ db: data.db, params }))) return data.request
+  params.set('resource', mcpResource(data.baseUrl))
+  const headers = new Headers(data.request.headers)
+  headers.delete('content-length')
+  return new Request(data.request.url, { method: data.request.method, headers, body: params.toString() })
 }
 
 /** Maps a rejected token response to allowlisted RFC 6749 error and reason labels without altering the response. */
@@ -339,10 +411,14 @@ export async function handleAuthRoute(data: {
     const result = await verifyOAuthRequest(db, { request, baseUrl: data.baseUrl, dpop: false })
     if (result.kind !== 'ok') return oauthRefusal({ result, baseUrl: data.baseUrl })
   }
-  const tokenMeta = request.method === 'POST' && path === TOKEN_ROUTE_PATH ? await tokenRequestMeta(request) : null
+  const isTokenPost = request.method === 'POST' && path === TOKEN_ROUTE_PATH
+  const tokenBodyText = isTokenPost ? await cloneBodyText(request) : null
+  // Compute diagnostic metadata from the original request so hasResource reflects what the caller sent.
+  const tokenMeta = isTokenPost ? tokenRequestMeta({ request, text: tokenBodyText }) : null
+  const handledRequest = isTokenPost ? await withDefaultMcpResource({ db, request, bodyText: tokenBodyText, baseUrl: data.baseUrl }) : request
   const owner = request.method === 'POST' && path.endsWith('/oauth2/delete-consent') ? await consentOwner(db, { request, secret: data.secret, baseUrl: data.baseUrl }) : null
   const refresh = request.method === 'POST' && path.endsWith('/oauth2/revoke') ? await refreshTokenOf(db, request) : null
-  const response = await data.handle(request)
+  const response = await data.handle(handledRequest)
   if (!response.ok) {
     if (tokenMeta) {
       const { error, errorReason } = await tokenErrorDetails(response)
