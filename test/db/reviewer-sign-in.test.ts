@@ -358,14 +358,22 @@ describe('seeding, authentication, rate limits, body cap, and blast-radius conta
           }),
         }),
       )
-      expect(httpsRes.status).toBe(303)
-      expect(httpsRes.headers.get('location')).toBe('/api/auth/oauth2/authorize?client_id=test&state=xyz')
+      expect(httpsRes.status).toBe(200)
+      expect(httpsRes.headers.get('location')).toBeNull()
+      expect(httpsRes.headers.get('content-type')).toBe('text/html; charset=utf-8')
       expect(httpsRes.headers.get('cache-control')).toBe('no-store')
+      expect(httpsRes.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      expect(httpsRes.headers.get('content-security-policy')).toContain("form-action 'self'")
+      expect(httpsRes.headers.get('content-security-policy')).toContain("script-src 'self'")
       const httpsCookie = httpsRes.headers.getSetCookie()[0] ?? ''
       expect(httpsCookie).toContain('__Secure-better-auth.session_token=')
       expect(httpsCookie).toContain('HttpOnly')
       expect(httpsCookie).toContain('Secure')
       expect(httpsCookie).toContain('SameSite=Lax')
+      const httpsHtml = await httpsRes.text()
+      expect(httpsHtml).toContain('<meta http-equiv="refresh" content="0;url=/api/auth/oauth2/authorize?client_id=test&amp;state=xyz">')
+      expect(httpsHtml).toContain('<a href="/api/auth/oauth2/authorize?client_id=test&amp;state=xyz">Continue</a>')
+      expect(httpsHtml).not.toContain('<script')
 
       // Test form POST with unsafe next falls back to '/'.
       const app = appWith(REVIEWER_CONFIG)
@@ -493,6 +501,91 @@ describe('seeding, authentication, rate limits, body cap, and blast-radius conta
       // Audit log recorded success without leaking credentials.
       expect(JSON.stringify(info.mock.calls)).toContain('Reviewer sign-in succeeded')
       expect(JSON.stringify(info.mock.calls)).not.toContain(REVIEWER_PASSWORD)
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it('uses 200 HTML meta-refresh only for HTML OAuth authorize continuations and keeps 303/JSON for other responses', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      const app = appWith(REVIEWER_CONFIG)
+
+      // Ordinary HTML form redirect (next=/) keeps 303 See Other.
+      const rootRes = await app.fetch(
+        new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', origin: BASE, 'x-forwarded-for': '203.0.113.35' },
+          body: new URLSearchParams({
+            email: REVIEWER_EMAIL,
+            password: REVIEWER_PASSWORD,
+            next: '/',
+          }),
+        }),
+      )
+      expect(rootRes.status).toBe(303)
+      expect(rootRes.headers.get('location')).toBe('/')
+      expect(rootRes.headers.get('cache-control')).toBe('no-store')
+      expect(cookiePairOf(rootRes)).toContain('better-auth.session_token=')
+
+      // Bare /api/auth/oauth2/authorize (without query string) also uses 200 HTML handoff.
+      const bareOAuthRes = await app.fetch(
+        new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', origin: BASE, 'x-forwarded-for': '203.0.113.35' },
+          body: new URLSearchParams({
+            email: REVIEWER_EMAIL,
+            password: REVIEWER_PASSWORD,
+            next: '/api/auth/oauth2/authorize',
+          }),
+        }),
+      )
+      expect(bareOAuthRes.status).toBe(200)
+      expect(bareOAuthRes.headers.get('content-type')).toBe('text/html; charset=utf-8')
+      expect(bareOAuthRes.headers.get('cache-control')).toBe('no-store')
+      expect(bareOAuthRes.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      expect(cookiePairOf(bareOAuthRes)).toContain('better-auth.session_token=')
+      const bareHtml = await bareOAuthRes.text()
+      expect(bareHtml).toContain('<meta http-equiv="refresh" content="0;url=/api/auth/oauth2/authorize">')
+      expect(bareHtml).toContain('<a href="/api/auth/oauth2/authorize">Continue</a>')
+
+      // Special query characters (&, =, %2F, +, ;) survive intact and HTML attribute breakout is impossible.
+      const specialNext = '/api/auth/oauth2/authorize?client_id=c1&redirect_uri=https%3A%2F%2Fchatgpt.example%2Fcb&scope=openid+profile&state=a;b&bad="><script>'
+      const specialRes = await app.fetch(
+        new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded', origin: BASE, 'x-forwarded-for': '203.0.113.35' },
+          body: new URLSearchParams({
+            email: REVIEWER_EMAIL,
+            password: REVIEWER_PASSWORD,
+            next: specialNext,
+          }),
+        }),
+      )
+      expect(specialRes.status).toBe(200)
+      const specialHtml = await specialRes.text()
+      const expectedEscaped =
+        '/api/auth/oauth2/authorize?client_id=c1&amp;redirect_uri=https%3A%2F%2Fchatgpt.example%2Fcb&amp;scope=openid+profile&amp;state=a;b&amp;bad=%22%3E%3Cscript%3E'
+      expect(specialHtml).toContain(`<meta http-equiv="refresh" content="0;url=${expectedEscaped}">`)
+      expect(specialHtml).toContain(`<a href="${expectedEscaped}">Continue</a>`)
+      expect(specialHtml).not.toContain('<script')
+
+      // JSON POST stays JSON even when next targets /api/auth/oauth2/authorize.
+      const jsonRes = await app.fetch(
+        new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': '203.0.113.35' },
+          body: JSON.stringify({
+            email: REVIEWER_EMAIL,
+            password: REVIEWER_PASSWORD,
+            next: '/api/auth/oauth2/authorize?client_id=test&state=xyz',
+          }),
+        }),
+      )
+      expect(jsonRes.status).toBe(200)
+      expect(jsonRes.headers.get('content-type')).toContain('application/json')
+      expect(cookiePairOf(jsonRes)).toContain('better-auth.session_token=')
+      expect(await jsonRes.json()).toEqual({ ok: true, redirectTo: '/api/auth/oauth2/authorize?client_id=test&state=xyz' })
     } finally {
       info.mockRestore()
     }

@@ -4,6 +4,7 @@
 import { serializeSignedCookie } from 'better-call'
 import { sql } from 'drizzle-orm'
 import { safeNextPath } from '../../shared/account'
+import { AUTH_PATH } from '../../shared/paths'
 import type { Db } from '../core/db'
 import { jsonError, noStore } from '../core/errors'
 import {
@@ -25,6 +26,7 @@ export const REVIEWER_GLOBAL_LIMIT = 20
 
 const RATE_KEY_PREFIX = 'reviewer-sign-in:'
 const GLOBAL_RATE_KEY = `${RATE_KEY_PREFIX}global`
+const OAUTH_AUTHORIZE_PATH = `${AUTH_PATH}/oauth2/authorize`
 const GENERIC_AUTH_ERROR = 'Invalid email or password'
 const RATE_LIMIT_ERROR = 'Too many sign-in attempts. Try again later.'
 const IP_PATTERN = /^[a-f0-9.:]{1,64}$/i
@@ -115,8 +117,12 @@ export function reviewerNextFromUrl(url: URL): string {
   if (explicit !== null) return safeReviewerNext(explicit)
   // If a reviewer replaces /sign-in with /reviewer-sign-in on Better Auth's OAuth redirect,
   // continue straight back into /api/auth/oauth2/authorize with the signed query.
-  if (url.searchParams.has('sig') && url.searchParams.has('client_id')) return safeReviewerNext(`/api/auth/oauth2/authorize${url.search}`)
+  if (url.searchParams.has('sig') && url.searchParams.has('client_id')) return safeReviewerNext(`${OAUTH_AUTHORIZE_PATH}${url.search}`)
   return '/'
+}
+
+function isOAuthAuthorizePath(path: string): boolean {
+  return path === OAUTH_AUTHORIZE_PATH || path.startsWith(`${OAUTH_AUTHORIZE_PATH}?`)
 }
 
 function escapeHtml(text: string): string {
@@ -270,6 +276,88 @@ export function renderReviewerSignInPage(data: {
   return new Response(html, { status: data.status ?? 200, headers })
 }
 
+/**
+ * Renders a 200 HTML handoff page that breaks the POST form redirect chain
+ * before continuing to `/api/auth/oauth2/authorize`. Chromium enforces
+ * `form-action 'self'` across 3xx redirects from a form submission, which
+ * blocks Better Auth's cross-origin redirect to an external OAuth `redirect_uri`.
+ */
+function renderReviewerOAuthContinuePage(data: { nextPath: string; setCookie: string }): Response {
+  const safeHref = escapeHtml(data.nextPath)
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="refresh" content="0;url=${safeHref}">
+<title>Continuing sign-in · AgentSplit</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.5;
+    background: Canvas;
+    color: CanvasText;
+  }
+  main {
+    max-width: 26rem;
+    margin: 4rem auto;
+    padding: 0 1.25rem;
+  }
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: 1.75rem;
+    line-height: 1.2;
+  }
+  p.note {
+    margin: 0 0 1.5rem;
+    color: GrayText;
+    font-size: 0.9375rem;
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.75rem 1rem;
+    font: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 0.5rem;
+    border: 1px solid transparent;
+    background: ButtonText;
+    color: ButtonFace;
+  }
+  a:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Continuing sign-in</h1>
+  <p class="note">Redirecting to complete authorization.</p>
+  <a href="${safeHref}">Continue</a>
+</main>
+</body>
+</html>`
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Set-Cookie': data.setCookie,
+    },
+  })
+}
+
 type ParsedPayload =
   | { readonly ok: true; readonly wantsHtml: boolean; readonly email: string; readonly password: string; readonly nextPath: string }
   | { readonly ok: false; readonly wantsHtml: boolean; readonly nextPath: string }
@@ -413,6 +501,9 @@ export async function handleReviewerSignInPost(data: {
   console.info('Reviewer sign-in succeeded', { ip, userId: REVIEWER_USER_ID })
 
   if (parsed.wantsHtml) {
+    if (isOAuthAuthorizePath(parsed.nextPath)) {
+      return renderReviewerOAuthContinuePage({ nextPath: parsed.nextPath, setCookie })
+    }
     return new Response(null, {
       status: 303,
       headers: {
