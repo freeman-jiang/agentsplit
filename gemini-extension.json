@@ -1,0 +1,11 @@
+{
+  "name": "agentsplit",
+  "version": "2.0.0",
+  "description": "Split expenses using your agent. Free, open-source group ledger with multi-currency balances.",
+  "mcpServers": {
+    "agentsplit": {
+      "url": "https://agentsplit.net/mcp",
+      "type": "http"
+    }
+  }
+}
