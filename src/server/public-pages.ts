@@ -1,7 +1,7 @@
 // The public answers that need no session: robots.txt, the sitemap, and the health checks.
 import { SITEMAP_PATH } from '../shared/paths'
 
-const TEXT = { 'Cache-Control': 'no-cache' }
+const TEXT = { 'Cache-Control': 'public, max-age=0, s-maxage=300, stale-while-revalidate=60' }
 
 /**
  * Only public pages are crawlable. Group pages live at top-level slugs, which

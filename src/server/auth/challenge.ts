@@ -46,7 +46,7 @@ export function protectedResourceMetadata(request: Request, baseUrl: string): Re
     dpop_signing_alg_values_supported: [...DPOP_ALGORITHMS],
     scopes_supported: [...CHALLENGE_SCOPES],
   })
-  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=15, stale-while-revalidate=15, stale-if-error=86400' }
+  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400' }
   return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers })
 }
 

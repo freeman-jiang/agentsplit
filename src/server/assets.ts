@@ -1,12 +1,12 @@
 // The client build (dist/client), served from memory. Vite's hashed files
 // under /assets/ never change, so browsers keep them for a year. Every other
 // file, and the SPA page, is revalidated on each load with its ETag, so a
-// deploy reaches every browser at once. scripts/build-server.ts writes the
-// .br and .gz copies beside each text file.
+// deploy reaches every browser at once without chunk-version skew.
+// scripts/build-server.ts writes the .br and .gz copies beside each text file.
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { accepts } from './compression'
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -67,7 +67,21 @@ export function loadAssets(data: { dir: string; baseUrl: string }): ReadonlyMap<
     if (name === 'index.html') {
       // The page changes here, so its build-time copies are stale: compress it again.
       bytes = new TextEncoder().encode(withShareUrls({ html: new TextDecoder().decode(bytes), baseUrl: data.baseUrl }))
-      variants.push({ bytes: new Uint8Array(brotliCompressSync(bytes)), encoding: 'br' }, { bytes: new Uint8Array(gzipSync(bytes)), encoding: 'gzip' })
+      variants.push(
+        {
+          bytes: new Uint8Array(
+            brotliCompressSync(bytes, {
+              params: {
+                [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+                [constants.BROTLI_PARAM_QUALITY]: 11,
+                [constants.BROTLI_PARAM_SIZE_HINT]: bytes.byteLength,
+              },
+            }),
+          ),
+          encoding: 'br',
+        },
+        { bytes: new Uint8Array(gzipSync(bytes, { level: 9 })), encoding: 'gzip' },
+      )
     } else {
       if (present.has(`${file}.br`)) variants.push({ bytes: new Uint8Array(readFileSync(`${file}.br`)), encoding: 'br' })
       if (present.has(`${file}.gz`)) variants.push({ bytes: new Uint8Array(readFileSync(`${file}.gz`)), encoding: 'gzip' })

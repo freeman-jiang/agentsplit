@@ -2,6 +2,8 @@
 // (server.ts). A missing or malformed setting stops the server with its name.
 // DEPLOYMENT.md lists them.
 import { createPrivateKey } from 'node:crypto'
+import { EMAIL, normalizeEmail } from '../../shared/groups'
+import { parseReviewerPasswordHash, type ReviewerLoginSettings } from './reviewer'
 
 /** What sign-in and Better Auth need (auth/auth.ts). */
 export type AuthSettings = {
@@ -68,6 +70,11 @@ export type AppSettings = AuthSettings & {
   readonly receiptDownloads: { readonly mode: 'stream' } | { readonly mode: 'redirect'; readonly origin: string }
   /** OPENAI_APPS_CHALLENGE: plain-text token served at /.well-known/openai-apps-challenge for OpenAI domain verification; unset, that path answers 404. */
   readonly openaiAppsChallenge: string | undefined
+  /**
+   * REVIEWER_LOGIN_EMAIL and REVIEWER_LOGIN_PASSWORD_HASH: off-by-default
+   * directory review sign-in. Undefined unless both variables are set and valid.
+   */
+  readonly reviewerLogin: ReviewerLoginSettings | undefined
 }
 
 export type ServerSettings = {
@@ -145,6 +152,28 @@ function readApple(optional: (name: string) => string | undefined): AppleSetting
 const optionalIn = (env: Env) => (name: string) => env[name]?.trim() || undefined
 
 /**
+ * Reads the off-by-default reviewer login settings. Fails closed to undefined
+ * when either variable is unset or malformed so both reviewer routes return 404.
+ * Never logs the email or password hash.
+ */
+function readReviewerLogin(optional: (name: string) => string | undefined): ReviewerLoginSettings | undefined {
+  const rawEmail = optional('REVIEWER_LOGIN_EMAIL')
+  const rawHash = optional('REVIEWER_LOGIN_PASSWORD_HASH')
+  if (rawEmail === undefined && rawHash === undefined) return undefined
+  if (rawEmail === undefined || rawHash === undefined) {
+    console.warn('Reviewer sign-in disabled: set both REVIEWER_LOGIN_EMAIL and REVIEWER_LOGIN_PASSWORD_HASH, or unset both.')
+    return undefined
+  }
+  const email = normalizeEmail(rawEmail)
+  const passwordHash = parseReviewerPasswordHash(rawHash)
+  if (!EMAIL.test(email) || passwordHash === null) {
+    console.warn('Reviewer sign-in disabled: REVIEWER_LOGIN_EMAIL or REVIEWER_LOGIN_PASSWORD_HASH is malformed.')
+    return undefined
+  }
+  return { email, passwordHash }
+}
+
+/**
  * Checks BETTER_AUTH_SECRET for the server and the operator commands alike.
  * Better Auth would encrypt with BETTER_AUTH_SECRETS instead, and the app's own
  * token code (stored-tokens.ts) uses BETTER_AUTH_SECRET.
@@ -165,6 +194,7 @@ export function readOperatorSettings(env: Env): {
   readonly secret: string | undefined
   readonly apple: AppleSettings | undefined
   readonly s3: ServerSettings['s3'] | undefined
+  readonly reviewerLoginEmail: string | undefined
 } {
   const optional = optionalIn(env)
   const apple = readApple(optional)
@@ -183,7 +213,9 @@ export function readOperatorSettings(env: Env): {
           secretAccessKey,
         }
       : undefined
-  return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple, s3 }
+  const rawReviewerEmail = optional('REVIEWER_LOGIN_EMAIL')
+  const reviewerLoginEmail = rawReviewerEmail && EMAIL.test(normalizeEmail(rawReviewerEmail)) ? normalizeEmail(rawReviewerEmail) : undefined
+  return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple, s3, reviewerLoginEmail }
 }
 
 /** The settings in `env`. Throws on the first missing or malformed one. */
@@ -226,6 +258,7 @@ export function readSettings(env: Env): ServerSettings {
       // Path-style presigned URLs are on the endpoint's origin (s3.ts).
       receiptDownloads: downloads === 'redirect' ? { mode: 'redirect', origin: new URL(endpoint).origin } : { mode: 'stream' },
       openaiAppsChallenge: optional('OPENAI_APPS_CHALLENGE'),
+      reviewerLogin: readReviewerLogin(optional),
     },
     databaseUrl: required('DATABASE_URL'),
     poolSize: whole('DATABASE_POOL_SIZE', 10, 'connections'),

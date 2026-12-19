@@ -10,7 +10,7 @@ export type HostConfig = {
   readonly postgresql: Readonly<Record<string, string | number | boolean | null>>
   readonly postgresqlVersion: string
   readonly poolSize: number
-  readonly serverMemoryHigh: string
+  readonly serverMemoryHigh: string | null
   readonly serverMemoryMax: string
   readonly postgresqlMemoryHigh: string
   readonly postgresqlMemoryMax: string
@@ -29,7 +29,7 @@ const APPLY = `c: {
   postgresql = c.services.postgresql.settings;
   postgresqlVersion = c.services.postgresql.package.version;
   poolSize = c.services.agentsplit.databasePoolSize;
-  serverMemoryHigh = c.services.agentsplit.memoryHigh;
+  serverMemoryHigh = c.systemd.services.agentsplit.serviceConfig.MemoryHigh or null;
   serverMemoryMax = c.services.agentsplit.memoryMax;
   postgresqlMemoryHigh = c.systemd.services.postgresql.serviceConfig.MemoryHigh;
   postgresqlMemoryMax = c.systemd.services.postgresql.serviceConfig.MemoryMax;

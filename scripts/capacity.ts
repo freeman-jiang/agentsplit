@@ -566,14 +566,24 @@ try {
   const failed = all.filter((e) => e.status >= 400 && !(e.label === 'mcp GET' && e.status === 405))
   if (failed.length) throw new Error(`${failed.length} requests failed: ${failed.slice(0, 5).map((e) => `${e.label} ${e.status}`).join(', ')}`)
   const labels = [...new Set(all.map((e) => e.label))].sort()
-  say('Each request at the origin (Accept-Encoding: gzip; bytes include the status line and headers):')
+  say('Each request at the origin (Accept-Encoding: br, gzip; bytes include the status line and headers):')
   say(
     table(
-      ['Request', 'Count', 'Status', 'Headers B', 'Body B', 'Unzipped B', 'Gzip', 'p50 ms'],
+      ['Request', 'Count', 'Status', 'Headers B', 'Body B', 'Decoded B', 'Enc', 'p50 ms'],
       labels.map((label) => {
         const of = all.filter((e) => e.label === label)
         const mean = (f: (e: Exchange) => number) => of.reduce((s, e) => s + f(e), 0) / of.length
         const times = of.map((e) => e.milliseconds).sort((a, b) => a - b)
+        const brCount = of.filter((e) => e.encoding === 'br').length
+        const gzCount = of.filter((e) => e.encoding === 'gzip').length
+        const enc =
+          brCount > 0 && gzCount === 0
+            ? `br ${Math.round((brCount / of.length) * 100)}%`
+            : gzCount > 0 && brCount === 0
+              ? `gz ${Math.round((gzCount / of.length) * 100)}%`
+              : brCount + gzCount > 0
+                ? `${Math.round(((brCount + gzCount) / of.length) * 100)}%`
+                : '0%'
         return [
           label.length > 60 ? `${label.slice(0, 57)}...` : label,
           String(of.length),
@@ -581,7 +591,7 @@ try {
           fixed(mean((e) => e.headerBytes), 0),
           fixed(mean((e) => e.bodyBytes), 0),
           fixed(mean((e) => e.decodedBytes), 0),
-          `${Math.round((of.filter((e) => e.gzipped).length / of.length) * 100)}%`,
+          enc,
           fixed(times[Math.floor(times.length / 2)] ?? 0, 0),
         ]
       }),
@@ -696,7 +706,7 @@ try {
   else say('Backups: none counted (the default). Pass the host schedule to count them: --backup-pulls 30 --dumps-kept 72 --dumps-per-month 720.')
   say(`Paid data out at $${price}/GB above ${flag('free-egress-gb')} GB: $${fixed(cost(10_000), 2)}/month for 10,000 people, $${fixed(cost(100_000), 2)}/month for 100,000.`)
   say(
-    `Memory at ${concurrency} parallel clients: Bun peak RSS ${mb(peakServer)} (MemoryHigh ${host.serverMemoryHigh}, MemoryMax ${host.serverMemoryMax}); PostgreSQL peak Pss ${mb(peakPostgres)} (MemoryHigh ${host.postgresqlMemoryHigh}, MemoryMax ${host.postgresqlMemoryMax}); ${flag('memory-mb')} MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.`,
+    `Memory at ${concurrency} parallel clients: Bun peak RSS ${mb(peakServer)} (${host.serverMemoryHigh ? `MemoryHigh ${host.serverMemoryHigh}, ` : ''}MemoryMax ${host.serverMemoryMax}); PostgreSQL peak Pss ${mb(peakPostgres)} (MemoryHigh ${host.postgresqlMemoryHigh}, MemoryMax ${host.postgresqlMemoryMax}); ${flag('memory-mb')} MB in the VM. JavaScriptCore sizes its heap from this machine's memory, so the server's peak here does not predict its peak on the target.`,
   )
   say(`Rate limits: every person stayed under ${LIMITS.writesPerMinute} writes/min, ${LIMITS.mcpRequestsPerMinute} MCP requests/min and ${LIMITS.apiKeyRequestsPerMinute} requests/min per API key; a 429 stops the run.`)
   say(`Not counted: cloudflared's and Tailscale's CPU and keepalive traffic, the kernel, and journald.`)

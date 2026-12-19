@@ -23,6 +23,6 @@ export default defineConfig(({ command }) => {
       tailwindcss(),
     ],
     build: { outDir: 'dist/client', emptyOutDir: true },
-    server: { proxy: Object.fromEntries(SERVER_PATHS.map((path) => [path, { target: api, xfwd: true }])) },
+    server: { proxy: Object.fromEntries([...SERVER_PATHS, '/reviewer-sign-in'].map((path) => [path, { target: api, xfwd: true }])) },
   }
 })

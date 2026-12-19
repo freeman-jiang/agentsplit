@@ -2,10 +2,11 @@
 // and notifications/initialized. An agent session sends all three before its
 // first tool call, and tools/list is about 90 KB of JSON. The SDK answers the
 // first request with a given message; later requests with the same message and
-// headers get the stored answer with their own JSON-RPC ID, and the gzip of
-// its unchanging part is made once (compression.ts). The endpoint's checks
-// (host, authentication, the rate limit, the protocol header) run before this.
-import { accepts, gzipEligible, gzipWithTail } from '../compression'
+// headers get the stored answer with their own JSON-RPC ID, and the Brotli and
+// gzip encodings of its unchanging part are made once (compression.ts). The
+// endpoint's checks (host, authentication, the rate limit, the protocol header)
+// run before this.
+import { brotliWithTail, compressionEligible, ENCODING_HEADER_OVERHEAD, gzipWithTail, preferredEncoding } from '../compression'
 
 /** The methods whose answer depends on the message and its headers only, never on the caller or the data. */
 const STATIC_METHODS: ReadonlySet<string> = new Set(['initialize', 'tools/list', 'notifications/initialized'])
@@ -14,7 +15,7 @@ const STATIC_METHODS: ReadonlySet<string> = new Set(['initialize', 'tools/list',
 const KEY_HEADERS = ['accept', 'content-type', 'mcp-protocol-version', 'mcp-method', 'mcp-name'] as const
 
 /** At most this many stored answers: one per client version and protocol, so a caller cannot grow the store without limit. */
-const MAX_ANSWERS = 64
+export const MAX_ANSWERS = 64
 
 type JsonRpcId = string | number
 
@@ -23,10 +24,10 @@ type Stored = {
   readonly status: number
   readonly headers: readonly (readonly [string, string])[]
   readonly body: { readonly head: Uint8Array; readonly tail: string } | { readonly whole: Uint8Array }
+  readonly brotli: ((tail: Uint8Array) => Uint8Array<ArrayBuffer>) | null
   readonly gzip: ((tail: Uint8Array) => Uint8Array<ArrayBuffer>) | null
 }
 
-const stored = new Map<string, Stored>()
 const encoder = new TextEncoder()
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -58,7 +59,7 @@ async function toStored(data: { request: Request; response: Response; hasId: boo
   const { response } = data
   const bytes = new Uint8Array(await response.arrayBuffer())
   const headers = [...response.headers].filter(([name]) => name !== 'content-length')
-  if (!data.hasId) return { stored: response.status === 202 && bytes.length === 0 ? { status: 202, headers, body: { whole: bytes }, gzip: null } : null, bytes }
+  if (!data.hasId) return { stored: response.status === 202 && bytes.length === 0 ? { status: 202, headers, body: { whole: bytes }, brotli: null, gzip: null } : null, bytes }
   if (response.status !== 200) return { stored: null, bytes }
   const framed = framing({ contentType: response.headers.get('content-type'), text: new TextDecoder().decode(bytes) })
   if (!framed) return { stored: null, bytes }
@@ -68,11 +69,20 @@ async function toStored(data: { request: Request; response: Response; hasId: boo
   const { id: _id, ...rest } = parsed
   const head = encoder.encode(`${framed.before}${JSON.stringify(rest).slice(0, -1)},"id":`)
   const tail = `}${framed.after}`
-  const eligible = gzipEligible({ request: data.request, status: 200, headers: response.headers, byteLength: head.length + tail.length })
-  return { stored: { status: 200, headers, body: { head, tail }, gzip: eligible ? gzipWithTail(head) : null }, bytes }
+  const eligible = compressionEligible({ request: data.request, status: 200, headers: response.headers, byteLength: head.length + tail.length })
+  return {
+    stored: {
+      status: 200,
+      headers,
+      body: { head, tail },
+      brotli: eligible ? brotliWithTail(head) : null,
+      gzip: eligible ? gzipWithTail(head) : null,
+    },
+    bytes,
+  }
 }
 
-/** The response of a stored answer for this request: its own ID, gzipped when the client accepts gzip. */
+/** The response of a stored answer for this request: its own ID, Brotli- or gzip-encoded when accepted. */
 function respond(data: { request: Request; answer: Stored; id: JsonRpcId | undefined }): Response {
   const { answer } = data
   const headers = new Headers(answer.headers.map(([name, value]) => [name, value]))
@@ -80,10 +90,15 @@ function respond(data: { request: Request; answer: Stored; id: JsonRpcId | undef
   const { head, tail } = answer.body
   const idAndTail = encoder.encode(`${JSON.stringify(data.id)}${tail}`)
   // A plain body gets its Vary header where every buffered answer gets it (compressed() in compression.ts).
-  if (answer.gzip && accepts(data.request.headers.get('accept-encoding') ?? '', 'gzip')) {
-    headers.append('Vary', 'Accept-Encoding')
-    headers.set('Content-Encoding', 'gzip')
-    return new Response(answer.gzip(idAndTail), { status: answer.status, headers })
+  const encoding = preferredEncoding(data.request.headers.get('accept-encoding') ?? '')
+  const encoderFn = encoding === 'br' ? answer.brotli : encoding === 'gzip' ? answer.gzip : null
+  if (encoding && encoderFn) {
+    const encoded = encoderFn(idAndTail)
+    if (encoded.byteLength + ENCODING_HEADER_OVERHEAD < head.length + idAndTail.length) {
+      headers.append('Vary', 'Accept-Encoding')
+      headers.set('Content-Encoding', encoding)
+      return new Response(encoded, { status: answer.status, headers })
+    }
   }
   const body = new Uint8Array(head.length + idAndTail.length)
   body.set(head, 0)
@@ -92,17 +107,31 @@ function respond(data: { request: Request; answer: Stored; id: JsonRpcId | undef
 }
 
 /**
+ * Creates a bounded store of static MCP answers (at most `maxAnswers` entries).
+ * Once the store is full, new keys return `serve()` directly without running
+ * high-effort pre-compression (`toStored`), letting `compressed()` in `app.ts`
+ * handle dynamic compression at low CPU.
+ */
+export function createStaticAnswerStore(options: { maxAnswers?: number } = {}) {
+  const maxAnswers = options.maxAnswers ?? MAX_ANSWERS
+  const store = new Map<string, Stored>()
+  return async function answer(data: { request: Request; body: unknown; serve: () => Promise<Response> }): Promise<Response> {
+    const key = keyOf(data.request, data.body)
+    if (key === null) return data.serve()
+    const id = isObject(data.body) && isId(data.body['id']) ? data.body['id'] : undefined
+    const found = store.get(key)
+    if (found) return respond({ request: data.request, answer: found, id })
+    if (store.size >= maxAnswers) return data.serve()
+    const response = await data.serve()
+    if (store.size >= maxAnswers) return response
+    const { stored: entry, bytes } = await toStored({ request: data.request, response, hasId: id !== undefined })
+    if (entry && store.size < maxAnswers) store.set(key, entry)
+    return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
+  }
+}
+
+/**
  * The answer to `body` from the store, or from `serve` (the SDK) when the
  * store has none yet. Requests that never have a stored answer go to `serve`.
  */
-export async function staticAnswer(data: { request: Request; body: unknown; serve: () => Promise<Response> }): Promise<Response> {
-  const key = keyOf(data.request, data.body)
-  if (key === null) return data.serve()
-  const id = isObject(data.body) && isId(data.body['id']) ? data.body['id'] : undefined
-  const found = stored.get(key)
-  if (found) return respond({ request: data.request, answer: found, id })
-  const response = await data.serve()
-  const { stored: answer, bytes } = await toStored({ request: data.request, response, hasId: id !== undefined })
-  if (answer && stored.size < MAX_ANSWERS) stored.set(key, answer)
-  return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers })
-}
+export const staticAnswer = createStaticAnswerStore()

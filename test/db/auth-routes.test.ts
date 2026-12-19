@@ -4,9 +4,11 @@
 import { count, eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { apikey, oauthClient, user } from '../../db/schema/auth'
+import { hashReviewerPassword, parseReviewerPasswordHash } from '~/server/core/reviewer'
 import { takeWrite } from '~/server/rate-limit'
 import { LIMITS, tooManyWritesMessage } from '~/shared/limits'
-import { BASE, startHarness, type Harness } from './harness'
+import { testSettings } from '../kit/config'
+import { BASE, startHarness, testApp, type Harness } from './harness'
 
 let h: Harness
 
@@ -162,14 +164,20 @@ describe('auth route allowlist and limits', () => {
     expect(unauth.status).toBe(401)
   })
 
-  it('keeps discovery, JWKS, session lookup and sign-out reachable', async () => {
+  it('keeps discovery, JWKS, session lookup and sign-out reachable with safe cache headers', async () => {
     const dave = await h.account('dave')
+    const protectedResource = await h.fetch(new Request(`${BASE}/.well-known/oauth-protected-resource/api/mcp`))
+    expect(protectedResource.status).toBe(200)
+    expect(protectedResource.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400')
     const discovery = await h.fetch(new Request(`${BASE}/.well-known/oauth-authorization-server/api/auth`))
     expect(discovery.status).toBe(200)
+    expect(discovery.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60')
     const jwks = await h.fetch(new Request(`${BASE}/api/auth/jwks`))
     expect(jwks.status).toBe(200)
+    expect(jwks.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60')
     const session = await h.fetch(new Request(`${BASE}/api/auth/get-session`, { headers: { cookie: dave.cookie } }))
     expect(session.status).toBe(200)
+    expect(session.headers.get('cache-control')).toBe('no-store')
     const out = await h.fetch(
       new Request(`${BASE}/api/auth/sign-out`, {
         method: 'POST',
@@ -178,5 +186,42 @@ describe('auth route allowlist and limits', () => {
       }),
     )
     expect(out.status).toBe(200)
+    expect(out.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('keeps reviewer sign-in routes 404 when disabled and enforces the 16 KiB body cap when enabled', async () => {
+    const disabledPage = await h.fetch(new Request(`${BASE}/reviewer-sign-in`))
+    expect(disabledPage.status).toBe(404)
+    expect(disabledPage.headers.get('cache-control')).toContain('no-store')
+
+    const disabledPost = await h.fetch(
+      new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE },
+        body: JSON.stringify({ email: 'reviewer@agentsplit.test', password: 'password-123456' }),
+      }),
+    )
+    expect(disabledPost.status).toBe(404)
+    expect(disabledPost.headers.get('cache-control')).toContain('no-store')
+
+    const passwordHash = parseReviewerPasswordHash(hashReviewerPassword('reviewer-test-password-123'))
+    if (!passwordHash) throw new Error('Expected valid scrypt hash')
+    const enabled = testApp({
+      pool: h.pool,
+      settings: testSettings({ reviewerLogin: { email: 'reviewer@agentsplit.test', passwordHash } }),
+    })
+
+    const enabledPage = await enabled.fetch(new Request(`${BASE}/reviewer-sign-in`))
+    expect(enabledPage.status).toBe(200)
+    expect(enabledPage.headers.get('cache-control')).toBe('no-store')
+
+    const oversized = await enabled.fetch(
+      new Request(`${BASE}/api/auth/reviewer-sign-in`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': '203.0.113.55' },
+        body: JSON.stringify({ email: 'reviewer@agentsplit.test', password: 'p'.repeat(17 * 1024) }),
+      }),
+    )
+    expect(oversized.status).toBe(413)
   })
 })

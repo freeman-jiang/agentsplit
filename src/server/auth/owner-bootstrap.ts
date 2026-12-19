@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import { authBootstrap } from '../../../db/schema/app'
 import { normalizeEmail } from '../../shared/groups'
 import { ADVISORY_LOCKS, type Db } from '../core/db'
+import { REVIEWER_USER_ID } from '../core/reviewer'
 
 const BOOTSTRAP_ID = 'private-groups-v1'
 
@@ -21,6 +22,7 @@ export async function bootstrapOwner(
   data: { user: { id: string; email: string; emailVerified: boolean }; bootstrapEmail: string | undefined },
 ): Promise<boolean> {
   const owner = data.bootstrapEmail === undefined ? '' : normalizeEmail(data.bootstrapEmail)
+  if (data.user.id === REVIEWER_USER_ID) return false
   if (!owner || !data.user.emailVerified || normalizeEmail(data.user.email) !== owner) return false
   const done = async (d: Db) => (await d.select({ id: authBootstrap.id }).from(authBootstrap).where(eq(authBootstrap.id, BOOTSTRAP_ID))).length > 0
   if (await done(db)) return false

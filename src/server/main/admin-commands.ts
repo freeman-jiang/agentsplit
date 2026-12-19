@@ -9,6 +9,7 @@ import type { RevokeApple } from '../auth/apple'
 import { protectStoredTokens } from '../auth/stored-tokens'
 import type { Bucket } from '../bucket'
 import { serializable, type Db } from '../core/db'
+import { seedReviewerAccount } from '../reviewer'
 import { purgeDeletedReceipts } from '../storage'
 
 export type CommandResult = { readonly exitCode: number; readonly out: readonly string[]; readonly err: readonly string[] }
@@ -56,4 +57,20 @@ export async function protectTokensCommand(data: { db: Db; secret: string }): Pr
   const out = [`Encrypted ${done.sealed} refresh token(s). Cleared the access and ID tokens of ${done.cleared} row(s).`]
   if (done.unreadable === 0) return { exitCode: 0, out, err: [] }
   return { exitCode: 1, out, err: [`${done.unreadable} refresh token(s) do not decrypt with BETTER_AUTH_SECRET. They stay as they are, and their revocation will fail.`] }
+}
+
+/** Creates or updates the synthetic reviewer account and seeds Demo Trip idempotently. */
+export async function seedReviewerCommand(data: { db: Db; email: string }): Promise<CommandResult> {
+  try {
+    const done = await seedReviewerAccount(data.db, { email: data.email })
+    const parts = [
+      done.userCreated ? `Created reviewer account ${done.userId} (${done.email}).` : `Updated reviewer account ${done.userId} (${done.email}).`,
+      done.groupCreated ? `Created group ${done.groupId}.` : `Group ${done.groupId} already exists.`,
+      `Seeded ${done.expensesCreated} sample expense(s).`,
+    ]
+    return { exitCode: 0, out: [parts.join(' ')], err: [] }
+  } catch (error) {
+    if (error instanceof Invalid) return { exitCode: 1, out: [], err: [`${error.message} Nothing changed.`] }
+    throw error
+  }
 }
