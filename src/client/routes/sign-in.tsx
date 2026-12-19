@@ -4,6 +4,7 @@ import { referenceQuery } from '~/client/queries/expenses'
 import { meQuery } from '~/client/queries/session'
 import { searchParams, stringParam } from '~/client/search'
 import { isInvitationPath, safeNextPath } from '~/shared/account'
+import { SignInError } from './-sign-in-error'
 
 /** `error` is the code Better Auth adds when sign-in fails and returns here. */
 const parseSearch = searchParams({ next: stringParam, error: stringParam })
@@ -54,11 +55,7 @@ function SignIn() {
           </li>
         </ol>
       )}
-      {error && (
-        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
-          {`Sign-in failed (${error}). Try again.`}
-        </p>
-      )}
+      <SignInError error={error} />
       <LoginButton
         selectAccount={invitation}
         callbackURL={destination ?? '/'}

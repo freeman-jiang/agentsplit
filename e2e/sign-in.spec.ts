@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { E2E_GOOGLE_CLIENT_ID } from './fixtures'
+import { offerApple } from './providers'
 
 test('the landing page’s Continue with Google starts Google sign-in at once (P-AUTH-59, P-AUTH-60)', async ({ page }) => {
   // Google is not reached: the test answers for it and checks the authorization request.
@@ -49,4 +50,65 @@ test('a visitor reads the Terms and the Privacy page without an account, and sig
     'Deleted data can stay in encrypted backups for up to about five months.',
   ])
     await expect(page.getByText(disclosure)).toBeVisible()
+})
+
+test('shows the in-app browser notice on / and /sign-in only for embedded webviews', async ({ browser, page }) => {
+  const notice = 'Google sign-in may not finish inside this app. Open this page in your browser.'
+
+  for (const path of ['/', '/sign-in']) {
+    await page.goto(path)
+    await expect(page.getByText(notice)).toHaveCount(0)
+  }
+
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Twitter for iPhone',
+  })
+  try {
+    const inAppPage = await context.newPage()
+    await offerApple(inAppPage)
+    for (const path of ['/', '/sign-in']) {
+      await inAppPage.goto(path)
+      const googleButton = inAppPage.getByRole('button', { name: 'Continue with Google' })
+      const appleButton = inAppPage.getByRole('button', { name: 'Continue with Apple' })
+      const noticeLocator = inAppPage.getByText(notice)
+      await expect(googleButton).toBeVisible()
+      await expect(appleButton).toBeVisible()
+      await expect(noticeLocator).toBeVisible()
+      const [gBox, aBox, nBox] = await Promise.all([
+        googleButton.boundingBox(),
+        appleButton.boundingBox(),
+        noticeLocator.boundingBox(),
+      ])
+      expect(gBox && aBox && nBox).toBeTruthy()
+      expect(nBox!.y).toBeGreaterThanOrEqual(gBox!.y + gBox!.height)
+      expect(nBox!.y).toBeGreaterThanOrEqual(aBox!.y + aBox!.height)
+    }
+  } finally {
+    await context.close()
+  }
+})
+
+test('/sign-in shows actionable recovery copy when Better Auth redirects a missing state cookie and keeps other errors clear', async ({ page, request }) => {
+  const expected = "Sign-in didn't finish. This can happen when it moves between browsers. Try Continue with Google again here."
+
+  // Create a real OAuth state row via Better Auth, then hit the callback from a fresh browser cookie jar (no state cookie).
+  const start = await request.post('/api/auth/sign-in/social', {
+    data: { provider: 'google', callbackURL: '/', errorCallbackURL: '/sign-in' },
+  })
+  expect(start.ok()).toBe(true)
+  const { url } = (await start.json()) as { url: string }
+  const state = new URL(url).searchParams.get('state')
+  expect(state).toBeTruthy()
+
+  await page.goto(`/api/auth/callback/google?state=${encodeURIComponent(state!)}&code=dummy`)
+  await expect(page).toHaveURL(/\/sign-in\?error=state_mismatch$/)
+  await expect(page.getByRole('alert')).toHaveText(expected)
+
+  await page.goto('/sign-in?error=state_security_mismatch')
+  await expect(page.getByRole('alert')).toHaveText(expected)
+
+  await page.goto('/sign-in?error=access_denied')
+  await expect(page.getByRole('alert')).toHaveText('Sign-in failed (access_denied). Try again.')
 })

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useId, useState, type ReactNode } from 'react'
 import { authCall, authClient } from '~/client/auth-client'
+import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from '~/client/in-app-browser'
 import { referenceQuery } from '~/client/queries/expenses'
 import { signInProvidersOf } from '~/shared/account'
 import { SIGN_IN_PROVIDER_LABELS, type SignInProvider } from '~/shared/vocabulary'
@@ -132,6 +133,8 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
   const providers = signInProvidersOf(useQuery(referenceQuery).data)
   const [pending, setPending] = useState<SignInProvider | null>(null)
   const [error, setError] = useState('')
+  const noticeId = useId()
+  const inApp = typeof navigator !== 'undefined' && isInAppBrowser(navigator.userAgent)
   async function start(provider: SignInProvider) {
     setPending(provider)
     setError('')
@@ -161,6 +164,7 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
             key={provider}
             type="button"
             aria-busy={pending === provider}
+            aria-describedby={provider === 'google' && inApp ? noticeId : undefined}
             disabled={pending !== null}
             onClick={() => void start(provider)}
             className={BUTTON}
@@ -170,6 +174,11 @@ export function LoginButton(props: { selectAccount: boolean; callbackURL: string
           </button>
         ))}
       </div>
+      {inApp && (
+        <p id={noticeId} className="max-w-lg rounded-xl border bg-muted/50 p-4 text-sm text-foreground">
+          {IN_APP_BROWSER_NOTICE}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
