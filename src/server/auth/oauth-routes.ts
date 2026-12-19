@@ -8,6 +8,7 @@
 import { and, eq } from 'drizzle-orm'
 import { Result, Schema } from 'effect'
 import * as authSchema from '../../../db/schema/auth'
+import { AUTH_PATH } from '../../shared/paths'
 import type { Db } from '../core/db'
 import { oauthRefusal } from './authenticate'
 import { verifyOAuthRequest } from './oauth'
@@ -15,13 +16,107 @@ import { refreshTokenOf, revokeOAuthConnection, tombstoneRevokedRefresh } from '
 import { requestSession } from './session'
 
 const ConsentId = Schema.Struct({ id: Schema.String })
+const TOKEN_ROUTE_PATH = `${AUTH_PATH}/oauth2/token`
 const MAX_TOKEN_LOG_BODY_BYTES = 16 * 1024
-const GRANT_TYPE_PATTERN = /^[\x21-\x7e]{1,64}$/
-const MAX_CLIENT_ID_HOST_LENGTH = 120
-const MAX_OAUTH_ERROR_LENGTH = 64
-const MAX_OAUTH_ERROR_DESCRIPTION_LENGTH = 200
+const CLIENT_ID_HOST_PATTERN = /^[a-z0-9.-]{1,120}$/
 
+type TokenGrantType = 'authorization_code' | 'refresh_token' | 'client_credentials' | 'urn:ietf:params:oauth:grant-type:jwt-bearer' | 'other'
 type TokenClientAuth = 'basic' | 'client_assertion' | 'client_secret_post' | 'none'
+type OAuthTokenError =
+  | 'invalid_request'
+  | 'invalid_client'
+  | 'invalid_grant'
+  | 'unauthorized_client'
+  | 'unsupported_grant_type'
+  | 'invalid_scope'
+  | 'invalid_target'
+  | 'access_denied'
+  | 'server_error'
+  | 'other'
+type TokenErrorReason =
+  | 'private_key_jwt_required'
+  | 'client_auth_method_mismatch'
+  | 'client_assertion_missing_pair'
+  | 'client_assertion_type_unsupported'
+  | 'client_assertion_alg_unsupported'
+  | 'client_assertion_malformed'
+  | 'client_assertion_signature_failed'
+  | 'client_assertion_aud_mismatch'
+  | 'client_assertion_exp_invalid'
+  | 'client_assertion_jti_invalid'
+  | 'client_jwks_failed'
+  | 'client_not_found'
+  | 'client_disabled'
+  | 'client_secret_invalid'
+  | 'grant_not_allowed'
+  | 'unsupported_grant_type'
+  | 'invalid_code'
+  | 'client_id_mismatch'
+  | 'redirect_uri_required'
+  | 'redirect_uri_mismatch'
+  | 'resource_not_authorized'
+  | 'resource_not_configured'
+  | 'client_not_linked_to_resource'
+  | 'pkce_required'
+  | 'pkce_failed'
+  | 'invalid_scope'
+  | 'session_expired'
+  | 'connection_revoked'
+  | 'unsupported_media_type'
+  | 'rate_limited'
+  | 'other'
+
+const ALLOWED_GRANT_TYPES: Readonly<Record<string, TokenGrantType>> = {
+  authorization_code: 'authorization_code',
+  refresh_token: 'refresh_token',
+  client_credentials: 'client_credentials',
+  'urn:ietf:params:oauth:grant-type:jwt-bearer': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+}
+
+const ALLOWED_OAUTH_ERRORS: Readonly<Record<string, OAuthTokenError>> = {
+  invalid_request: 'invalid_request',
+  invalid_client: 'invalid_client',
+  invalid_grant: 'invalid_grant',
+  unauthorized_client: 'unauthorized_client',
+  unsupported_grant_type: 'unsupported_grant_type',
+  invalid_scope: 'invalid_scope',
+  invalid_target: 'invalid_target',
+  access_denied: 'access_denied',
+  server_error: 'server_error',
+}
+
+// Ordered from most specific to broadest so overlapping phrases (such as PKCE messages naming
+// client_secret, or interpolated grant_type values) map to the right fixed label.
+const ERROR_REASON_MATCHERS: readonly (readonly [RegExp, TokenErrorReason])[] = [
+  [/^unsupported grant_type\b/i, 'unsupported_grant_type'],
+  [/not authorized to use grant type/i, 'grant_not_allowed'],
+  [/must use client_assertion/i, 'private_key_jwt_required'],
+  [/cannot use |not registered for private_key_jwt/i, 'client_auth_method_mismatch'],
+  [/client_assertion and client_assertion_type/i, 'client_assertion_missing_pair'],
+  [/unsupported client_assertion_type/i, 'client_assertion_type_unsupported'],
+  [/unsupported assertion signing algorithm/i, 'client_assertion_alg_unsupported'],
+  [/malformed client assertion|must contain sub or iss|does not match assertion/i, 'client_assertion_malformed'],
+  [/signature verification failed/i, 'client_assertion_signature_failed'],
+  [/aud does not match/i, 'client_assertion_aud_mismatch'],
+  [/must include exp|assertion has expired|exp is too far|iat is too far/i, 'client_assertion_exp_invalid'],
+  [/must include jti|jti has already been used/i, 'client_assertion_jti_invalid'],
+  [/failed to fetch client jwks|no jwks configured|jwks_uri is not trusted|jwks_uri must|metadata resource transport/i, 'client_jwks_failed'],
+  [/client not found|client no longer exists/i, 'client_not_found'],
+  [/client is disabled/i, 'client_disabled'],
+  [/pkce is required|code_verifier required|code_verifier or client_secret|pkce \(code_verifier\)/i, 'pkce_required'],
+  [/code verification failed|pkce was not used/i, 'pkce_failed'],
+  [/client secret|client_secret/i, 'client_secret_invalid'],
+  [/invalid code|malformed verification/i, 'invalid_code'],
+  [/invalid client_id/i, 'client_id_mismatch'],
+  [/redirect_uri is required/i, 'redirect_uri_required'],
+  [/redirect_uri mismatch/i, 'redirect_uri_mismatch'],
+  [/requested resource not authorized/i, 'resource_not_authorized'],
+  [/is not linked to resource/i, 'client_not_linked_to_resource'],
+  [/is not configured|is disabled/i, 'resource_not_configured'],
+  [/scope|allowed for resource/i, 'invalid_scope'],
+  [/session no longer exists|session not found|missing user|user not found/i, 'session_expired'],
+  [/connection revoked|consent is no longer active|verified account grant/i, 'connection_revoked'],
+]
 
 type TokenBodyFields = {
   readonly grantType: string | null
@@ -34,7 +129,7 @@ type TokenBodyFields = {
 }
 
 type TokenRequestMeta = {
-  readonly grantType: string | null
+  readonly grantType: TokenGrantType | null
   readonly clientAuth: TokenClientAuth
   readonly hasClientId: boolean
   readonly hasCodeVerifier: boolean
@@ -115,26 +210,8 @@ function parseJsonObject(text: string): Readonly<Record<string, unknown>> | null
   }
 }
 
-// Boundary values from JSON objects are checked individually so one malformed field does not hide others.
+// Boundary values from JSON error payloads are narrowed individually before mapping to allowlists.
 const nonEmptyString = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null)
-
-const hasStringOrStringArray = (value: unknown): boolean =>
-  nonEmptyString(value) !== null || (Array.isArray(value) && value.some((entry) => nonEmptyString(entry) !== null))
-
-function parseJsonTokenFields(text: string): TokenBodyFields {
-  const object = parseJsonObject(text)
-  if (!object) return EMPTY_TOKEN_FIELDS
-  const field = (key: string) => (Object.hasOwn(object, key) ? object[key] : undefined)
-  return {
-    grantType: nonEmptyString(field('grant_type')),
-    clientId: nonEmptyString(field('client_id')),
-    hasClientAssertion: nonEmptyString(field('client_assertion')) !== null || nonEmptyString(field('client_assertion_type')) !== null,
-    hasClientSecret: nonEmptyString(field('client_secret')) !== null,
-    hasCodeVerifier: nonEmptyString(field('code_verifier')) !== null,
-    hasResource: hasStringOrStringArray(field('resource')),
-    hasRedirectUri: nonEmptyString(field('redirect_uri')) !== null,
-  }
-}
 
 function parseFormTokenFields(text: string): TokenBodyFields {
   const params = new URLSearchParams(text)
@@ -154,23 +231,37 @@ function parseFormTokenFields(text: string): TokenBodyFields {
 function parseTokenBodyFields(data: { contentType: string; text: string }): TokenBodyFields {
   if (data.text.length === 0) return EMPTY_TOKEN_FIELDS
   const mediaType = data.contentType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
-  if (mediaType === 'application/json' || mediaType.endsWith('+json')) return parseJsonTokenFields(data.text)
-  if (mediaType === 'application/x-www-form-urlencoded') return parseFormTokenFields(data.text)
-  if (mediaType === '') return data.text.trimStart().startsWith('{') ? parseJsonTokenFields(data.text) : parseFormTokenFields(data.text)
+  if (mediaType === 'application/x-www-form-urlencoded' || mediaType === '') return parseFormTokenFields(data.text)
   return EMPTY_TOKEN_FIELDS
 }
 
-function safeGrantType(value: string | null): string | null {
-  return value !== null && GRANT_TYPE_PATTERN.test(value) ? value : null
+function safeGrantType(value: string | null): TokenGrantType | null {
+  if (value === null) return null
+  return Object.hasOwn(ALLOWED_GRANT_TYPES, value) ? (ALLOWED_GRANT_TYPES[value] ?? 'other') : 'other'
 }
 
-/** Keeps only the hostname and pathname of an https:// CIMD client_id, never userinfo, query or fragment. */
+function safeOAuthError(value: string | null): OAuthTokenError | null {
+  if (value === null) return null
+  return Object.hasOwn(ALLOWED_OAUTH_ERRORS, value) ? (ALLOWED_OAUTH_ERRORS[value] ?? 'other') : 'other'
+}
+
+/** Maps a rejected token status and error_description to a fixed compile-time label, never raw text. */
+function classifyTokenErrorReason(data: { status: number; description: string | null }): TokenErrorReason | null {
+  if (data.status === 415) return 'unsupported_media_type'
+  if (data.status === 429) return 'rate_limited'
+  if (data.description === null) return null
+  for (const [pattern, reason] of ERROR_REASON_MATCHERS) if (pattern.test(data.description)) return reason
+  return 'other'
+}
+
+/** Keeps only the lowercase hostname of an https:// CIMD client_id, never pathname, userinfo, query or fragment. */
 function safeClientIdHost(clientId: string | null): string | null {
   if (!clientId) return null
   try {
     const url = new URL(clientId)
-    if (url.protocol !== 'https:' || url.hostname.length === 0) return null
-    return `${url.hostname}${url.pathname}`.slice(0, MAX_CLIENT_ID_HOST_LENGTH)
+    if (url.protocol !== 'https:') return null
+    const host = url.hostname.toLowerCase()
+    return CLIENT_ID_HOST_PATTERN.test(host) ? host : null
   } catch {
     return null
   }
@@ -199,16 +290,15 @@ async function tokenRequestMeta(request: Request): Promise<TokenRequestMeta> {
   }
 }
 
-/** Extracts only RFC 6749 error fields from a rejected token response without altering the original response. */
-async function tokenErrorDetails(response: Response): Promise<{ readonly error: string | null; readonly errorDescription: string | null }> {
+/** Maps a rejected token response to allowlisted RFC 6749 error and reason labels without altering the response. */
+async function tokenErrorDetails(response: Response): Promise<{ readonly error: OAuthTokenError | null; readonly errorReason: TokenErrorReason | null }> {
   const text = await cloneBodyText(response)
   const object = text === null ? null : parseJsonObject(text)
-  if (!object) return { error: null, errorDescription: null }
-  const rawError = Object.hasOwn(object, 'error') ? nonEmptyString(object['error']) : null
-  const rawDescription = Object.hasOwn(object, 'error_description') ? nonEmptyString(object['error_description']) : null
+  const rawError = object && Object.hasOwn(object, 'error') ? nonEmptyString(object['error']) : null
+  const rawDescription = object && Object.hasOwn(object, 'error_description') ? nonEmptyString(object['error_description']) : null
   return {
-    error: rawError === null ? null : rawError.slice(0, MAX_OAUTH_ERROR_LENGTH),
-    errorDescription: rawDescription === null ? null : rawDescription.slice(0, MAX_OAUTH_ERROR_DESCRIPTION_LENGTH),
+    error: safeOAuthError(rawError),
+    errorReason: classifyTokenErrorReason({ status: response.status, description: rawDescription }),
   }
 }
 
@@ -249,14 +339,14 @@ export async function handleAuthRoute(data: {
     const result = await verifyOAuthRequest(db, { request, baseUrl: data.baseUrl, dpop: false })
     if (result.kind !== 'ok') return oauthRefusal({ result, baseUrl: data.baseUrl })
   }
-  const tokenMeta = request.method === 'POST' && path.endsWith('/oauth2/token') ? await tokenRequestMeta(request) : null
+  const tokenMeta = request.method === 'POST' && path === TOKEN_ROUTE_PATH ? await tokenRequestMeta(request) : null
   const owner = request.method === 'POST' && path.endsWith('/oauth2/delete-consent') ? await consentOwner(db, { request, secret: data.secret, baseUrl: data.baseUrl }) : null
   const refresh = request.method === 'POST' && path.endsWith('/oauth2/revoke') ? await refreshTokenOf(db, request) : null
   const response = await data.handle(request)
   if (!response.ok) {
     if (tokenMeta) {
-      const { error, errorDescription } = await tokenErrorDetails(response)
-      console.warn('OAuth token request rejected', { status: response.status, error, errorDescription, ...tokenMeta })
+      const { error, errorReason } = await tokenErrorDetails(response)
+      console.warn('OAuth token request rejected', { status: response.status, error, errorReason, ...tokenMeta })
     }
     return response
   }
