@@ -11,7 +11,8 @@ import { createExpense } from '~/server/ledger'
 import { draft } from '../kit/drafts'
 import { principal } from '../kit/people'
 import { signedSessionCookie } from '../kit/session'
-import { BASE, SECRET, startHarness, type Harness } from './harness'
+import { testSettings } from '../kit/config'
+import { BASE, SECRET, startHarness, testApp, type Harness } from './harness'
 
 const SLUGGED = 'AbCdEfGhIjKlMnOpQrS_1'
 const UNSLUGGED = 'ZyXwVuTsRqPoNmLkJiH_2'
@@ -168,5 +169,54 @@ describe('maintenance', () => {
     } finally {
       await paused.close()
     }
+  })
+})
+
+describe('OpenAI domain verification challenge', () => {
+  const PATH = '/.well-known/openai-apps-challenge'
+
+  it('answers 404 plain text without serving the SPA when OPENAI_APPS_CHALLENGE is unset', async () => {
+    const response = await get(PATH)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await response.text()).not.toContain('SPA page')
+
+    const head = await get(PATH, { method: 'HEAD' })
+    expect(head.status).toBe(404)
+    expect(head.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(head.headers.get('cache-control')).toBe('no-store')
+    expect(await head.text()).toBe('')
+
+    const post = await get(PATH, { method: 'POST' })
+    expect(post.status).toBe(405)
+    expect(post.headers.get('allow')).toBe('GET, HEAD')
+  })
+
+  it('serves the exact plain-text token on GET and empty 200 on HEAD without touching the database', async () => {
+    const token = 'openai-challenge-token-example'
+    const app = testApp({
+      pool: h.pool,
+      connect: () => Promise.reject(new Error('unexpected database connection')),
+      settings: testSettings({ openaiAppsChallenge: token }),
+    })
+
+    const response = await app.fetch(new Request(`${BASE}${PATH}`, { headers: { cookie: member } }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(await response.text()).toBe(token)
+
+    const head = await app.fetch(new Request(`${BASE}${PATH}`, { method: 'HEAD' }))
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(head.headers.get('cache-control')).toBe('no-store')
+    expect(await head.text()).toBe('')
+
+    const post = await app.fetch(new Request(`${BASE}${PATH}`, { method: 'POST' }))
+    expect(post.status).toBe(405)
+    expect(post.headers.get('allow')).toBe('GET, HEAD')
   })
 })

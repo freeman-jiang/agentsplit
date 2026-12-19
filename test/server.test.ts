@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { assetHandler, clientFiles, loadAssets } from '../src/server/assets'
 import { readOperatorSettings, readSettings } from '../src/server/core/config'
 import { nextRun } from '../src/server/hourly'
+import { OPENAI_APPS_CHALLENGE_PATH, openaiAppsChallengeResponse } from '../src/server/public-pages'
 
 describe('static files', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agentsplit-assets-'))
@@ -162,5 +163,44 @@ describe('settings', () => {
     expect(readSettings(env).app.receiptDownloads).toEqual({ mode: 'stream' })
     const r2 = { ...env, S3_UPLOAD_ENDPOINT: 'https://account.r2.cloudflarestorage.com', RECEIPT_DOWNLOADS: 'redirect' }
     expect(readSettings(r2).app.receiptDownloads).toEqual({ mode: 'redirect', origin: 'https://account.r2.cloudflarestorage.com' })
+  })
+
+  it('reads OPENAI_APPS_CHALLENGE as an optional trimmed string', () => {
+    expect(readSettings(env).app.openaiAppsChallenge).toBeUndefined()
+    expect(readSettings({ ...env, OPENAI_APPS_CHALLENGE: '' }).app.openaiAppsChallenge).toBeUndefined()
+    expect(readSettings({ ...env, OPENAI_APPS_CHALLENGE: '   ' }).app.openaiAppsChallenge).toBeUndefined()
+    expect(readSettings({ ...env, OPENAI_APPS_CHALLENGE: '  verify-token-123  ' }).app.openaiAppsChallenge).toBe('verify-token-123')
+  })
+})
+
+describe('OpenAI apps challenge', () => {
+  const url = `https://app.example${OPENAI_APPS_CHALLENGE_PATH}`
+
+  it('answers 404 plain text when unset and 200 with the exact token when set', async () => {
+    const unsetGet = openaiAppsChallengeResponse({ request: new Request(url), token: undefined })
+    expect(unsetGet.status).toBe(404)
+    expect(unsetGet.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(unsetGet.headers.get('cache-control')).toBe('no-store')
+
+    const unsetHead = openaiAppsChallengeResponse({ request: new Request(url, { method: 'HEAD' }), token: undefined })
+    expect(unsetHead.status).toBe(404)
+    expect(await unsetHead.text()).toBe('')
+
+    const setGet = openaiAppsChallengeResponse({ request: new Request(url), token: 'token-abc_123' })
+    expect(setGet.status).toBe(200)
+    expect(setGet.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(setGet.headers.get('cache-control')).toBe('no-store')
+    expect(await setGet.text()).toBe('token-abc_123')
+
+    const setHead = openaiAppsChallengeResponse({ request: new Request(url, { method: 'HEAD' }), token: 'token-abc_123' })
+    expect(setHead.status).toBe(200)
+    expect(setHead.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(setHead.headers.get('cache-control')).toBe('no-store')
+    expect(await setHead.text()).toBe('')
+
+    const post = openaiAppsChallengeResponse({ request: new Request(url, { method: 'POST' }), token: 'token-abc_123' })
+    expect(post.status).toBe(405)
+    expect(post.headers.get('allow')).toBe('GET, HEAD')
+    expect(post.headers.get('cache-control')).toBe('no-store')
   })
 })
