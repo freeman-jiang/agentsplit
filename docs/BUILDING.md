@@ -2,6 +2,24 @@
 
 This guide is for every person or agent who changes AgentSplit. Some rules and code comments cite the v2 planning record by name: its decisions (DECISIONS.md) and parity items (PARITY.md, `P-...` IDs). That record is no longer in the repository.
 
+## Repository layout and stack
+
+- `src/shared/`: the value lists (`vocabulary.ts`), every limit (`limits.ts`), the Effect Schema contract (`api/`), and the pure money, split and balance rules.
+- `src/server/`: the server. `main/app.ts` routes every request; `main/server.ts` is the Bun process.
+- `src/client/`: the React single-page app.
+- `db/`: the Drizzle schema, the SQL migrations and the invariant triggers.
+- `ios/`: the SwiftUI iPhone app ([ios/README.md](../ios/README.md)).
+- `docs/`: contributor and operational docs (`BUILDING.md`, `CAPACITY.md`, `CLIENT-COMPATIBILITY.md`, `NUMBERS.md`).
+
+Runtime and storage:
+
+- Bun runs the server (`Bun.serve`), the build and the scripts, and its S3 client reads and writes receipts. Vitest and Playwright run on Node, so unit and database tests run server code on Node; end-to-end tests run the built server on Bun.
+- Effect RPC (`/api/rpc`) connects the web and iPhone clients to the server, with Effect Schema as the shared contract.
+- TanStack Router and TanStack Query run the web client, built with Vite and React.
+- Drizzle and PostgreSQL 18 store the ledger. Money is integer minor units. Database triggers check that shares and payers sum to the amount and that history stays append-only.
+- An S3 bucket stores receipts: Cloudflare R2 in production, Garage in end-to-end tests. `/api/receipts` checks access on every request, and `RECEIPT_DOWNLOADS=redirect` redirects authorized reads to a presigned storage URL ([DEPLOYMENT.md](../DEPLOYMENT.md)).
+- Better Auth handles Google and Apple sign-in, API keys and the OAuth provider for agents ([AUTH.md](../AUTH.md)).
+
 ## Commands
 
 Run every command inside the dev shell, from the repository root: `direnv exec . <command>`, or `nix develop --command <command>` without direnv.

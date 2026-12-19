@@ -12,7 +12,7 @@ GitHub keeps the report private between you and the maintainer.
 
 ## Test safely
 
-Test against your own local copy of AgentSplit ([README.md](README.md), "Develop"), with synthetic data. Never test against an instance that holds the data of other people, and never read, change or delete data that is not yours.
+Test against your own local copy of AgentSplit ([README.md](README.md), "Run locally"), with synthetic data. Never test against an instance that holds the data of other people, and never read, change or delete data that is not yours.
 
 ## Spliit
 

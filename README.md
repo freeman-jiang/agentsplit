@@ -2,57 +2,71 @@
 
 Split expenses using your agent. Free and open source.
 
-AgentSplit is a fork of [Spliit](https://github.com/spliit-app/spliit). People sign in with Google and keep private groups. Each group has expenses, payments, balances per currency, recurring expenses, receipts, statistics, an activity history and CSV or JSON exports. Expenses without a group are private to the people in them. An expense can have several payers. Agents use the same ledger through the [MCP API](MCP.md).
+Use the hosted app at [agentsplit.net](https://agentsplit.net) with Google or Apple sign-in, or connect an MCP client to `https://agentsplit.net/api/mcp`.
 
-- [MCP.md](MCP.md): the agent API.
-- [AUTH.md](AUTH.md): sign-in, API keys and OAuth.
-- [AgentSplit for iPhone](ios/README.md) covers the SwiftUI project, sample data and tests.
-- [DEPLOYMENT.md](DEPLOYMENT.md): production on the NixOS host, deploys and backups.
-- [PRIVACY.md](PRIVACY.md): what is stored, where, and who can see it.
-- [docs/CAPACITY.md](docs/CAPACITY.md): how many people one free VM can host, and the benchmark that measures it.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/agent-demo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/agent-demo-light.png">
+    <img alt="An agent adding a shared dinner expense and checking monthly grocery spending in AgentSplit over MCP" src="docs/agent-demo-light.png" width="460">
+  </picture>
+</p>
 
-## Repository layout
+AgentSplit is a private expense ledger (forked from [Spliit](https://github.com/spliit-app/spliit)) with multi-currency balances, flexible splits, multiple payers, recurring expenses, receipts, spending stats, append-only activity history, and CSV or JSON exports. Every MCP tool enforces the same rules and group permissions as the web and iPhone apps.
 
-The app is a rewrite (v2) of the Next.js and Prisma app it replaced in production on 2026-11-05 at 18:00:48 UTC. The old app is in the Git history before the move of v2 to the root.
+## Use AgentSplit
 
-- `src/shared/`: the value lists (`vocabulary.ts`), every limit (`limits.ts`), the Effect Schema contract (`api/`), and the pure money, split and balance rules.
-- `src/server/`: the server. `main/app.ts` routes every request; `main/server.ts` is the Bun process.
-- `src/client/`: the React single-page app.
-- `db/`: the Drizzle schema, the SQL migrations and the invariant triggers.
-- `docs/`: [BUILDING.md](docs/BUILDING.md), the guide to changing the app, and [CAPACITY.md](docs/CAPACITY.md), how many people one small host can serve.
+1. Open [agentsplit.net](https://agentsplit.net) and sign in with Google or Apple.
+2. Create a private group or split a one-off expense.
+3. Connect an agent over MCP (`https://agentsplit.net/api/mcp`):
 
-## Stack
+- **Claude Code:**
 
-- Bun runs the server (`Bun.serve`), the build and the scripts. Bun's S3 client reads and writes receipts. Vitest and Playwright run on Node, so the unit and database tests run the server code on Node; the end-to-end tests run the built server on Bun.
-- Effect RPC (`/api/rpc`) connects the client to the server, with Effect Schema as the shared contract.
-- TanStack Router and TanStack Query run the client, built with Vite and React.
-- Drizzle and PostgreSQL 18 store the ledger. Money is integer minor units. Database triggers check that shares and payers add up to the amount and that history stays append-only.
-- An S3 bucket stores the receipts: Cloudflare R2 in production, Garage in the end-to-end tests. The app serves them only through `/api/receipts`, which checks access on every request. With `RECEIPT_DOWNLOADS=redirect` it then redirects to a presigned storage URL (DEPLOYMENT.md).
-- Better Auth handles Google sign-in, API keys and the OAuth provider for agents.
+  ```sh
+  claude mcp add --transport http agentsplit https://agentsplit.net/api/mcp
+  ```
 
-## Develop
+  In Claude Code, run `/mcp`, select `agentsplit`, and approve access. Clear **Allow changes** for read-only access.
+- **Claude:** open **Customize → Connectors → + Add → Add custom connector** with `https://agentsplit.net/api/mcp` and OAuth.
+- **ChatGPT:** on the web (Plus or higher), open **Plugins → + / Add → Add custom MCP server** with `https://agentsplit.net/api/mcp`, OAuth, and `offline_access` in **Base scopes**.
 
-You need Linux (x86_64 or aarch64) with [Nix](https://nixos.org/download/) and flakes. The dev shell of `flake.nix` holds Bun, Node.js, PostgreSQL 18 and Chromium. It does not build on macOS, because nixpkgs has no Chromium for macOS. The dev shell also has Garage, which the end-to-end tests run for the receipts.
+For Codex, API keys, and full client instructions, open [agentsplit.net/agents](https://agentsplit.net/agents) after sign-in or read [MCP.md](MCP.md).
 
-From a fresh clone:
+## Run locally
+
+Requires Linux (`x86_64` or `aarch64`) with [Nix](https://nixos.org/download/) and flakes enabled. The flake dev shell provides Bun, Node.js, PostgreSQL 18, Chromium, and Garage.
 
 ```sh
 nix develop                     # or use direnv: direnv allow
 bun install --frozen-lockfile
-db-start                        # PostgreSQL 18 on 127.0.0.1:5437, data in .pg/
-bun run build                   # also generates the route tree that the type check needs
+db-start                        # starts PostgreSQL 18 on 127.0.0.1:5437 (data in .pg/)
+bun run build                   # builds client and server, generates route tree
 bun run check-types
-bun run test                    # makes its own test database, agentsplit_test
+bun run test
 ./scripts/e2e.sh
 db-stop
 ```
 
-[docs/BUILDING.md](docs/BUILDING.md) holds the commands (install, build, type check, tests, end-to-end tests, migrations), the local database, the dev server with synthetic sign-in, and the rules for adding to the app. Every command runs inside the flake's dev shell (`nix develop`, or `direnv exec .`). Use synthetic data only. Never copy the production backups.
+See [docs/BUILDING.md](docs/BUILDING.md) for the dev server, synthetic sign-in, migrations, architecture, and checks.
+
+## Documentation
+
+- [MCP.md](MCP.md): MCP endpoint, authentication, tools, limits, and error codes.
+- [AUTH.md](AUTH.md): Google and Apple sign-in, sessions, API keys, and OAuth.
+- [PRIVACY.md](PRIVACY.md): data stored, retention, and account deletion.
+- [DEPLOYMENT.md](DEPLOYMENT.md): NixOS host setup, deploys, and backups.
+- [ios/README.md](ios/README.md): SwiftUI iPhone app, build, and tests.
+- [docs/BUILDING.md](docs/BUILDING.md): architecture, stack, commands, and coding rules.
+- [docs/CAPACITY.md](docs/CAPACITY.md): single-VM capacity benchmarks.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/BUILDING.md](docs/BUILDING.md) before opening a pull request.
 
 ## Security
 
-Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says. Do not open a public issue for it.
+Report a vulnerability privately through [GitHub Private Vulnerability Reporting](https://github.com/freeman-jiang/agentsplit/security/advisories/new) or as described in [SECURITY.md](SECURITY.md). Do not open a public issue.
 
 ## License
 
-MIT, see [LICENSE](./LICENSE). Spliit's attribution and license are kept.
+MIT — see [LICENSE](LICENSE). Attribution and license terms from [Spliit](https://github.com/spliit-app/spliit) are kept.
