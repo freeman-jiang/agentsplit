@@ -129,6 +129,7 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 | `S3_UPLOAD_ENDPOINT`, `S3_UPLOAD_REGION`, `S3_UPLOAD_BUCKET` | The receipt bucket ("Receipts on R2"). |
 | `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET` | The bucket's access key and secret. |
 | `AUTH_BOOTSTRAP_EMAIL` | Optional. The owner email for the one-time bootstrap (AUTH.md). |
+| `REVIEWER_LOGIN_EMAIL`, `REVIEWER_LOGIN_PASSWORD_HASH` | Optional. Off-by-default directory review sign-in ("Directory review sign-in" below). Unset, partially set, or malformed, both `/reviewer-sign-in` and `/api/auth/reviewer-sign-in` answer 404. |
 | `AGENTSPLIT_MAINTENANCE` | Optional. The maintenance switch (below): `1`, `true`, `yes` or `on` turns it on. Empty in normal operation. |
 | `RECEIPT_DOWNLOADS` | Optional. `stream` (the default when empty) sends each receipt image through the app. `redirect` checks access the same way, then answers 307 to a presigned GET URL on storage that works for 5 minutes, so the image does not pass through the server. The page then allows images from the origin of `S3_UPLOAD_ENDPOINT`. The host sets `redirect`. |
 | `OPENAI_APPS_CHALLENGE` | Optional. Plain-text verification token served at `/.well-known/openai-apps-challenge` for OpenAI Plugins Directory domain verification. Unset, that path answers 404. |
@@ -244,6 +245,56 @@ To delete an account on request:
 5. Reply to the person yourself, within 30 days of the request. AgentSplit sends no mail. Say that backups keep the deleted data for up to 60 days, and encrypted copies of them for up to about five months.
 
 The command exits 1 with "No single account has the email or ID <value>. Nothing changed." when no account, or more than one, matches.
+
+## Directory review sign-in
+
+Directory reviews that cannot use a personal Google or Apple account use a temporary, off-by-default sign-in path locked to one synthetic user (`reviewer-demo-account`) with a seeded `Demo Trip` group. Both `/reviewer-sign-in` and `POST /api/auth/reviewer-sign-in` answer `404` (`Cache-Control: no-store`) unless both `REVIEWER_LOGIN_EMAIL` and `REVIEWER_LOGIN_PASSWORD_HASH` are set and valid.
+
+### Enable for a review
+
+1. Hash a strong random passphrase from stdin (never pass a password as a command-line argument):
+
+   ```sh
+   printf '%s' "$REVIEWER_PASSWORD" | bun scripts/hash-reviewer-password.ts
+   ```
+
+2. Set `REVIEWER_LOGIN_EMAIL` (using a dedicated synthetic address) and `REVIEWER_LOGIN_PASSWORD_HASH` (the `scrypt$<saltHex>$<hashHex>` output) in the host's `agentsplit.env`, and copy it to `/etc/agentsplit/agentsplit.env` ("Secrets on the host").
+3. Seed the synthetic account and `Demo Trip` group idempotently:
+
+   ```sh
+   ssh root@<app host> agentsplit-seed-reviewer
+   ```
+
+4. Restart the server:
+
+   ```sh
+   ssh root@<app host> systemctl restart agentsplit
+   ```
+
+### Remove after a review
+
+1. Remove `REVIEWER_LOGIN_EMAIL` and `REVIEWER_LOGIN_PASSWORD_HASH` from the host's `agentsplit.env`, and copy the updated file to `/etc/agentsplit/agentsplit.env` ("Secrets on the host").
+2. Delete the synthetic reviewer account, which revokes its sessions and OAuth connections and tombstones its orphaned demo group:
+
+   ```sh
+   ssh root@<app host> agentsplit-delete-account <reviewer-email>
+   ```
+
+3. Restart the server:
+
+   ```sh
+   ssh root@<app host> systemctl restart agentsplit
+   ```
+
+4. Verify that both endpoints return `404` with `Cache-Control: no-store`:
+
+   ```sh
+   curl -i https://agentsplit.net/reviewer-sign-in
+   curl -i -X POST https://agentsplit.net/api/auth/reviewer-sign-in \
+     -H 'Content-Type: application/json' \
+     -H 'Origin: https://agentsplit.net' \
+     -d '{}'
+   ```
 
 ## Stored OAuth tokens
 

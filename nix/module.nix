@@ -122,6 +122,13 @@ let
     runtimeInputs = [ pkgs.systemd ];
     text = runAdmin "protect-oauth-tokens";
   };
+  # Seeds the synthetic directory review account and Demo Trip group idempotently
+  # when REVIEWER_LOGIN_EMAIL is set (DEPLOYMENT.md, Directory review sign-in).
+  seedReviewer = pkgs.writeShellApplication {
+    name = "agentsplit-seed-reviewer";
+    runtimeInputs = [ pkgs.systemd ];
+    text = runAdmin "seed-reviewer";
+  };
   # Restarts a unit that runs but does not answer. systemd sees only that the
   # process exists: on 2026-11-24 the server ran for 19 minutes without an
   # answer, until a person restarted it. A unit gets `grace` seconds after its
@@ -382,6 +389,7 @@ in
           latestDump
           deleteAccount
           protectOauthTokens
+          seedReviewer
         ];
         systemd.tmpfiles.settings.agentsplit-backup.${cfg.backup.directory}.d = {
           user = "postgres";

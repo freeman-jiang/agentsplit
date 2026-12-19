@@ -3,12 +3,14 @@
 // when an invitation is pending, open or usable.
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { invitations } from '../../db/schema/app'
+import { Forbidden } from '../shared/api'
 import { normalizeEmail } from '../shared/groups'
 import { randomId, SECRET_TOKEN } from '../shared/ids'
 import { absoluteUrl, invitationPath, invitationTokenOfPath } from '../shared/paths'
 import { LIMITS } from '../shared/limits'
 import type { Db } from './core/db'
 import { randomToken, sha256Hex } from './core/ids'
+import { isReviewerInviteEmailAllowed, REVIEWER_USER_ID } from './core/reviewer'
 
 export type Invitation = typeof invitations.$inferSelect
 
@@ -65,11 +67,14 @@ export async function createInvitation(
   tx: Db,
   data: { groupId: string; email: string; participantId: string; participantName: string; createdBy: string; baseUrl: string },
 ) {
+  const email = normalizeEmail(data.email)
+  if (data.createdBy === REVIEWER_USER_ID && !isReviewerInviteEmailAllowed(email))
+    throw new Forbidden({ message: 'The demo reviewer account may only invite @example.com or @agentsplit.test addresses.' })
   const token = randomToken()
   const invitation = {
     id: randomId(),
     groupId: data.groupId,
-    email: normalizeEmail(data.email),
+    email,
     participantId: data.participantId,
     participantName: data.participantName,
     // Hex SHA-256, as the current app stores it, so imported invitations keep working.

@@ -244,6 +244,7 @@ export async function getGroupDetails(db: Db, data: { principal: Principal; grou
 function checkedSlug(raw: string | null): string | null {
   const slug = normalizeSlug(raw ?? '')
   if (!slug) return null
+  if (slug === 'reviewer-sign-in') throw new Invalid({ message: 'This URL is reserved.', field: 'slug' })
   const problem = slugProblem(slug)
   if (problem) throw new Invalid({ message: problem, field: 'slug' })
   return slug

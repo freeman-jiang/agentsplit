@@ -18,6 +18,7 @@ import { METADATA_PATHS, protectedResourceMetadata } from '../auth/challenge'
 import { removeExpiredDpopProofs } from '../auth/oauth'
 import { handleAuthRoute } from '../auth/oauth-routes'
 import { originAllowed } from '../auth/origin'
+import { handleReviewerSignInPost, removeExpiredReviewerRateLimits, renderReviewerSignInPage, reviewerNextFromUrl } from '../auth/reviewer-sign-in'
 import { requestSession } from '../auth/session'
 import type { Bucket } from '../bucket'
 import type { CallName, WithDb } from '../calls'
@@ -25,6 +26,7 @@ import { clientCensus } from '../clients'
 import { withBufferedBody } from '../core/body'
 import type { AppSettings } from '../core/config'
 import { makeDb, type Db } from '../core/db'
+import { REVIEWER_SIGN_IN_API_PATH, REVIEWER_SIGN_IN_PAGE_PATH } from '../core/reviewer'
 import { createDownloadLimiter, type DownloadLimiter } from '../download-limits'
 import { downloadExport } from '../export-routes'
 import { groupRedirect, idPathOf } from '../group-urls'
@@ -176,9 +178,10 @@ export function createApp(platform: Platform) {
    * src/server/auth/oauth-routes.ts.
    */
   let auth: Auth | undefined
+  const getAuth = () => (auth ??= createAuth({ ...config, db: platform.pool, appleSignIn: apple }))
   async function authHandler(request: Request): Promise<Response> {
     try {
-      const ready = (auth ??= createAuth({ ...config, db: platform.pool, appleSignIn: apple }))
+      const ready = getAuth()
       const response = await handleAuthRoute({ db: platform.pool, request, baseUrl, secret, handle: (r) => ready.handler(r) })
       return await complete({ request, response, cacheControl: 'no-store' })
     } catch (error) {
@@ -264,10 +267,26 @@ export function createApp(platform: Platform) {
     // offline_access from it, which left Claude Code without refresh tokens (docs/history/v2/OAUTH-CLAUDE-CODE.md).
     if (METADATA_PATHS.has(url.pathname)) return protectedResourceMetadata(request, baseUrl)
     if (url.pathname === OPENAI_APPS_CHALLENGE_PATH) return openaiAppsChallengeResponse({ request, token: config.openaiAppsChallenge })
+    // Off-by-default directory review sign-in POST endpoint: 404 when unconfigured, 16 KiB body cap when enabled.
+    if (url.pathname === REVIEWER_SIGN_IN_API_PATH) {
+      const reviewerLogin = config.reviewerLogin
+      if (!reviewerLogin) return jsonError({ status: 404, message: 'Not found' })
+      if (request.method !== 'POST') return jsonError({ status: 405, message: 'Method not allowed', headers: { Allow: 'POST' } })
+      return withBufferedBody(request, { maxBytes: AUTH_BODY_BYTES }, (whole) =>
+        withDb((db) => handleReviewerSignInPost({ db, request: whole, baseUrl, reviewerLogin, getAuth })),
+      )
+    }
     // OAuth discovery: Better Auth serves the authorization-server metadata.
     if (url.pathname.startsWith(`${AUTH_PATH}/`) || url.pathname.startsWith('/.well-known/')) {
       if (!isAllowedAuthPathname(url.pathname)) return jsonError({ status: 404, message: 'Not found' })
       return withBufferedBody(request, { maxBytes: AUTH_BODY_BYTES }, (whole) => authHandler(whole))
+    }
+    // Off-by-default directory review sign-in page: 404 (no-store) when unconfigured, never falls through to the SPA.
+    if (url.pathname === REVIEWER_SIGN_IN_PAGE_PATH) {
+      if (!config.reviewerLogin) return jsonError({ status: 404, message: 'Not found' })
+      if (request.method !== 'GET' && request.method !== 'HEAD')
+        return jsonError({ status: 405, message: 'Method not allowed', headers: { Allow: 'GET, HEAD' } })
+      return asDocument(renderReviewerSignInPage({ nextPath: reviewerNextFromUrl(url) }))
     }
     if (HEALTH_PATHS.has(url.pathname)) return url.pathname === LIVENESS_PATH ? livenessResponse() : readinessResponse(checkDatabase)
     if (url.pathname === ROBOTS_PATH) return robotsTxt(baseUrl)
@@ -348,6 +367,7 @@ export function createApp(platform: Platform) {
         ['deleted receipts removed from storage', () => purgeDeletedReceipts({ withDb, bucket })],
         ['expired DPoP replay rows removed', () => withDb(removeExpiredDpopProofs)],
         ['expired idempotency keys removed', () => withDb(removeExpiredIdempotencyKeys)],
+        ['expired reviewer rate-limit rows removed', () => withDb((db) => removeExpiredReviewerRateLimits(db, time))],
       ]
       for (const [what, step] of steps) {
         try {
