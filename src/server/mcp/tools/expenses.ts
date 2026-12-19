@@ -4,18 +4,17 @@
 // services, which check membership, validate, record history and check
 // revisions. Multiple payers are new: `payers` beside the current single `paidBy`.
 import { Schema } from 'effect'
-import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, Invalid, NewId, SearchText } from '../../../shared/api'
+import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, IdempotencyKey, Invalid, NewId, SearchText } from '../../../shared/api'
 import { PrivatePeople } from '../../../shared/api/feed'
 import type { ExpenseDraft } from '../../../shared/expense-rules'
 import { LIMITS, mebibytes } from '../../../shared/limits'
 import { formatMinor, minorOf } from '../../../shared/minor'
 import { CATEGORY, RECEIPT_CONTENT_TYPES, RECURRENCE_BY_NAME, RECURRENCE_LIST, RECURRENCE_NAMES, SPLIT_MODE_BY_NAME, SPLIT_MODE_NAMES } from '../../../shared/vocabulary'
-import { randomId } from '../../../shared/ids'
 import { attributionOf } from '../../activity'
 import type { ExpenseFilter } from '../../expense-read'
 import * as history from '../../history'
 import * as ledger from '../../ledger'
-import { attachUploads, prepareUploads } from '../../receipt-uploads'
+import { attachUploads, prepareUploads, type UploadTarget as PreparedUploadTarget } from '../../receipt-uploads'
 import type { ImageInfo } from '../../receipts'
 import { createUngroupedExpense } from '../../ungrouped'
 import { PAYMENT_RULES, RECORDING_RULES } from './instructions'
@@ -322,7 +321,7 @@ export const createExpense = defineTool({
   name: 'create_expense',
   kind: 'write',
   destructive: false,
-  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG or PNG, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Supply a stable 21-character expenseId and read it before retrying an uncertain create.`,
+  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG or PNG, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Pass idempotencyKey (or a 21-character expenseId) so retries return the original expense instead of duplicating; one-time upload and invitation URLs are omitted on replay.`,
   input: Schema.Struct({
     groupId: optional(
       IdInput.annotate({
@@ -333,6 +332,7 @@ export const createExpense = defineTool({
     expense: ExpenseCreateInput,
     uploads: optional(Uploads),
     expenseId: optional(NewId),
+    idempotencyKey: optional(IdempotencyKey),
   }),
   strict: ['', 'expense', 'uploads[]'],
   output: Schema.Struct({
@@ -344,12 +344,11 @@ export const createExpense = defineTool({
   run: async ({ db, principal, baseUrl }, input) => {
     if (input.groupId === undefined && !input.people) throw new Invalid({ message: 'Supply groupId for a group expense, or people for an ungrouped expense.' })
     if (input.groupId !== undefined && input.people) throw new Invalid({ message: 'With groupId, use its existing participant IDs and omit people.' })
-    const expenseId = input.expenseId ?? randomId()
+    const expenseId = input.expenseId ?? null
+    const idempotencyKey = input.idempotencyKey ?? null
     const draft = draftOf(input.expense)
-    // The stable create ID is the idempotency guard: a reused ID is a Conflict, never a second expense.
-    // So the tool sends no idempotency key, and the write skips the key's lookup and row.
-    const duplicate = (error: unknown) => (error instanceof Conflict && error.id === expenseId ? new Conflict({ ...error, message: DUPLICATE_ID }) : error)
-    const idempotencyKey = null
+    const duplicate = (error: unknown) =>
+      expenseId !== null && error instanceof Conflict && error.id === expenseId ? new Conflict({ ...error, message: DUPLICATE_ID }) : error
     if (input.groupId === undefined) {
       if (input.uploads?.length || input.expense.documents?.length) throw new Invalid({ message: 'Save an ungrouped expense first, then attach its receipts.' })
       const created = await createUngroupedExpense(db, { principal, baseUrl, expenseId, idempotencyKey, people: input.people ?? [], expense: draft }).catch((error: unknown) => {
@@ -368,12 +367,22 @@ export const createExpense = defineTool({
         uploadError: null,
       }
     }
+    let targets: { uploads: PreparedUploadTarget[]; uploadError: string | null } = { uploads: [], uploadError: null }
     const saved = await ledger
-      .createExpense(db, { principal, groupId: input.groupId, expenseId, idempotencyKey, expense: draft, documents: input.expense.documents ?? [] })
+      .createExpense(db, {
+        principal,
+        groupId: input.groupId,
+        expenseId,
+        idempotencyKey,
+        expense: draft,
+        documents: input.expense.documents ?? [],
+        onCreate: async (created) => {
+          targets = await prepareUploads(db, { principal, groupId: created.groupId, expenseId: created.id, requests: input.uploads, baseUrl })
+        },
+      })
       .catch((error: unknown) => {
         throw duplicate(error)
       })
-    const targets = await prepareUploads(db, { principal, groupId: saved.groupId, expenseId: saved.id, requests: input.uploads, baseUrl })
     return { groupId: saved.groupId, expenseId: saved.id, revision: saved.revision, amount: saved.amount, currencyCode: saved.currency, ...targets }
   },
 })

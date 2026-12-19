@@ -10,6 +10,7 @@ import type { Principal } from './core/access'
 import type { RevokeApple } from './auth/apple'
 import { sessionPrincipal } from './auth/session'
 import type { Bucket } from './bucket'
+import type { DownloadLimiter } from './download-limits'
 import { clientOf, mustUpdate, type ClientBuild, type ClientCensus } from './clients'
 import { answerOf, readAnswerOf, runRead, runWrite, type AfterCommit, type CallName, type WithDb } from './calls'
 import type { Db } from './core/db'
@@ -31,6 +32,9 @@ export class Clients extends Context.Service<Clients, { readonly builds: Builds;
 
 /** The receipts bucket, for handlers that remove receipts from storage after their write commits. */
 export class ReceiptBucket extends Context.Service<ReceiptBucket, Bucket>()('agentsplit/ReceiptBucket') {}
+
+/** Concurrency and rate limiter for heavy exports and receipt archive downloads. */
+export class Downloads extends Context.Service<Downloads, DownloadLimiter>()('agentsplit/Downloads') {}
 
 /**
  * This request's database connection, ID, and post-release work queue. The

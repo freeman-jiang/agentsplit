@@ -3,7 +3,7 @@
 // (src/trpc/routers/groups/*, src/lib/group-access.ts). They call the groups
 // and ungrouped services, which check access and write the log.
 import { Result, Schema } from 'effect'
-import { Id as IdInput, Invalid, NewId } from '../../../shared/api'
+import { Id as IdInput, IdempotencyKey, Invalid, NewId } from '../../../shared/api'
 import { AccessRequest, Email, GROUP_NAME_LENGTH, GroupName, Information, PERSON_NAME_LENGTH, PersonName, ShareUrl, SlugInput, type GroupChanges, type GroupCreateInput } from '../../../shared/api/groups'
 import { CURRENCIES, CURRENCY_CODES, isCurrencyCode, type CurrencyCode } from '../../../shared/currencies'
 import { groupPath } from '../../../shared/groups'
@@ -156,7 +156,7 @@ export const createGroup = defineTool({
   kind: 'write',
   destructive: false,
   description:
-    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. An optional caller-minted 21-character groupId prevents accidental duplicate creation; check it before retrying an uncertain result.',
+    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. Pass idempotencyKey (or a 21-character groupId) so retries return the original group instead of duplicating.',
   input: Schema.Struct({
     group: Schema.Struct({
       name: GroupInputFields.name,
@@ -167,6 +167,7 @@ export const createGroup = defineTool({
       participants: Schema.Array(Schema.Struct({ name: Name })).check(Schema.isMaxLength(LIMITS.participantsPerGroup - 1)),
     }),
     groupId: optional(NewId),
+    idempotencyKey: optional(IdempotencyKey),
   }),
   strict: [''],
   output: GroupWritten,
@@ -179,9 +180,14 @@ export const createGroup = defineTool({
       defaultCurrency: currencyOf({ currency: g.currency, currencyCode: g.currencyCode }),
       participants: g.participants.map((p) => ({ name: p.name })),
     }
-    // Each call is new, so it sends no idempotency key. A reused groupId is an
-    // Invalid state error, which errorBody answers as CONFLICT (P-TOOL-CREATEGROUP-04).
-    const created = await groups.createGroup(db, { principal, baseUrl, groupId: input.groupId ?? null, idempotencyKey: null, group })
+    // With idempotencyKey, retries replay the created group; without it, a reused groupId answers CONFLICT.
+    const created = await groups.createGroup(db, {
+      principal,
+      baseUrl,
+      groupId: input.groupId ?? null,
+      idempotencyKey: input.idempotencyKey ?? null,
+      group,
+    })
     return written(db, { principal, groupId: created.id })
   },
 })
@@ -263,7 +269,8 @@ const AccessInput = Schema.Struct({
     IdInput.annotate({ description: 'The existing participant to invite or bind. A membership identity cannot later be switched.' }),
   ),
   role: optional(Schema.Literals(ROLES)),
-} satisfies Record<Field | 'action', Schema.Top>).check(
+  idempotencyKey: optional(IdempotencyKey),
+} satisfies Record<Field | 'action' | 'idempotencyKey', Schema.Top>).check(
   Schema.makeFilter((input) => {
     const missing = REQUIRED[input.action].filter((field) => !input[field])
     return missing.length === 0 || missing.map((field) => `${field} is required`).join('; ')
@@ -273,7 +280,7 @@ const AccessInput = Schema.Struct({
 export const manageGroupAccess = defineTool({
   name: 'manage_group_access',
   kind: 'write',
-  description: `Manage membership: join with an email-bound invitation shareUrl; leave with groupId. Admin actions: invite with groupId, email and participantId (an existing unclaimed participant) (returns a single-use URL valid for ${LIMITS.invitationDays} days; share it with the intended person), revoke_invitation with invitationId, remove_member with userId, set_role with userId and role=${ROLES.join('|')}. Read members, their fixed participantId, and pending invitations with get_group. For an unbound legacy member only, an admin can bind_member with userId, verified email and participantId. For a private ungrouped expense, renew_invitation with groupId and participantId atomically replaces its invitation, including an expired one; only its original email can be invited. For a new named-group participant, first call update_group preserving all existing participants, then invite the returned participantId. This returns a link and sends no email. joined is true only after a join. Identity bindings cannot be changed; removal retains the identity and history. The last admin cannot leave or be demoted. A group URL grants no access. Changes apply immediately to all user keys; ledger history is preserved. Invitations are not idempotent: do not blindly retry an uncertain invite; inspect get_group first.`,
+  description: `Manage membership: join with an email-bound invitation shareUrl; leave with groupId. Admin actions: invite with groupId, email and participantId (an existing unclaimed participant) (returns a single-use URL valid for ${LIMITS.invitationDays} days; share it with the intended person), revoke_invitation with invitationId, remove_member with userId, set_role with userId and role=${ROLES.join('|')}. Read members, their fixed participantId, and pending invitations with get_group. For an unbound legacy member only, an admin can bind_member with userId, verified email and participantId. For a private ungrouped expense, renew_invitation with groupId and participantId atomically replaces its invitation, including an expired one; only its original email can be invited. For a new named-group participant, first call update_group preserving all existing participants, then invite the returned participantId. This returns a link and sends no email. joined is true only after a join. Identity bindings cannot be changed; removal retains the identity and history. The last admin cannot leave or be demoted. A group URL grants no access. Changes apply immediately to all user keys; ledger history is preserved. Pass idempotencyKey so retries never duplicate or revoke; secret invitation URLs are returned once and omitted on replay.`,
   input: AccessInput,
   strict: [''],
   output: Schema.Struct({
@@ -283,16 +290,23 @@ export const manageGroupAccess = defineTool({
   }),
   run: async ({ db, principal, baseUrl }, input) => {
     const field = (name: Field) => input[name] ?? ''
+    const idempotencyKey = input.idempotencyKey ?? null
     if (input.action === 'renew_invitation') {
-      const invitation = await renewPrivateInvitation(db, { principal, baseUrl, groupId: field('groupId'), participantId: field('participantId') })
-      const { groupId, ...rest } = invitation
-      return { groupId, joined: false, invitation: rest }
+      const invitation = await renewPrivateInvitation(db, {
+        principal,
+        baseUrl,
+        groupId: field('groupId'),
+        participantId: field('participantId'),
+        idempotencyKey,
+      })
+      const { groupId, url, ...rest } = invitation
+      return { groupId, joined: false, ...(url ? { invitation: { ...rest, url } } : {}) }
     }
     // Each field was decoded with the contract's schema; this checks the action's member as a whole.
     const decoded = decodeAccessRequest({ action: input.action, ...Object.fromEntries(REQUIRED[input.action].map((name) => [name, field(name)])) })
     if (Result.isFailure(decoded)) throw new Invalid({ message: decoded.failure.message })
     const request = decoded.success
-    const result = await groups.changeAccess(db, { principal, baseUrl, idempotencyKey: null, request })
+    const result = await groups.changeAccess(db, { principal, baseUrl, idempotencyKey, request })
     const i = result.invitation
     return {
       groupId: result.groupId,

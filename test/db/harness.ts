@@ -10,6 +10,7 @@ import { MCP_TOOLS } from '~/server/mcp/tools'
 import { createAuth } from '~/server/auth/auth'
 import type { AppleSignIn } from '~/server/auth/apple'
 import type { Bucket } from '~/server/bucket'
+import type { DownloadLimiter } from '~/server/download-limits'
 import type { AppSettings } from '~/server/core/config'
 import { makeDb } from '~/server/core/db'
 import { instrumentPool } from '~/server/perf'
@@ -43,6 +44,7 @@ export function testApp(data: {
   assets?: (request: Request) => Promise<Response>
   apple?: AppleSignIn
   iosBuilds?: Builds
+  downloads?: DownloadLimiter
 }) {
   return createApp({
     config: data.settings ?? testSettings(),
@@ -52,6 +54,7 @@ export function testApp(data: {
     assets: data.assets ?? (async () => new Response('SPA page', { headers: { 'Content-Type': 'text/html' } })),
     apple: data.apple ?? null,
     ...(data.iosBuilds ? { iosBuilds: data.iosBuilds } : {}),
+    ...(data.downloads ? { downloads: data.downloads } : {}),
   })
 }
 

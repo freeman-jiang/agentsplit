@@ -5,13 +5,22 @@
 import type { Reader } from './auth/authenticate'
 import type { Db } from './core/db'
 import type { FileExportFormat } from '../shared/paths'
+import { downloadLimitResponse, type DownloadLimiter } from './download-limits'
 import { EXPORTS } from './export'
 import { domainErrorResponse } from './core/errors'
 import { contentDisposition } from './headers'
 
-export async function downloadExport(data: { db: Db; reader: Reader; group: string; format: FileExportFormat }): Promise<Response> {
+export async function downloadExport(data: {
+  db: Db
+  reader: Reader
+  group: string
+  format: FileExportFormat
+  downloads?: DownloadLimiter
+}): Promise<Response> {
   const { reader } = data
   if ('response' in reader) return reader.response
+  const lease = data.downloads?.acquire({ kind: 'export', userId: reader.principal.userId })
+  if (lease && !lease.ok) return downloadLimitResponse(lease)
   try {
     const file = await EXPORTS[data.format](data.db, { principal: reader.principal, groupId: data.group })
     return new Response(file.content, {
@@ -20,5 +29,7 @@ export async function downloadExport(data: { db: Db; reader: Reader; group: stri
     })
   } catch (error) {
     return domainErrorResponse(error)
+  } finally {
+    lease?.release()
   }
 }

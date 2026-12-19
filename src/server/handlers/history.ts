@@ -1,8 +1,8 @@
-import { Layer } from 'effect'
+import { Effect, Layer } from 'effect'
 import * as balances from '../balances'
 import * as exports from '../export'
 import * as history from '../history'
-import { Api, read } from '../rpc'
+import { Api, Downloads, read } from '../rpc'
 import * as stats from '../stats'
 
 export const HistoryHandlers = Layer.mergeAll(
@@ -12,5 +12,9 @@ export const HistoryHandlers = Layer.mergeAll(
   Api.toLayerHandler('history.balances', ({ groupId, ...selection }) => read((db, principal) => balances.savedBalances(db, { principal, groupId, ...selection }))),
   Api.toLayerHandler('stats.overview', ({ groupId, ...scope }) => read((db, principal) => stats.statsOverview(db, { principal, groupId, ...scope }))),
   Api.toLayerHandler('stats.expenses', ({ groupId, ...scope }) => read((db, principal) => stats.statsExpenses(db, { principal, groupId, ...scope }))),
-  Api.toLayerHandler('export.group', ({ groupId, format }) => read((db, principal) => exports.exportFile(db, { principal, groupId, format }))),
+  Api.toLayerHandler('export.group', ({ groupId, format }) =>
+    Effect.flatMap(Downloads, (downloads) =>
+      read((db, principal) => downloads.run({ kind: 'export', userId: principal.userId }, () => exports.exportFile(db, { principal, groupId, format }))),
+    ),
+  ),
 )

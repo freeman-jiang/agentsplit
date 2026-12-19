@@ -5,8 +5,8 @@
 // the deletion, readers show a tombstone, and the object leaves storage.
 import { eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { deletedReceipts, groups } from '../../db/schema/app'
-import { Forbidden, NotFound, type ReceiptOrder as ReceiptOrderSchema } from '../shared/api'
-import { LIMITS } from '../shared/limits'
+import { Forbidden, Invalid, NotFound, type ReceiptOrder as ReceiptOrderSchema } from '../shared/api'
+import { LIMITS, megabytes } from '../shared/limits'
 import { receiptDownloadPath } from '../shared/paths'
 import { RECEIPT_FORMATS, type GroupKind, type Role } from '../shared/vocabulary'
 import type { Bucket } from './bucket'
@@ -14,6 +14,7 @@ import type { AfterCommit } from './calls'
 import type { Db } from './core/db'
 import { myMemberships, requireMember, type Principal } from './core/access'
 import { apiKeyCount } from './auth/api-key'
+import { ARCHIVE_MAX_BYTES, ARCHIVE_MAX_ENTRIES } from './download-limits'
 import { removeDocuments } from './ledger'
 import { countsAgainst, deletedForGood, receiptUsage } from './receipt-quota'
 import { receiptKey } from './receipts'
@@ -226,7 +227,7 @@ export async function purgeDeletedReceipts(
 
 export type ArchiveEntry = { name: string; key: string; time: Date }
 
-type ArchiveRow = { url: string; created_at: string; expense: { date: string; title: string; live: boolean } | null }
+type ArchiveRow = { url: string; created_at: string; bytes: string; expense: { date: string; title: string; live: boolean } | null }
 
 /** A file name without path separators, control characters or characters that Windows refuses. */
 const safeName = (text: string) =>
@@ -240,20 +241,27 @@ const safeName = (text: string) =>
  * The receipts of a group that members can download, deleted ones left out,
  * each with a file name: "<expense date> <title>.<ext>" for a live expense,
  * under "Deleted expenses/" for a deleted one, and under "Not attached/" for a
- * receipt that no expense shows now. Checks membership.
+ * receipt that no expense shows now. Checks membership and archive bounds
+ * before streaming starts.
  */
-export async function receiptArchive(db: Db, data: { principal: Principal; groupId: string }) {
+export async function receiptArchive(
+  db: Db,
+  data: { principal: Principal; groupId: string; maxEntries?: number; maxBytes?: number },
+) {
+  const maxEntries = data.maxEntries ?? ARCHIVE_MAX_ENTRIES
+  const maxBytes = data.maxBytes ?? ARCHIVE_MAX_BYTES
   const { groupId } = await requireMember(db, data)
   const result = await db.execute<ArchiveRow>(sql`
     SELECT x.url, ${iso(sql`min(x.created_at)`)} AS created_at,
+      coalesce(max(x.bytes), 0)::bigint::text AS bytes,
       (SELECT json_build_object('date', e.expense_date::text, 'title', e.title, 'live', e.deleted_at IS NULL)
         FROM expense_documents d JOIN expenses e ON e.id = d.expense_id
         WHERE e.group_id = ${groupId} AND d.url = x.url
         ORDER BY e.deleted_at IS NULL DESC, e.expense_date DESC, e.id LIMIT 1) AS expense
     FROM (
-      SELECT r.url, r.created_at FROM receipts r WHERE r.group_id = ${groupId}
+      SELECT r.url, r.created_at, r.bytes FROM receipts r WHERE r.group_id = ${groupId}
       UNION ALL
-      SELECT d.url, e.created_at FROM expense_documents d JOIN expenses e ON e.id = d.expense_id WHERE e.group_id = ${groupId}
+      SELECT d.url, e.created_at, 0 AS bytes FROM expense_documents d JOIN expenses e ON e.id = d.expense_id WHERE e.group_id = ${groupId}
     ) x
     WHERE NOT EXISTS (SELECT 1 FROM receipts r JOIN deleted_receipts dr ON dr.receipt_id = r.id WHERE r.group_id = ${groupId} AND r.url = x.url)
     GROUP BY x.url
@@ -261,9 +269,23 @@ export async function receiptArchive(db: Db, data: { principal: Principal; group
   `)
   const used = new Set<string>()
   const entries: ArchiveEntry[] = []
+  let totalBytes = 0
   for (const row of result.rows) {
     const key = receiptKey(row.url)
     if (!key) continue
+    totalBytes += Number(row.bytes)
+    if (entries.length >= maxEntries) {
+      throw new Invalid({
+        message: `This group has more than ${maxEntries} receipts, which exceeds the ZIP download limit. Download individual receipts instead.`,
+        reason: 'precondition',
+      })
+    }
+    if (totalBytes > maxBytes) {
+      throw new Invalid({
+        message: `This group's receipts exceed the ${megabytes(maxBytes)} ZIP download limit. Download individual receipts instead.`,
+        reason: 'precondition',
+      })
+    }
     const ext = Object.values(RECEIPT_FORMATS).find((f) => key.toLowerCase().endsWith(`.${f.extension}`))?.extension ?? RECEIPT_FORMATS['image/jpeg'].extension
     const base = row.expense
       ? `${row.expense.live ? '' : 'Deleted expenses/'}${row.expense.date} ${safeName(row.expense.title)}`
