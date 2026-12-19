@@ -17,9 +17,8 @@ import { NativeSelect } from '~/client/ui/native-select'
 import type { FeedItem } from '~/shared/api'
 import { LIMITS } from '~/shared/limits'
 import { DashboardBalance } from './-dashboard-balance'
-import { toFilter } from './-dashboard-filter'
+import { text, toFilter, type FilterKey } from './-dashboard-filter'
 import type { DashboardProps } from './-dashboard-loader'
-import { text, type FilterKey } from './-dashboard-search'
 import { FirstRun } from './-first-run'
 
 const ADVANCED: FilterKey[] = ['person', 'payer', 'currency', 'category', 'type', 'from', 'to']

@@ -1,6 +1,6 @@
 import { lazy, type ComponentType } from 'react'
 import type { Me } from '~/shared/api'
-import type { SearchParams } from './-dashboard-search'
+import type { SearchParams } from './-dashboard-filter'
 
 export type DashboardProps = {
   readonly me: typeof Me.Type

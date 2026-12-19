@@ -6,8 +6,8 @@ import { LoginButton } from '~/client/components/login-button'
 import { accountBalancesQuery, feedOptionsQuery, feedQuery } from '~/client/queries/feed'
 import { meQuery } from '~/client/queries/session'
 import type { Me } from '~/shared/api'
+import { parseSearch, text, toFilter, type SearchParams } from './-dashboard-filter'
 import { getLoadedDashboard, LazyDashboard, loadDashboard } from './-dashboard-loader'
-import { parseSearch, text, type SearchParams } from './-dashboard-search'
 
 const LandingSections = lazy(() => import('./-landing-sections').then((m) => ({ default: m.LandingSections })))
 
@@ -20,13 +20,11 @@ export const Route = createFileRoute('/')({
     // Start the dashboard's reads and its code chunk together; the RPC client batches the reads into one request.
     void queryClient.prefetchQuery(accountBalancesQuery)
     void queryClient.prefetchQuery(feedOptionsQuery)
-    // Unfiltered visits prefetch the default feed in the same batch without pulling filter validators into the entry chunk.
+    // The list joins them on the first visit. A search waits for its debounce in the page, so it is not read here.
     const search = parseSearch(location.search)
-    const hasFilters = Object.values(search).some((value) => text(value) !== '')
-    if (!hasFilters) {
-      const defaultFeed = feedQuery({ involvingMe: true })
-      if (!queryClient.getQueryData(defaultFeed.queryKey)) void queryClient.prefetchInfiniteQuery(defaultFeed)
-    }
+    const parsed = toFilter(search, '')
+    if (!text(search.q) && 'filter' in parsed && !queryClient.getQueryData(feedQuery(parsed.filter).queryKey))
+      void queryClient.prefetchInfiniteQuery(feedQuery(parsed.filter))
     await loadDashboard()
   },
   component: Home,

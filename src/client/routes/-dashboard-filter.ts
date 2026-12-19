@@ -1,9 +1,27 @@
-import { currencyParam, oneOf } from '~/client/search'
+import { currencyParam, oneOf, searchParams, text as textOf, textParam } from '~/client/search'
 import type { FeedFilter, FeedScope } from '~/shared/api'
 import { isCalendarDate } from '~/shared/dates'
 import { LIMITS } from '~/shared/limits'
 import { EXPENSE_KINDS } from '~/shared/vocabulary'
-import { text, type SearchParams } from './-dashboard-search'
+
+// Every filter stays as the URL has it, so a value the feed cannot use shows a message (toFilter).
+export const parseSearch = searchParams({
+  q: textParam,
+  group: textParam,
+  view: textParam,
+  person: textParam,
+  payer: textParam,
+  type: textParam,
+  currency: textParam,
+  category: textParam,
+  from: textParam,
+  to: textParam,
+})
+
+export type SearchParams = ReturnType<typeof parseSearch>
+export type FilterKey = keyof SearchParams
+
+export const text = (value: string | number | undefined) => textOf(value) ?? ''
 
 /** The Group select's choices that are a scope rather than one group; 'all' filters nothing. */
 const scopeParam = oneOf(['grouped', 'ungrouped'] as const satisfies ReadonlyArray<typeof FeedScope.Type>)

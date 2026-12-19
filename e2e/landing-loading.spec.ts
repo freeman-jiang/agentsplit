@@ -80,3 +80,24 @@ test('signed-in / renders Dashboard directly with zero flash of the landing page
   expect(landingMounts, 'Dashboard load must never mount landing content').toBe(0)
   expect(jsRequests.filter((path) => /\/assets\/(-landing-sections|auth-client)-/.test(path))).toEqual([])
 })
+
+test('signed-in filtered dashboard (/?view=all) batches balances, options and feed list in one RPC request', async ({ page, context, baseURL }) => {
+  const household = await seedHousehold(context, baseURL ?? '')
+  await addExpense(household, 'exp-filtered-batch', draft(household, { title: 'Filtered dinner', amount: '24.00', date: '2026-06-16' }))
+
+  const rpcBatches: string[][] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/rpc') {
+      const parsed = JSON.parse(request.postData() ?? '[]') as Array<{ tag?: string }>
+      rpcBatches.push(parsed.map((item) => item.tag ?? ''))
+    }
+  })
+
+  await page.goto('/?view=all')
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByText('Filtered dinner')).toBeVisible()
+
+  const dashboardBatch = rpcBatches.find((tags) => tags.includes('feed.balances'))
+  expect(dashboardBatch).toBeDefined()
+  expect(dashboardBatch).toEqual(expect.arrayContaining(['feed.balances', 'feed.options', 'feed.list']))
+})
