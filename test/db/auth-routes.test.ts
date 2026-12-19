@@ -164,14 +164,20 @@ describe('auth route allowlist and limits', () => {
     expect(unauth.status).toBe(401)
   })
 
-  it('keeps discovery, JWKS, session lookup and sign-out reachable', async () => {
+  it('keeps discovery, JWKS, session lookup and sign-out reachable with safe cache headers', async () => {
     const dave = await h.account('dave')
+    const protectedResource = await h.fetch(new Request(`${BASE}/.well-known/oauth-protected-resource/api/mcp`))
+    expect(protectedResource.status).toBe(200)
+    expect(protectedResource.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60, stale-if-error=86400')
     const discovery = await h.fetch(new Request(`${BASE}/.well-known/oauth-authorization-server/api/auth`))
     expect(discovery.status).toBe(200)
+    expect(discovery.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60')
     const jwks = await h.fetch(new Request(`${BASE}/api/auth/jwks`))
     expect(jwks.status).toBe(200)
+    expect(jwks.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=60')
     const session = await h.fetch(new Request(`${BASE}/api/auth/get-session`, { headers: { cookie: dave.cookie } }))
     expect(session.status).toBe(200)
+    expect(session.headers.get('cache-control')).toBe('no-store')
     const out = await h.fetch(
       new Request(`${BASE}/api/auth/sign-out`, {
         method: 'POST',
@@ -180,6 +186,7 @@ describe('auth route allowlist and limits', () => {
       }),
     )
     expect(out.status).toBe(200)
+    expect(out.headers.get('cache-control')).toBe('no-store')
   })
 
   it('keeps reviewer sign-in routes 404 when disabled and enforces the 16 KiB body cap when enabled', async () => {

@@ -1,14 +1,15 @@
 // A stand-in for Cloudflare's edge and the tunnel connector, between the
 // benchmark's clients and the server. It serves the files of the client build
 // itself, as the edge cache does, and forwards everything else (the API and
-// the SPA page) to the server with `Accept-Encoding: gzip`, as Cloudflare asks
-// the origin. For each forwarded request it counts the bytes that would leave
-// the VM: the status line, the response headers and the body as the server
-// sent it.
+// the SPA page) to the server with `Accept-Encoding: br, gzip`, as cloudflared
+// asks the origin. For each forwarded request it counts the bytes that would
+// leave the VM: the status line, the response headers and the body as the
+// server sent it.
 import { readdirSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { join, relative } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
+import { accepts, type ContentEncoding } from '../../src/server/compression'
 
 const TYPES: Readonly<Record<string, string>> = {
   js: 'text/javascript; charset=utf-8',
@@ -30,11 +31,11 @@ export type Exchange = {
   readonly status: number
   /** The status line, the headers and the blank line, as HTTP/1.1 text. */
   readonly headerBytes: number
-  /** The body as the server sent it (gzipped when it gzipped it). */
+  /** The body as the server sent it (compressed when the server compressed it). */
   readonly bodyBytes: number
-  /** The body after gunzip, or the body itself. */
+  /** The body after Brotli or gzip decompression, or the body itself. */
   readonly decodedBytes: number
-  readonly gzipped: boolean
+  readonly encoding: ContentEncoding | null
   readonly milliseconds: number
 }
 
@@ -91,6 +92,41 @@ const headerBytes = (response: http.IncomingMessage) => {
   return bytes
 }
 
+function copyHeaders(incoming: http.IncomingHttpHeaders): Record<string, string | string[]> {
+  const copied: Record<string, string | string[]> = {}
+  for (const [name, value] of Object.entries(incoming)) {
+    if (value !== undefined && name !== 'transfer-encoding' && name !== 'connection') copied[name] = value
+  }
+  return copied
+}
+
+/** Sends a response to the downstream client, decoding if the client did not advertise the origin's encoding. */
+function sendToClient(data: {
+  request: http.IncomingMessage
+  response: http.ServerResponse
+  status: number
+  headers: Readonly<Record<string, string | string[]>>
+  raw: Buffer
+  decoded: Buffer
+  encoding: ContentEncoding | null
+}) {
+  const { request, response, status, raw, decoded, encoding } = data
+  const outHeaders: Record<string, string | string[]> = { ...data.headers }
+  if (status === 304 || status === 204) {
+    delete outHeaders['content-length']
+    response.writeHead(status, outHeaders)
+    response.end()
+    return
+  }
+  const clientAccepts = typeof request.headers['accept-encoding'] === 'string' ? request.headers['accept-encoding'] : ''
+  const useRaw = encoding === null || accepts(clientAccepts, encoding)
+  const body = useRaw ? raw : decoded
+  if (!useRaw) delete outHeaders['content-encoding']
+  outHeaders['content-length'] = String(body.byteLength)
+  response.writeHead(status, outHeaders)
+  response.end(request.method === 'HEAD' ? undefined : body)
+}
+
 /** Starts the edge on loopback `port`, in front of the server at `target`. */
 export async function startEdge(data: { clientDir: string; target: { host: string; port: number }; port: number }): Promise<Edge> {
   const files = staticFiles(data.clientDir)
@@ -114,29 +150,28 @@ export async function startEdge(data: { clientDir: string; target: { host: strin
       const started = performance.now()
       const label = labelOf({ method: request.method ?? 'GET', path: url.pathname, body: body.toString('utf8') })
       const at = phase
-      const headers = { ...request.headers, 'accept-encoding': 'gzip' }
+      const headers = { ...request.headers, 'accept-encoding': 'br, gzip' }
       delete headers['connection']
       const upstream = http.request({ host: data.target.host, port: data.target.port, method: request.method, path: request.url, headers, agent }, (answer) => {
         const parts: Buffer[] = []
         answer.on('data', (chunk: Buffer) => parts.push(chunk))
         answer.on('end', () => {
           const raw = Buffer.concat(parts)
-          const gzipped = (answer.headers['content-encoding'] ?? '').toLowerCase() === 'gzip'
+          const rawEncoding = (answer.headers['content-encoding'] ?? '').toLowerCase()
+          const encoding: ContentEncoding | null = rawEncoding === 'br' ? 'br' : rawEncoding === 'gzip' ? 'gzip' : null
+          const decoded = raw.byteLength === 0 ? raw : encoding === 'br' ? brotliDecompressSync(raw) : encoding === 'gzip' ? gunzipSync(raw) : raw
+          const status = answer.statusCode ?? 0
           exchanges.push({
             label,
             phase: at,
-            status: answer.statusCode ?? 0,
+            status,
             headerBytes: headerBytes(answer),
             bodyBytes: raw.byteLength,
-            decodedBytes: gzipped ? gunzipSync(raw).byteLength : raw.byteLength,
-            gzipped,
+            decodedBytes: decoded.byteLength,
+            encoding,
             milliseconds: performance.now() - started,
           })
-          const forwarded: Record<string, string | string[]> = {}
-          for (const [name, value] of Object.entries(answer.headers)) if (value !== undefined && name !== 'transfer-encoding' && name !== 'connection') forwarded[name] = value
-          forwarded['content-length'] = String(raw.byteLength)
-          response.writeHead(answer.statusCode ?? 502, forwarded)
-          response.end(raw)
+          sendToClient({ request, response, status: status || 502, headers: copyHeaders(answer.headers), raw, decoded, encoding })
         })
       })
       upstream.on('error', (error) => {

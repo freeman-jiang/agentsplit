@@ -5,7 +5,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib'
 import { afterAll, describe, expect, it } from 'vitest'
 import { assetHandler, clientFiles, loadAssets } from '../src/server/assets'
 import { readOperatorSettings, readSettings } from '../src/server/core/config'
@@ -18,6 +18,7 @@ describe('static files', () => {
   mkdirSync(join(dir, 'assets'))
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>AgentSplit</title>')
   writeFileSync(join(dir, 'sw.js'), 'self.addEventListener("fetch", () => {})')
+  writeFileSync(join(dir, 'manifest.webmanifest'), '{"name":"AgentSplit"}')
   const chunk = 'export const a = 1;'.repeat(100)
   writeFileSync(join(dir, 'assets', 'index-abc123.js'), chunk)
   writeFileSync(join(dir, 'assets', 'index-abc123.js.gz'), gzipSync(chunk))
@@ -28,7 +29,7 @@ describe('static files', () => {
 
   it('keeps hashed files for a year and revalidates everything else', async () => {
     expect((await get('/assets/index-abc123.js')).headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
-    for (const path of ['/', '/index.html', '/sw.js', '/home-1234/expenses'])
+    for (const path of ['/', '/index.html', '/sw.js', '/manifest.webmanifest', '/home-1234/expenses'])
       expect((await get(path)).headers.get('cache-control'), path).toBe('no-cache')
   })
 
@@ -68,6 +69,9 @@ describe('the client build at start', () => {
     const zipped = await serve(new Request('https://agentsplit.example/', { headers: { 'accept-encoding': 'gzip' } }))
     expect(zipped.headers.get('content-encoding')).toBe('gzip')
     expect(gunzipSync(new Uint8Array(await zipped.arrayBuffer())).toString()).toBe(expected)
+    const brotli = await serve(new Request('https://agentsplit.example/', { headers: { 'accept-encoding': 'br, gzip' } }))
+    expect(brotli.headers.get('content-encoding')).toBe('br')
+    expect(brotliDecompressSync(new Uint8Array(await brotli.arrayBuffer())).toString()).toBe(expected)
   })
 
   // A wrong CLIENT_DIR would otherwise pass the health checks and answer every page with 404.
