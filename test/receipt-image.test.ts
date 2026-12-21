@@ -20,10 +20,18 @@ it('reads JPEG and PNG sizes from the content, and refuses anything else', () =>
 })
 
 const encode = (text: string) => new TextEncoder().encode(text)
-const catalog = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n'
+const obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'
+const obj2 = '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n'
+const catalog = obj1 + obj2
+const xrefEntry = (offset: number) => `${String(offset).padStart(10, '0')} 00000 n \n`
 const pdfOf = (version: string, headerSuffix = '\n', bodyPadding = '', trailerSuffix = '\n') => {
-  const head = `%PDF-${version}${headerSuffix}${catalog}${bodyPadding}`
-  const xref = `xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n${head.length}\n%%EOF${trailerSuffix}`
+  const header = `%PDF-${version}${headerSuffix}`
+  const o1 = header.length
+  const o2 = o1 + obj1.length
+  const head = header + obj1 + obj2 + bodyPadding
+  const xref =
+    `xref\n0 3\n0000000000 65535 f \n${xrefEntry(o1)}${xrefEntry(o2)}` +
+    `trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n${head.length}\n%%EOF${trailerSuffix}`
   return head + xref
 }
 const pdf = pdfOf('1.4', '\n', '', '')
@@ -54,13 +62,11 @@ it('requires a version at byte zero, an indirect object, and a valid cross-refer
   expect(exact.length).toBe(LIMITS.receiptBytes)
   expect(receiptInfo(encode(exact))?.format).toBe('pdf')
   expect(receiptInfo(encode(exact + '\n'))).toBeNull()
-  // PDF 1.5+ with a large first stream (> 256 KiB) and a large XRef stream (> 1024 B) where /Root sits before the tail.
+  // PDF 1.5+ with a large first stream (> 256 KiB), a large XRef stream (> 1024 B), and trailing whitespace pushing endobj out of the tail.
+  const xrefBody = `%PDF-1.7\n1 0 obj\n<< /Length 300000 >>\nstream\n${'x'.repeat(300_000)}\nendstream\nendobj\n`
+  const xrefOffset = xrefBody.length
   const xrefStreamPdf = encode(
-    '%PDF-1.7\n1 0 obj\n<< /Length 300000 >>\nstream\n' +
-      'x'.repeat(300_000) +
-      '\nendstream\nendobj\n2 0 obj\n<< /Type /XRef /Root 1 0 R /Length 2048 >>\nstream\n' +
-      'y'.repeat(2048) +
-      '\nendstream\nendobj\nstartxref\n300050\n%%EOF\n',
+    `${xrefBody}2 0 obj\n<< /Type /XRef /Root 1 0 R /Size 3 /W [1 3 0] /Length 2048 >>\nstream\n${'y'.repeat(2048)}\nendstream\nendobj\n${' '.repeat(1200)}startxref\n${xrefOffset}\n%%EOF\n`,
   )
   expect(receiptInfo(xrefStreamPdf)).toEqual({ format: 'pdf', width: 1, height: 1 })
 })

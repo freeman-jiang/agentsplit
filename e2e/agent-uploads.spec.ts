@@ -160,16 +160,27 @@ test('batch PDF upload defers the retry toast until the batch completes and retr
   const expenseId = `${household.groupId}-batch`
   await addExpense(household, expenseId, draft(household, { title: 'Office supplies', amount: '35.00', date: '2026-11-05' }))
 
-  let attempts = 0
+  const PDF_A = PDF
+  const PDF_B = Buffer.from(
+    '%PDF-1.4\n% second receipt\n' +
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n' +
+      '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n' +
+      'xref\n0 3\n0000000000 65535 f \n0000000026 00000 n \n0000000075 00000 n \n' +
+      'trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n128\n%%EOF\n',
+  )
+
+  const uploadedNames: string[] = []
   let releaseSecond!: () => void
   const secondStarted = new Promise<void>((resolve) => {
     void page.route('**/api/receipts', async (route) => {
       if (route.request().method() !== 'POST') return route.continue()
-      attempts++
-      if (attempts === 1) {
+      const body = route.request().postData() ?? ''
+      const match = /filename="([^"]+)"/.exec(body)
+      uploadedNames.push(match?.[1] ?? 'unknown')
+      if (uploadedNames.length === 1) {
         return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary outage' }) })
       }
-      if (attempts === 2) {
+      if (uploadedNames.length === 2) {
         resolve()
         await new Promise<void>((done) => {
           releaseSecond = done
@@ -182,12 +193,13 @@ test('batch PDF upload defers the retry toast until the batch completes and retr
   await page.goto(`/${household.slug}/expenses/${expenseId}/edit`)
   const fileInput = page.locator('input[type="file"][aria-label="Attach receipt"]')
   await fileInput.setInputFiles([
-    { name: 'a.pdf', mimeType: 'application/pdf', buffer: PDF },
-    { name: 'b.pdf', mimeType: 'application/pdf', buffer: PDF },
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: PDF_A },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: PDF_B },
   ])
 
-  // While the second file is still uploading, the retry toast must not appear yet.
+  // While the second file is still uploading, the retry toast must stay absent even across async toast renders.
   await secondStarted
+  await page.waitForTimeout(200)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
 
   releaseSecond()
@@ -197,5 +209,5 @@ test('batch PDF upload defers the retry toast until the batch completes and retr
   await retry.click()
 
   await expect(page.getByRole('button', { name: 'Open PDF receipt 2' })).toBeVisible()
-  expect(attempts).toBe(3)
+  expect(uploadedNames).toEqual(['a.pdf', 'b.pdf', 'a.pdf'])
 })

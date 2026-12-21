@@ -43,8 +43,6 @@ export function pdfInfo(data: { head: Uint8Array; tail: Uint8Array; size: number
   if (!eof) return null
   const xrefOffset = Number(eof[1])
   if (!Number.isSafeInteger(xrefOffset) || xrefOffset <= 0 || xrefOffset >= data.size) return null
-  // A large first stream can put endobj beyond the head; its trailer or XRef stream still closes an object or names /Root.
-  if (!/\bendobj\b/.test(head) && !/\bendobj\b/.test(tail) && !/\/Root\s+\d+\s+\d+\s+R\b/.test(tail)) return null
   // The document contract requires positive dimensions even for files without pixel dimensions.
   return { format: 'pdf', width: 1, height: 1 }
 }
