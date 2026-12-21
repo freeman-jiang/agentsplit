@@ -1,17 +1,18 @@
 // Receipts on an expense, ported from the current app's
-// src/components/expense-documents-input.tsx. Images upload to
+// src/components/expense-documents-input.tsx. Files upload to
 // /api/receipts and always load through it, never from storage directly.
 // Photos shrink in the browser first (receipt-files.ts).
-import { Loader2, Paperclip, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Download, ExternalLink, FileText, Loader2, Paperclip, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { cn } from '~/client/cn'
 import { Button } from '~/client/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '~/client/ui/dialog'
 import type { DocumentInput } from '~/shared/api'
 import type { HttpErrorBody } from '~/shared/errors'
 import { LIMITS, mebibytes } from '~/shared/limits'
 import { RECEIPTS_PATH, receiptDownloadPath } from '~/shared/paths'
-import { RECEIPT_CONTENT_TYPES } from '~/shared/vocabulary'
+import { isPdfReceiptUrl, RECEIPT_CONTENT_TYPES } from '~/shared/vocabulary'
 import { prepareReceipt, tombstoneText, type Tombstone } from './receipt-files'
 
 /** `deleted` is set for a receipt that was deleted for good: it shows a tombstone, and saving needs it removed. */
@@ -26,44 +27,117 @@ async function upload(data: { groupId: string; file: File }): Promise<typeof Doc
   return (await response.json()) as typeof DocumentInput.Type
 }
 
+function PdfReceipt(props: { groupId: string; url: string }) {
+  return (
+    <div className="flex flex-col items-center gap-3 py-4 text-center">
+      <FileText className="h-12 w-12 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+      <DialogTitle>PDF receipt</DialogTitle>
+      <p className="text-sm text-muted-foreground">Your browser may download the PDF when you open it.</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button asChild>
+          <a href={receiptDownloadPath(props)} target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            Open PDF
+          </a>
+        </Button>
+        <Button asChild variant="outline">
+          <a href={receiptDownloadPath({ ...props, download: true })}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Download PDF
+          </a>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUploading: (active: boolean) => void; documents: readonly FormDocument[]; onChange: (documents: FormDocument[]) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const { setUploading } = props
   const [open, setOpen] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [pendingFailures, setPendingFailures] = useState<readonly { file: File; message: string }[]>([])
   const latest = useRef(props.documents)
   latest.current = props.documents
 
-  const send = async (original: File) => {
-    // A toast can outlive the form that failed. Retry only on that same live input.
-    if (!input.current || input.current.disabled) return
-    setUploading(true)
+  const sendOne = async (original: File): Promise<{ file: File; message: string } | null> => {
     try {
       const file = await prepareReceipt(original)
       if (file.size > LIMITS.receiptBytes) {
         toast.error('File too large', { description: `The limit is ${mebibytes(LIMITS.receiptBytes)}. This file is ${mebibytes(file.size)}.` })
-        return
+        return null
       }
       const doc = await upload({ groupId: props.groupId, file })
-      props.onChange([...latest.current, doc])
+      const documents = [...latest.current, doc]
+      latest.current = documents
+      props.onChange(documents)
+      return null
     } catch (error) {
-      toast.error('Could not upload the receipt', {
-        description: error instanceof Error ? error.message : 'Try again, or choose a different file.',
-        action: { label: 'Try again', onClick: () => void send(original) },
-      })
-    } finally {
-      setUploading(false)
+      return {
+        file: original,
+        message: error instanceof Error ? error.message : 'Try again, or choose a different file.',
+      }
     }
   }
+
+  const send = async (files: File[]) => {
+    // A retry toast can outlive the form. Only retry on the same live input.
+    if (!files.length || !input.current || input.current.disabled) return
+    if (latest.current.length + files.length > LIMITS.documentsPerExpense) {
+      toast.error(`An expense can have up to ${LIMITS.documentsPerExpense} receipts.`)
+      return
+    }
+    setUploading(true)
+    const failures: { file: File; message: string }[] = []
+    try {
+      // Keep the form locked across the batch and decode only one photo at a time.
+      for (const file of files) {
+        if (!input.current) break
+        const failure = await sendOne(file)
+        if (failure) failures.push(failure)
+      }
+    } finally {
+      setUploading(false)
+      if (failures.length && input.current) setPendingFailures((previous) => [...previous, ...failures])
+    }
+  }
+
+  // Show retry actions only once the input is enabled again, so clicking "Try again" is never dropped by an in-flight batch.
+  useEffect(() => {
+    if (props.busy || !pendingFailures.length) return
+    const failed = pendingFailures
+    setPendingFailures([])
+    const [first] = failed
+    if (!first) return
+    toast.error(failed.length === 1 ? 'Could not upload the receipt' : `Could not upload ${failed.length} receipts`, {
+      description: first.message,
+      action: { label: 'Try again', onClick: () => void send(failed.map((item) => item.file)) },
+    })
+  }, [props.busy, pendingFailures])
 
   const opened = open === null ? undefined : props.documents[open]
   const shown = opened?.deleted ? undefined : opened
   return (
-    <div className="flex flex-wrap gap-3">
+    <div
+      className={cn('flex flex-wrap gap-3 rounded-lg', dragging && 'bg-accent ring-2 ring-ring ring-offset-2')}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = props.busy ? 'none' : 'copy'
+        setDragging(!props.busy)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        event.preventDefault()
+        setDragging(false)
+        void send(Array.from(event.dataTransfer.files))
+      }}
+    >
       {props.documents.map((doc, index) =>
         doc.deleted ? (
           <div key={doc.id} className="flex h-20 w-40 flex-col justify-between border bg-muted p-2 text-xs text-muted-foreground">
             <p>{tombstoneText(doc.deleted)}</p>
-            <button type="button" className="self-start underline" onClick={() => props.onChange(props.documents.filter((d) => d.id !== doc.id))}>
+            <button type="button" disabled={props.busy} className="self-start underline" onClick={() => props.onChange(props.documents.filter((d) => d.id !== doc.id))}>
               Remove
             </button>
           </div>
@@ -72,10 +146,17 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
             key={doc.id}
             type="button"
             onClick={() => setOpen(index)}
-            className="h-20 w-20 overflow-hidden border bg-muted"
-            aria-label={`Open receipt ${index + 1}`}
+            className="flex h-20 w-20 flex-col items-center justify-center gap-1 overflow-hidden border bg-muted hover:bg-accent"
+            aria-label={isPdfReceiptUrl(doc.url) ? `Open PDF receipt ${index + 1}` : `Open receipt ${index + 1}`}
           >
-            <img src={receiptDownloadPath({ groupId: props.groupId, url: doc.url })} alt="" width={doc.width} height={doc.height} className="h-full w-full object-cover" loading="lazy" />
+            {isPdfReceiptUrl(doc.url) ? (
+              <>
+                <FileText className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />
+                <span className="text-xs font-semibold">PDF</span>
+              </>
+            ) : (
+              <img src={receiptDownloadPath({ groupId: props.groupId, url: doc.url })} alt="" width={doc.width} height={doc.height} className="h-full w-full object-cover" loading="lazy" />
+            )}
           </button>
         ),
       )}
@@ -83,28 +164,36 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
         ref={input}
         disabled={props.busy}
         type="file"
+        multiple
         accept={RECEIPT_CONTENT_TYPES.join(',')}
         className="hidden"
         aria-label="Attach receipt"
         onChange={(event) => {
-          const file = event.target.files?.[0]
+          const files = Array.from(event.target.files ?? [])
           event.target.value = ''
-          if (file) void send(file)
+          void send(files)
         }}
       />
       <Button type="button" variant="outline" className="h-20 w-20" disabled={props.busy} onClick={() => input.current?.click()} aria-label="Attach receipt">
         {props.busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-5 w-5" aria-hidden="true" />}
       </Button>
       <Dialog open={shown !== undefined} onOpenChange={(value) => !value && setOpen(null)}>
-        <DialogContent className="max-h-dvh max-w-[100vw] sm:max-w-3xl">
-          <DialogTitle className="sr-only">Receipt</DialogTitle>
+        <DialogContent className={cn('max-h-dvh overflow-y-auto', shown && !isPdfReceiptUrl(shown.url) && 'max-w-[100vw] sm:max-w-3xl')}>
           {shown && (
             <>
-              <img src={receiptDownloadPath({ groupId: props.groupId, url: shown.url })} alt="Receipt" className="max-h-[75dvh] w-full object-contain" />
-              <div className="flex justify-end gap-2">
+              {isPdfReceiptUrl(shown.url) ? (
+                <PdfReceipt groupId={props.groupId} url={shown.url} />
+              ) : (
+                <>
+                  <DialogTitle className="sr-only">Receipt</DialogTitle>
+                  <img src={receiptDownloadPath({ groupId: props.groupId, url: shown.url })} alt="Receipt" className="max-h-[75dvh] w-full object-contain" />
+                </>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"
                   variant="destructive"
+                  disabled={props.busy}
                   className="gap-1"
                   onClick={() => {
                     props.onChange(props.documents.filter((d) => d.id !== shown.id))

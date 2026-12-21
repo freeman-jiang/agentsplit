@@ -62,18 +62,27 @@ export type StoredActivitySource = (typeof STORED_ACTIVITY_SOURCES)[number]
 /** pending: no PUT yet; writing: a PUT is running; stored: the bytes are in storage. */
 export const UPLOAD_STATES = ['pending', 'writing', 'stored'] as const
 
-export const RECEIPT_CONTENT_TYPES = ['image/jpeg', 'image/png'] as const
+export const RECEIPT_CONTENT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'] as const
 export type ReceiptContentType = (typeof RECEIPT_CONTENT_TYPES)[number]
-/** Each receipt type: the format that the image header names, and the extension of its object key. */
+/** Each receipt type: the format that the file header names, and the extension of its object key. */
 export const RECEIPT_FORMATS = {
   'image/jpeg': { format: 'jpeg', extension: 'jpg' },
   'image/png': { format: 'png', extension: 'png' },
+  'application/pdf': { format: 'pdf', extension: 'pdf' },
 } as const satisfies Record<ReceiptContentType, { format: string; extension: string }>
 export type ReceiptFormat = (typeof RECEIPT_FORMATS)[ReceiptContentType]['format']
 // Object.fromEntries loses the keys' types; each entry is RECEIPT_FORMATS read backwards.
 const TYPE_OF_FORMAT = Object.fromEntries(RECEIPT_CONTENT_TYPES.map((type) => [RECEIPT_FORMATS[type].format, type])) as Record<ReceiptFormat, ReceiptContentType>
-/** The receipt type of an image format. */
+/** The receipt type of a file format. */
 export const receiptTypeOf = (format: ReceiptFormat): ReceiptContentType => TYPE_OF_FORMAT[format]
+
+/** Stored URLs and history snapshots identify a receipt by its key extension. */
+export function receiptFormatOfUrl(url: string): ReceiptFormat | null {
+  const path = url.split(/[?#]/, 1)[0]?.toLowerCase()
+  return Object.values(RECEIPT_FORMATS).find(({ extension }) => path?.endsWith(`.${extension}`))?.format ?? null
+}
+
+export const isPdfReceiptUrl = (url: string) => receiptFormatOfUrl(url) === 'pdf'
 
 // ---------- the current app's names ----------
 // Its MCP tools, its exports, its history snapshots and its saved form defaults use them.

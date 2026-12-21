@@ -8,7 +8,7 @@ import { deletedReceipts, groups } from '../../db/schema/app'
 import { Forbidden, Invalid, NotFound, type ReceiptOrder as ReceiptOrderSchema } from '../shared/api'
 import { LIMITS, megabytes } from '../shared/limits'
 import { receiptDownloadPath } from '../shared/paths'
-import { RECEIPT_FORMATS, type GroupKind, type Role } from '../shared/vocabulary'
+import { RECEIPT_FORMATS, receiptFormatOfUrl, receiptTypeOf, type GroupKind, type Role } from '../shared/vocabulary'
 import type { Bucket } from './bucket'
 import type { AfterCommit } from './calls'
 import type { Db } from './core/db'
@@ -109,6 +109,7 @@ export async function listReceipts(
       expense: r.expense,
       bytes: r.bytes,
       createdAt: r.created_at,
+      url: r.url,
       downloadUrl: receiptDownloadPath({ groupId: r.group_id, url: r.url }),
     })),
     nextCursor: result.rows.length > data.limit ? data.cursor + data.limit : null,
@@ -286,7 +287,7 @@ export async function receiptArchive(
         reason: 'precondition',
       })
     }
-    const ext = Object.values(RECEIPT_FORMATS).find((f) => key.toLowerCase().endsWith(`.${f.extension}`))?.extension ?? RECEIPT_FORMATS['image/jpeg'].extension
+    const ext = RECEIPT_FORMATS[receiptTypeOf(receiptFormatOfUrl(key) ?? 'jpeg')].extension
     const base = row.expense
       ? `${row.expense.live ? '' : 'Deleted expenses/'}${row.expense.date} ${safeName(row.expense.title)}`
       : `Not attached/${row.created_at.slice(0, 10)} receipt`

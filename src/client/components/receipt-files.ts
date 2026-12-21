@@ -1,6 +1,7 @@
 // Receipt files in the browser: photos shrink before upload, and a receipt
 // deleted for good shows who deleted it and when.
 import { formatMoment } from '~/client/dates'
+import { isPdfReceiptUrl } from '~/shared/vocabulary'
 
 /** The long side of an uploaded photo, in pixels. Receipt text stays readable at this size. */
 export const LONG_SIDE = 2000
@@ -14,6 +15,7 @@ const KEEP_BYTES = 1024 * 1024
  * so does a file the browser cannot decode (the server checks every upload).
  */
 export async function prepareReceipt(file: File): Promise<File> {
+  if (file.type === 'application/pdf' || isPdfReceiptUrl(file.name)) return file
   let bitmap: ImageBitmap
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })

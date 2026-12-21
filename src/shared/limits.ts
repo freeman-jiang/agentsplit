@@ -12,7 +12,7 @@ const MiB = 1024 * 1024
 export const FAIR_USE_LIMITS = {
   /** Receipt storage per uploader, in bytes ("500 MB"). */
   receiptStorageBytes: 500 * MiB,
-  /** One receipt image, in bytes (5 MiB). */
+  /** One receipt, in bytes (5 MiB). */
   receiptBytes: 5 * MiB,
   /** Receipt upload targets in one create_expense or update_expense call. */
   receiptsPerRequest: 10,
@@ -108,7 +108,7 @@ export const LIMITS = {
 /** What each fair-use limit limits, as get_reference_data's description and MCP.md's table name it. */
 export const FAIR_USE_LABELS = {
   receiptStorageBytes: 'Receipt storage per uploader',
-  receiptBytes: 'One receipt image',
+  receiptBytes: 'One receipt',
   receiptsPerRequest: 'Upload targets per request',
   groupsCreated: 'Named groups that one account creates',
   participantsPerGroup: 'People in one group',

@@ -6,7 +6,7 @@
 import { NotFound } from '../shared/api'
 import { LIMITS, mebibytes } from '../shared/limits'
 import { todayUtc } from '../shared/dates'
-import { RECEIPT_CONTENT_TYPES } from '../shared/vocabulary'
+import { RECEIPT_CONTENT_TYPES, RECEIPT_FORMATS, receiptFormatOfUrl, receiptTypeOf } from '../shared/vocabulary'
 import type { Principal } from './core/access'
 import type { Reader } from './auth/authenticate'
 import { storageUnavailable, type Bucket, type StoredObject } from './bucket'
@@ -20,14 +20,14 @@ import { readableReceipt, storeReceipt } from './receipts'
 import { receiptArchive } from './storage'
 import { zipStream, type ZipEntry } from './zip'
 
-/** The multipart envelope may add this much to the image. */
+/** The multipart envelope may add this much to the file. */
 const ENVELOPE_BYTES = 64 * 1024
 
 /**
  * How long a receipt's presigned URL works. The reader follows the redirect at
  * once, so a few seconds would do; 5 minutes also covers a slow network and
  * clock skew between the server and storage. A URL that leaks (from a log, a
- * copied address bar or browser history) reads only this one image, and only
+ * copied address bar or browser history) reads only this one file, and only
  * until then. A removed member or a deleted receipt also loses access at most
  * this late, for a URL already handed out.
  */
@@ -73,9 +73,16 @@ export async function downloadReceipt(data: {
   }
   if (!object) return domainErrorResponse(new NotFound({ entity: 'receipt', id: url }))
   // Only a receipt type is ever served, whatever the stored object claims.
-  const contentType = RECEIPT_CONTENT_TYPES.find((type) => type === object.contentType) ?? 'image/jpeg'
+  // A .pdf key always serves as application/pdf so conflicting image metadata cannot serve it inline on the app origin.
+  const storedType = RECEIPT_CONTENT_TYPES.find((type) => type === object.contentType)
+  const format = receiptFormatOfUrl(receipt.key)
+  // Preserve the JPEG default for legacy image redirects with conflicting metadata.
+  const conflicting = data.downloads === 'redirect' && object.contentType && object.contentType !== 'application/octet-stream'
+  const contentType = format === 'pdf' ? 'application/pdf' : (storedType ?? receiptTypeOf(conflicting ? 'jpeg' : format ?? 'jpeg'))
+  const download = data.url.searchParams.get('download') === '1'
+  const attachment = contentDisposition(`receipt.${RECEIPT_FORMATS[contentType].extension}`)
   if (data.downloads === 'redirect') {
-    const location = data.bucket.presignGet(receipt.key, { expiresIn: PRESIGNED_SECONDS, contentType, contentDisposition: 'inline' })
+    const location = data.bucket.presignGet(receipt.key, { expiresIn: PRESIGNED_SECONDS, contentType, contentDisposition: download ? attachment : 'inline' })
     return new Response(null, { status: 307, headers: { Location: location, 'Cache-Control': 'private, no-store' } })
   }
   return new Response(object.stream(), {
@@ -83,8 +90,8 @@ export async function downloadReceipt(data: {
       'Content-Type': contentType,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'Content-Disposition': 'inline',
+      'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+      'Content-Disposition': download || contentType === 'application/pdf' ? attachment : 'inline',
     },
   })
 }
@@ -93,7 +100,7 @@ export async function downloadReceipt(data: {
  * POST /api/receipts, multipart with `groupId` and `file`, from a browser's session.
  * app.ts has checked the origin. The session check releases its database connection
  * before the multipart body is buffered (under the shared body timeout and memory
- * budget) and before the image is uploaded to storage.
+ * budget) and before the file is uploaded to storage.
  */
 export async function uploadReceipt(data: {
   withDb: <A>(work: (db: Db) => Promise<A>) => Promise<A>
@@ -112,11 +119,11 @@ export async function uploadReceipt(data: {
     try {
       form = await buffered.formData()
     } catch {
-      return jsonError({ status: 400, message: 'Group and image are required' })
+      return jsonError({ status: 400, message: 'Group and file are required' })
     }
     const groupId = form.get('groupId')
     const file = form.get('file')
-    if (typeof groupId !== 'string' || typeof file === 'string' || file === null) return jsonError({ status: 400, message: 'Group and image are required' })
+    if (typeof groupId !== 'string' || typeof file === 'string' || file === null) return jsonError({ status: 400, message: 'Group and file are required' })
     try {
       return Response.json(await storeReceipt(data.withDb, { bucket: data.bucket, principal, groupId, file }), { headers: { 'Cache-Control': 'no-store' } })
     } catch (error) {

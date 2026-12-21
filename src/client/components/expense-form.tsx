@@ -397,8 +397,8 @@ export function ExpenseForm(props: ExpenseFormProps) {
               {target.groupId !== null && (
                 <div className="space-y-1.5">
                   <p className="text-sm font-medium">Receipts</p>
-                  <p className="text-xs text-muted-foreground">JPEG or PNG images.</p>
-                  <ExpenseDocuments groupId={target.groupId} busy={busy || uploading} setUploading={setUploading} documents={state.documents} onChange={(documents) => set({ documents })} />
+                  <p className="text-xs text-muted-foreground">Choose or drop JPEG, PNG, or PDF files.</p>
+                  <ExpenseDocuments key={target.groupId} groupId={target.groupId} busy={busy || uploading} setUploading={setUploading} documents={state.documents} onChange={(documents) => set({ documents })} />
                 </div>
               )}
             </div>

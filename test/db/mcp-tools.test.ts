@@ -227,7 +227,11 @@ describe('tool advertisement', () => {
       const compare = (now: JsonNode | undefined, before: JsonNode, path: string) =>
         eachVariant(now, before, path, (a, b) => {
           expect({ path, closed: a.additionalProperties === false }).toEqual({ path, closed: b.additionalProperties === false })
-          if (b.enum) expect({ path, enum: [...(a.enum ?? [])].sort() }).toEqual({ path, enum: [...b.enum].sort() })
+          if (b.enum) {
+            const expected = [...b.enum]
+            if (path === 'create_expense.uploads[].contentType' || path === 'update_expense.uploads[].contentType') expected.push('application/pdf')
+            expect({ path, enum: [...(a.enum ?? [])].sort() }).toEqual({ path, enum: expected.sort() })
+          }
           if (b.properties) {
             // v2 adds `payers` beside paidBy and optional `idempotencyKey` on creating tools; every current field stays.
             const added = Object.keys(a.properties ?? {}).filter((k) => !(k in (b.properties ?? {})))

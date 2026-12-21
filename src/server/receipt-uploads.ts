@@ -3,7 +3,7 @@
 // single-use secret, not a presigned storage URL, so the bucket stays off the
 // public internet. The agent PUTs the bytes there once; the server streams
 // them into the bucket at their final key. Only update_expense with attachUploadIds
-// registers the image to the group and attaches it, so a target alone saves nothing.
+// registers the file to the group and attaches it, so a target alone saves nothing.
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { receipts, receiptUploads } from '../../db/schema/app'
 import { Forbidden, Invalid } from '../shared/api'
@@ -18,10 +18,7 @@ import { randomToken, sha256Hex } from './core/ids'
 import type { Principal } from './core/access'
 import type { StoredDocument } from './expense-read'
 import { spaceFor } from './receipt-quota'
-import { imageInfo, newReceiptKey, receiptUrl, type ImageInfo } from './receipts'
-
-/** The first read for the image header. Phone JPEGs carry their frame header well inside it. */
-const HEADER_BYTES = 256 * 1024
+import { HEADER_BYTES, imageInfo, newReceiptKey, PDF_TAIL_BYTES, pdfInfo, receiptUrl, type ReceiptInfo } from './receipts'
 
 export type UploadRequest = { readonly filename: string; readonly contentType: ReceiptContentType; readonly bytes: number }
 export type UploadTarget = {
@@ -157,11 +154,20 @@ export async function storeUpload(data: {
   return { etag: stored.etag }
 }
 
-/** The image header of a stored object: the first part, or all of it when the frame header comes later. */
-async function storedImage(bucket: Bucket, data: { key: string; bytes: number }): Promise<ImageInfo | null> {
+/** Large PDFs need the trailer. A JPEG with a late frame header needs the whole file. */
+async function storedReceipt(bucket: Bucket, data: { key: string; bytes: number; contentType: ReceiptContentType }): Promise<ReceiptInfo | null> {
   const head = await bucket.get(data.key, { range: { offset: 0, length: HEADER_BYTES } })
-  if (!head || head.size !== data.bytes) return null
-  const info = imageInfo(await head.bytes())
+  if (!head || head.size !== data.bytes || head.size > LIMITS.receiptBytes) return null
+  const bytes = await head.bytes()
+  if (bytes.length !== Math.min(head.size, HEADER_BYTES)) return null
+  if (data.contentType === 'application/pdf') {
+    if (head.size <= HEADER_BYTES) return pdfInfo({ head: bytes, tail: bytes, size: head.size })
+    const tail = await bucket.get(data.key, { range: { offset: head.size - PDF_TAIL_BYTES, length: PDF_TAIL_BYTES } })
+    if (!tail || tail.size !== head.size) return null
+    const trailer = await tail.bytes()
+    return trailer.length === PDF_TAIL_BYTES ? pdfInfo({ head: bytes, tail: trailer, size: head.size }) : null
+  }
+  const info = imageInfo(bytes)
   if (info || head.size <= HEADER_BYTES) return info
   const whole = await bucket.get(data.key)
   return whole ? imageInfo(await whole.bytes()) : null
@@ -170,13 +176,13 @@ async function storedImage(bucket: Bucket, data: { key: string; bytes: number })
 /**
  * Attaches stored uploads to an expense, in the update's transaction
  * (P-TOOL-UPDATEEXP-11 to 14). Each upload must belong to the caller, the
- * group and the expense, be stored within LIMITS.uploadAttachHours, and be a JPEG or PNG of
- * its declared type. The image is registered to the group, and its upload
- * row is deleted, so an uploadId attaches once. The images must fit the
+ * group and the expense, be stored within LIMITS.uploadAttachHours, and be a JPEG, PNG, or PDF of
+ * its declared type. The file is registered to the group, and its upload
+ * row is deleted, so an uploadId attaches once. The files must fit the
  * caller's receipt storage, decided under the caller's quota lock, so
  * concurrent attaches cannot pass on the same free space. Storage header reads
  * run in parallel before the quota advisory lock is taken, and optional
- * `imageCache` avoids re-fetching storage if the SERIALIZABLE transaction retries.
+ * `receiptCache` avoids re-fetching storage if the SERIALIZABLE transaction retries.
  */
 export async function attachUploads(
   tx: Db,
@@ -186,7 +192,7 @@ export async function attachUploads(
     expenseId: string
     uploadIds: readonly string[]
     bucket: Bucket
-    imageCache?: Map<string, ImageInfo | null>
+    receiptCache?: Map<string, ReceiptInfo | null>
   },
 ): Promise<StoredDocument[]> {
   const ids = [...new Set(data.uploadIds)]
@@ -225,13 +231,13 @@ export async function attachUploads(
   // Soft check before reading storage, so a full account fails fast without S3 I/O.
   const softFull = await spaceFor(tx, { userId: data.principal.userId, bytes, lock: false, outstanding: false })
   if (softFull) throw new Invalid({ message: softFull, reason: 'precondition' })
-  // Read image headers in parallel before taking the quota advisory lock.
+  // Read receipt headers in parallel before taking the quota advisory lock.
   const infos = await Promise.all(
     ordered.map(async (row) => {
       const cacheKey = `${row.key}:${row.bytes}`
-      if (data.imageCache?.has(cacheKey)) return data.imageCache.get(cacheKey) ?? null
-      const info = await storedImage(data.bucket, row)
-      data.imageCache?.set(cacheKey, info)
+      if (data.receiptCache?.has(cacheKey)) return data.receiptCache.get(cacheKey) ?? null
+      const info = await storedReceipt(data.bucket, row)
+      data.receiptCache?.set(cacheKey, info)
       return info
     }),
   )
@@ -239,7 +245,7 @@ export async function attachUploads(
     const row = ordered[i]
     const info = infos[i]
     // The key's extension and the stored Content-Type come from the declared type, so the content must match it.
-    if (!row || !info || receiptTypeOf(info.format) !== row.contentType) throw new Invalid({ message: 'Receipts must be valid JPEG or PNG images' })
+    if (!row || !info || receiptTypeOf(info.format) !== row.contentType) throw new Invalid({ message: 'Receipts must be valid JPEG, PNG, or PDF files' })
   }
   // Authoritative check under the quota lock right before writing.
   const full = await spaceFor(tx, { userId: data.principal.userId, bytes, lock: true, outstanding: false })

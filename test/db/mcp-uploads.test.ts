@@ -161,7 +161,7 @@ describe('agent receipt uploads', () => {
     const expired = await h.mcp.failure({ name: 'update_expense', args: { groupId: 'g1', expenseId: id21(3), expectedRevision: 1, attachUploadIds: [old.uploadId] }, headers: alice })
     expect(expired).toMatchObject({ code: 'BAD_REQUEST', message: 'Upload is too large or expired' })
     const wrong = await h.mcp.failure({ name: 'update_expense', args: { groupId: 'g1', expenseId: id21(3), expectedRevision: 1, attachUploadIds: [mislabeled.uploadId] }, headers: alice })
-    expect(wrong).toMatchObject({ code: 'BAD_REQUEST', message: 'Receipts must be valid JPEG or PNG images' })
+    expect(wrong).toMatchObject({ code: 'BAD_REQUEST', message: 'Receipts must be valid JPEG, PNG, or PDF files' })
     expect(await revisionOf(3)).toBe(1)
   })
 

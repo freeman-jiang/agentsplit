@@ -1507,8 +1507,9 @@ enum Api {
         var expense: Api.OwnReceipt.ExpenseItem? = nil
         var bytes: Double
         var createdAt: String
+        var url: String
         var downloadUrl: String
-        private enum CodingKeys: String, CodingKey { case id = "id"; case groupId = "groupId"; case groupName = "groupName"; case expense = "expense"; case bytes = "bytes"; case createdAt = "createdAt"; case downloadUrl = "downloadUrl" }
+        private enum CodingKeys: String, CodingKey { case id = "id"; case groupId = "groupId"; case groupName = "groupName"; case expense = "expense"; case bytes = "bytes"; case createdAt = "createdAt"; case url = "url"; case downloadUrl = "downloadUrl" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(id, forKey: .id)
@@ -1517,6 +1518,7 @@ enum Api {
             try container.encode(expense, forKey: .expense)
             try container.encode(bytes, forKey: .bytes)
             try container.encode(createdAt, forKey: .createdAt)
+            try container.encode(url, forKey: .url)
             try container.encode(downloadUrl, forKey: .downloadUrl)
         }
 
@@ -1772,8 +1774,9 @@ enum Api {
                 }
                 static let imageJpeg = ContentType(rawValue: "image/jpeg")
                 static let imagePng = ContentType(rawValue: "image/png")
+                static let applicationPdf = ContentType(rawValue: "application/pdf")
                 /** The values this version knows. A newer server may send others. */
-                static let known: [ContentType] = [.imageJpeg, .imagePng]
+                static let known: [ContentType] = [.imageJpeg, .imagePng, .applicationPdf]
             }
         }
 

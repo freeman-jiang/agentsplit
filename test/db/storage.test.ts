@@ -13,7 +13,7 @@ import { RECEIPT_REFUSED, receiptKey, receiptUrl } from '~/server/receipts'
 import { deleteReceipts, purgeDeletedReceipts } from '~/server/storage'
 import { LIMITS, storageFullMessage } from '~/shared/limits'
 import { GROUP_DENIED } from '~/shared/errors'
-import { RECEIPTS_PATH } from '~/shared/paths'
+import { RECEIPTS_PATH, receiptDownloadPath } from '~/shared/paths'
 import { testSettings } from '../kit/config'
 import { draft, mcpExpense } from '../kit/drafts'
 import { counter } from '../kit/ids'
@@ -304,10 +304,14 @@ describe('receipt uploads and downloads', () => {
       'content-type': 'image/png',
       'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; sandbox",
+      'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
       'content-disposition': 'inline',
     })
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(png({ width: 64, height: 48 }))
+
+    const path = receiptDownloadPath({ groupId: g, url: receipt.url, download: true })
+    const attachment = await h.fetch(new Request(BASE + path, { headers: { cookie: cookies.get('yuri') ?? '' } }))
+    expect(attachment.headers.get('content-disposition')).toBe('attachment; filename="receipt.png"')
   })
 
   it('serves a receipt that only a deleted expense refers to', async () => {
