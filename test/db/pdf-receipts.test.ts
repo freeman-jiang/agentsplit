@@ -99,6 +99,13 @@ describe('native PDF receipts', () => {
       'response-content-disposition': 'inline',
     })
 
+    // Conflicting image metadata on a .pdf key must never serve inline on the app origin or as an image.
+    h.storage.objects.set(keyOf(receipt.url), { bytes: PDF, contentType: 'image/png' })
+    const mismatchedStream = await h.fetch(new Request(`${BASE}${receiptDownloadPath({ groupId: 'g1', url: receipt.url })}`, { headers: { cookie: bobCookie } }))
+    expect(mismatchedStream.status).toBe(200)
+    expect(mismatchedStream.headers.get('content-type')).toBe('application/pdf')
+    expect(mismatchedStream.headers.get('content-disposition')).toBe('attachment; filename="receipt.pdf"')
+
     h.storage.objects.set(keyOf(receipt.url), { bytes: PDF, contentType: 'text/html' })
     const downloadRedirect = await redirectApp.fetch(new Request(endpoint, { headers: { cookie: bobCookie } }))
     expect(downloadRedirect.status).toBe(307)
@@ -238,7 +245,15 @@ it('refuses mismatched MCP targets and truncated PDFs without a new revision', a
 })
 
 it('rejects invalid and oversized PDF uploads before writing to storage', async () => {
-  const invalid = ['', '%PDF-1.4', '%PDF-1.4\n%%EOF', '<html>receipt</html>', '<svg/>', 'alert(1)'].map((s) => new TextEncoder().encode(s))
+  const invalid = [
+    '',
+    '%PDF-1.4',
+    '%PDF-1.4\n%%EOF',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF',
+    '<html>receipt</html>',
+    '<svg/>',
+    'alert(1)',
+  ].map((s) => new TextEncoder().encode(s))
   const calls = h.storage.calls.length
   for (const file of [...invalid, PDF.slice(0, -6), paddedPdf(LIMITS.receiptBytes)]) {
     const response = await h.fetch(await receiptUpload({ baseUrl: BASE, groupId: 'g2', file, type: 'application/pdf', cookie: aliceCookie }))

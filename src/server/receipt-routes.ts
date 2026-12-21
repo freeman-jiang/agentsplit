@@ -73,11 +73,12 @@ export async function downloadReceipt(data: {
   }
   if (!object) return domainErrorResponse(new NotFound({ entity: 'receipt', id: url }))
   // Only a receipt type is ever served, whatever the stored object claims.
+  // A .pdf key always serves as application/pdf so conflicting image metadata cannot serve it inline on the app origin.
   const storedType = RECEIPT_CONTENT_TYPES.find((type) => type === object.contentType)
   const format = receiptFormatOfUrl(receipt.key)
   // Preserve the JPEG default for legacy image redirects with conflicting metadata.
   const conflicting = data.downloads === 'redirect' && object.contentType && object.contentType !== 'application/octet-stream'
-  const contentType = storedType ?? receiptTypeOf(conflicting && format !== 'pdf' ? 'jpeg' : format ?? 'jpeg')
+  const contentType = format === 'pdf' ? 'application/pdf' : (storedType ?? receiptTypeOf(conflicting ? 'jpeg' : format ?? 'jpeg'))
   const download = data.url.searchParams.get('download') === '1'
   const attachment = contentDisposition(`receipt.${RECEIPT_FORMATS[contentType].extension}`)
   if (data.downloads === 'redirect') {

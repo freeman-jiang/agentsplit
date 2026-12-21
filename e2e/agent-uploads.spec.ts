@@ -104,7 +104,7 @@ test('a member uploads, opens, downloads, and deletes a native PDF receipt in th
   await expect(fileInput).toHaveAttribute('accept', /application\/pdf/)
   await fileInput.setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: PDF })
 
-  const pdfTile = page.getByRole('button', { name: 'Open PDF receipt' })
+  const pdfTile = page.getByRole('button', { name: 'Open PDF receipt 1' })
   await expect(pdfTile).toBeVisible()
   await expect(pdfTile).toContainText('PDF')
   expect(await pdfTile.locator('img').count()).toBe(0)
@@ -137,7 +137,7 @@ test('a member uploads, opens, downloads, and deletes a native PDF receipt in th
 
   // Reopen the expense and check the activity log shows the PDF revision link.
   await page.getByText('Utility bill').click()
-  await expect(page.getByRole('button', { name: 'Open PDF receipt' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open PDF receipt 1' })).toBeVisible()
   await page.getByTestId('expense-log').locator('summary').first().click()
   const latestRevision = page.getByTestId('revision').first()
   await latestRevision.locator('summary').click()
@@ -153,4 +153,49 @@ test('a member uploads, opens, downloads, and deletes a native PDF receipt in th
   await expect(page.getByText('No receipts.')).toBeVisible()
   expect((await context.request.get(openHref ?? '')).status()).toBe(410)
   expect(consoleErrors).toEqual([])
+})
+
+test('batch PDF upload defers the retry toast until the batch completes and retries cleanly', async ({ context, page, baseURL }) => {
+  const household = await seedHousehold(context, baseURL ?? '')
+  const expenseId = `${household.groupId}-batch`
+  await addExpense(household, expenseId, draft(household, { title: 'Office supplies', amount: '35.00', date: '2026-11-05' }))
+
+  let attempts = 0
+  let releaseSecond!: () => void
+  const secondStarted = new Promise<void>((resolve) => {
+    void page.route('**/api/receipts', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      attempts++
+      if (attempts === 1) {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary outage' }) })
+      }
+      if (attempts === 2) {
+        resolve()
+        await new Promise<void>((done) => {
+          releaseSecond = done
+        })
+      }
+      return route.continue()
+    })
+  })
+
+  await page.goto(`/${household.slug}/expenses/${expenseId}/edit`)
+  const fileInput = page.locator('input[type="file"][aria-label="Attach receipt"]')
+  await fileInput.setInputFiles([
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: PDF },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: PDF },
+  ])
+
+  // While the second file is still uploading, the retry toast must not appear yet.
+  await secondStarted
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+
+  releaseSecond()
+  await expect(page.getByRole('button', { name: 'Open PDF receipt 1' })).toBeVisible()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeVisible()
+  await retry.click()
+
+  await expect(page.getByRole('button', { name: 'Open PDF receipt 2' })).toBeVisible()
+  expect(attempts).toBe(3)
 })

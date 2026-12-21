@@ -32,16 +32,19 @@ export const HEADER_BYTES = 256 * 1024
 export const PDF_TAIL_BYTES = 1024
 const pdfText = new TextDecoder('latin1')
 
-/** Check the header, an indirect object and the trailer without decoding PDF streams. */
+/** Check the header, an indirect object and the terminal cross-reference without decoding PDF streams. */
 export function pdfInfo(data: { head: Uint8Array; tail: Uint8Array; size: number }): ReceiptInfo | null {
   if (data.size < 1 || data.size > LIMITS.receiptBytes || data.head[0] !== 0x25) return null
   const head = pdfText.decode(data.head.subarray(0, HEADER_BYTES))
   // Only whitespace and PDF comments can precede the first indirect object.
   if (!/^%PDF-[12]\.\d[ \t]*[\r\n]\s*(?:%[^\r\n]*[\r\n]\s*)*\d+\s+\d+\s+obj\b/.test(head)) return null
   const tail = pdfText.decode(data.tail.subarray(-PDF_TAIL_BYTES))
-  if (!/%%EOF[\0\t\n\f\r ]*$/.test(tail)) return null
-  // A large first stream can put endobj beyond the head. Its trailer still carries startxref or the catalog.
-  if (!/\bendobj\b/.test(head) && !/\bstartxref\s+\d+\s+%%EOF/.test(tail) && !/\/Root\s+\d+\s+\d+\s+R\b/.test(tail)) return null
+  const eof = /\bstartxref\s+(\d+)\s+%%EOF[\0\t\n\f\r ]*$/.exec(tail)
+  if (!eof) return null
+  const xrefOffset = Number(eof[1])
+  if (!Number.isSafeInteger(xrefOffset) || xrefOffset <= 0 || xrefOffset >= data.size) return null
+  // A large first stream can put endobj beyond the head; its trailer or XRef stream still closes an object or names /Root.
+  if (!/\bendobj\b/.test(head) && !/\bendobj\b/.test(tail) && !/\/Root\s+\d+\s+\d+\s+R\b/.test(tail)) return null
   // The document contract requires positive dimensions even for files without pixel dimensions.
   return { format: 'pdf', width: 1, height: 1 }
 }

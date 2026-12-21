@@ -3,7 +3,7 @@
 // /api/receipts and always load through it, never from storage directly.
 // Photos shrink in the browser first (receipt-files.ts).
 import { Download, ExternalLink, FileText, Loader2, Paperclip, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { cn } from '~/client/cn'
 import { Button } from '~/client/ui/button'
@@ -56,25 +56,27 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
   const { setUploading } = props
   const [open, setOpen] = useState<number | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [pendingFailures, setPendingFailures] = useState<readonly { file: File; message: string }[]>([])
   const latest = useRef(props.documents)
   latest.current = props.documents
 
-  const sendOne = async (original: File) => {
+  const sendOne = async (original: File): Promise<{ file: File; message: string } | null> => {
     try {
       const file = await prepareReceipt(original)
       if (file.size > LIMITS.receiptBytes) {
         toast.error('File too large', { description: `The limit is ${mebibytes(LIMITS.receiptBytes)}. This file is ${mebibytes(file.size)}.` })
-        return
+        return null
       }
       const doc = await upload({ groupId: props.groupId, file })
       const documents = [...latest.current, doc]
       latest.current = documents
       props.onChange(documents)
+      return null
     } catch (error) {
-      toast.error('Could not upload the receipt', {
-        description: error instanceof Error ? error.message : 'Try again, or choose a different file.',
-        action: { label: 'Try again', onClick: () => void send([original]) },
-      })
+      return {
+        file: original,
+        message: error instanceof Error ? error.message : 'Try again, or choose a different file.',
+      }
     }
   }
 
@@ -86,16 +88,32 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
       return
     }
     setUploading(true)
+    const failures: { file: File; message: string }[] = []
     try {
       // Keep the form locked across the batch and decode only one photo at a time.
       for (const file of files) {
         if (!input.current) break
-        await sendOne(file)
+        const failure = await sendOne(file)
+        if (failure) failures.push(failure)
       }
     } finally {
       setUploading(false)
+      if (failures.length && input.current) setPendingFailures((previous) => [...previous, ...failures])
     }
   }
+
+  // Show retry actions only once the input is enabled again, so clicking "Try again" is never dropped by an in-flight batch.
+  useEffect(() => {
+    if (props.busy || !pendingFailures.length) return
+    const failed = pendingFailures
+    setPendingFailures([])
+    const [first] = failed
+    if (!first) return
+    toast.error(failed.length === 1 ? 'Could not upload the receipt' : `Could not upload ${failed.length} receipts`, {
+      description: first.message,
+      action: { label: 'Try again', onClick: () => void send(failed.map((item) => item.file)) },
+    })
+  }, [props.busy, pendingFailures])
 
   const opened = open === null ? undefined : props.documents[open]
   const shown = opened?.deleted ? undefined : opened
@@ -129,7 +147,7 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
             type="button"
             onClick={() => setOpen(index)}
             className="flex h-20 w-20 flex-col items-center justify-center gap-1 overflow-hidden border bg-muted hover:bg-accent"
-            aria-label={isPdfReceiptUrl(doc.url) ? 'Open PDF receipt' : `Open receipt ${index + 1}`}
+            aria-label={isPdfReceiptUrl(doc.url) ? `Open PDF receipt ${index + 1}` : `Open receipt ${index + 1}`}
           >
             {isPdfReceiptUrl(doc.url) ? (
               <>

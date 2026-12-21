@@ -20,27 +20,40 @@ it('reads JPEG and PNG sizes from the content, and refuses anything else', () =>
 })
 
 const encode = (text: string) => new TextEncoder().encode(text)
-const catalog = '1 0 obj\n<< /Type /Catalog >>\nendobj\n'
-const pdf = '%PDF-1.4\n' + catalog + '%%EOF'
+const catalog = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n'
+const pdfOf = (version: string, headerSuffix = '\n', bodyPadding = '', trailerSuffix = '\n') => {
+  const head = `%PDF-${version}${headerSuffix}${catalog}${bodyPadding}`
+  const xref = `xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n${head.length}\n%%EOF${trailerSuffix}`
+  return head + xref
+}
+const pdf = pdfOf('1.4', '\n', '', '')
 
 it('accepts PDF versions 1.0 through 2.0 with positive document dimensions', () => {
   for (const version of ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '2.0']) {
-    const file = encode('%PDF-' + version + ' \t\r\n' + catalog + '%%EOF\r\n')
+    const file = encode(pdfOf(version, ' \t\r\n', '', '\r\n'))
     expect(receiptInfo(file)).toEqual({ format: 'pdf', width: 1, height: 1 })
   }
 })
 
-it('requires a version at byte zero, an indirect object and an end marker in the last 1024 bytes', () => {
+it('requires a version at byte zero, an indirect object, and a valid cross-reference end marker in the last 1024 bytes', () => {
   for (const bad of [
-    '', '%PDF-1.4', '%PDF-1.4\n%%EOF', '%PDF-1.4\n' + catalog, ' ' + pdf, '\ufeff' + pdf,
+    '', '%PDF-1.4', '%PDF-1.4\n%%EOF', '%PDF-1.4\n' + catalog,
+    // Incomplete fragment: indirect object and %%EOF without a cross-reference offset.
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF',
+    // Nonsensical cross-reference offsets.
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\nstartxref\n0\n%%EOF',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\nstartxref\n99999\n%%EOF',
+    ' ' + pdf, '\ufeff' + pdf,
     pdf.replace('1.4', '3.0'), pdf.replace('1.4', '1.x'), pdf.replace('\n', ' '),
     '%PDF-1.4\n<script>void 0</script>\n%%EOF', pdf + '<svg/>', pdf + ' '.repeat(1020),
     pdf.replace(catalog, '<html>\n' + catalog + '</html>\n'),
   ]) expect(receiptInfo(encode(bad))).toBeNull()
-  expect(receiptInfo(encode(pdf + ' '.repeat(1019)))?.format).toBe('pdf')
-  const full = pdf.replace('%%EOF', ' '.repeat(LIMITS.receiptBytes - pdf.length) + '%%EOF')
-  expect(receiptInfo(encode(full))?.format).toBe('pdf')
-  expect(receiptInfo(encode(full + '\n'))).toBeNull()
+  expect(receiptInfo(encode(pdf + ' '.repeat(900)))?.format).toBe('pdf')
+  const full = pdfOf('1.4', '\n', ' '.repeat(LIMITS.receiptBytes - pdf.length - 5), '')
+  const exact = full.length === LIMITS.receiptBytes ? full : pdfOf('1.4', '\n', ' '.repeat(LIMITS.receiptBytes - full.length + (LIMITS.receiptBytes - pdf.length - 5)), '')
+  expect(exact.length).toBe(LIMITS.receiptBytes)
+  expect(receiptInfo(encode(exact))?.format).toBe('pdf')
+  expect(receiptInfo(encode(exact + '\n'))).toBeNull()
   // PDF 1.5+ with a large first stream (> 256 KiB) and a large XRef stream (> 1024 B) where /Root sits before the tail.
   const xrefStreamPdf = encode(
     '%PDF-1.7\n1 0 obj\n<< /Length 300000 >>\nstream\n' +
