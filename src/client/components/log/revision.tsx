@@ -5,6 +5,7 @@ import { DisclosureSummary } from '~/client/ui/disclosure'
 import type { Activity } from '~/shared/api'
 import { describeRevision, isBaseline, REVISION_FIELDS } from '~/shared/history'
 import { RECEIPT_URL_PREFIX, receiptDownloadPath } from '~/shared/paths'
+import { isPdfReceiptUrl } from '~/shared/vocabulary'
 import { savedLabel } from '../people'
 import { tombstoneText } from '../receipt-files'
 import { changedFields, markDeleted, revisionPair } from './revision-diff'
@@ -108,7 +109,7 @@ export function ActivityRevision({ activity, groupId, deletedPeople }: { activit
           const href = receiptLink({ groupId, url: document.url })
           return href ? (
             <a key={document.id} href={href} target="_blank" rel="noopener noreferrer" className="block underline">
-              Open receipt {index + 1}
+              Open receipt {index + 1}{isPdfReceiptUrl(document.url) ? ' (PDF)' : ''}
             </a>
           ) : null
         })}

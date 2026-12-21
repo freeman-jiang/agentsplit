@@ -15,7 +15,7 @@ import type { ExpenseFilter } from '../../expense-read'
 import * as history from '../../history'
 import * as ledger from '../../ledger'
 import { attachUploads, prepareUploads, type UploadTarget as PreparedUploadTarget } from '../../receipt-uploads'
-import type { ImageInfo } from '../../receipts'
+import type { ReceiptInfo } from '../../receipts'
 import { createUngroupedExpense } from '../../ungrouped'
 import { PAYMENT_RULES, RECORDING_RULES } from './instructions'
 import { CurrencyCodeSchema, DecimalString } from '../../../shared/money'
@@ -324,7 +324,7 @@ export const createExpense = defineTool({
   title: 'Create expense',
   kind: 'write',
   destructive: false,
-  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG or PNG, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Pass idempotencyKey (or a 21-character expenseId) so retries return the original expense instead of duplicating; one-time upload and invitation URLs are omitted on replay.`,
+  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG, PNG, or PDF, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Pass idempotencyKey (or a 21-character expenseId) so retries return the original expense instead of duplicating; one-time upload and invitation URLs are omitted on replay.`,
   input: Schema.Struct({
     groupId: optional(
       IdInput.annotate({
@@ -390,14 +390,14 @@ export const createExpense = defineTool({
   },
 })
 
-/** Reuses storage image-header reads across SERIALIZABLE retries of one update_expense call. */
-const attachImageCaches = new WeakMap<object, Map<string, ImageInfo | null>>()
+/** Reuses receipt validation across SERIALIZABLE retries of one update_expense call. */
+const attachReceiptCaches = new WeakMap<object, Map<string, ReceiptInfo | null>>()
 
 export const updateExpense = defineTool({
   name: 'update_expense',
   title: 'Update expense',
   kind: 'write',
-  description: `Partially edit an expense using changes and its current expectedRevision from get_expense. Omitted fields stay unchanged. ${RECORDING_RULES} Set vendor to null or empty string to clear it. To change who paid, send paidBy (one payer) or payers (several, each with an amount); an expense with several payers needs payers again when its amount changes. Use documents to retain/remove existing receipt references. Optional uploads returns PUT targets for this expense. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. attachUploadIds then adds those uploaded images to this expense in one audited revision; only your own uploads for this expense can be attached, each once. Empty changes can request targets without changing the expense. Edits are audited; a stale revision fails rather than overwriting another edit.`,
+  description: `Partially edit an expense using changes and its current expectedRevision from get_expense. Omitted fields stay unchanged. ${RECORDING_RULES} Set vendor to null or empty string to clear it. To change who paid, send paidBy (one payer) or payers (several, each with an amount); an expense with several payers needs payers again when its amount changes. Use documents to retain/remove existing receipt references. Optional uploads returns PUT targets for this expense. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. attachUploadIds then adds those uploaded files to this expense in one audited revision; only your own uploads for this expense can be attached, each once. Empty changes can request targets without changing the expense. Edits are audited; a stale revision fails rather than overwriting another edit.`,
   input: Schema.Struct({
     expenseId: IdInput,
     groupId: IdInput,
@@ -410,10 +410,10 @@ export const updateExpense = defineTool({
   output: Schema.Struct(ExpenseWrite),
   run: async ({ db, principal, baseUrl, bucket }, input) => {
     const uploadIds = input.attachUploadIds ?? []
-    let imageCache = attachImageCaches.get(input)
-    if (!imageCache) {
-      imageCache = new Map()
-      attachImageCaches.set(input, imageCache)
+    let receiptCache = attachReceiptCaches.get(input)
+    if (!receiptCache) {
+      receiptCache = new Map()
+      attachReceiptCaches.set(input, receiptCache)
     }
     const saved = await ledger.patchExpense(db, {
       principal,
@@ -421,7 +421,7 @@ export const updateExpense = defineTool({
       expenseId: input.expenseId,
       expectedRevision: input.expectedRevision,
       patch: patchOf(input.changes ?? {}),
-      attach: (current) => attachUploads(db, { principal, groupId: current.groupId, expenseId: current.id, uploadIds, bucket, imageCache }),
+      attach: (current) => attachUploads(db, { principal, groupId: current.groupId, expenseId: current.id, uploadIds, bucket, receiptCache }),
     })
     const targets = await prepareUploads(db, { principal, groupId: saved.groupId, expenseId: saved.id, requests: input.uploads, baseUrl })
     return { expenseId: saved.id, revision: saved.revision, amount: saved.amount, currencyCode: saved.currency, ...targets }

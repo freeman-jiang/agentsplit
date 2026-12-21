@@ -1,4 +1,4 @@
-// Receipt images in the receipts bucket, behind the membership check.
+// Receipts in the receipts bucket, behind the membership check.
 // The ledger stores a receipt by URL (the current app's storage URL, or an r2:
 // pointer for new uploads); the object key is the URL's part after the storage prefix.
 // Rules from the current app: src/lib/receipt-storage.ts, src/app/api/receipts/route.ts.
@@ -24,14 +24,39 @@ export const newReceiptKey = (contentType: ReceiptContentType) => `receipts/${ra
 /** The stored URL of the receipt at object key `key`. */
 export const receiptUrl = (key: string) => `${RECEIPT_URL_PREFIX}${key}`
 
-export type ImageInfo = { format: ReceiptFormat; width: number; height: number }
+export type ReceiptInfo = { format: ReceiptFormat; width: number; height: number }
+
+/** Phone JPEGs carry their frame header well inside this first read. */
+export const HEADER_BYTES = 256 * 1024
+/** ISO 32000-1 §7.5.5 puts the end marker in the last 1024 bytes. */
+export const PDF_TAIL_BYTES = 1024
+const pdfText = new TextDecoder('latin1')
+
+/** Check the header, an indirect object and the trailer without decoding PDF streams. */
+export function pdfInfo(data: { head: Uint8Array; tail: Uint8Array; size: number }): ReceiptInfo | null {
+  if (data.size < 1 || data.size > LIMITS.receiptBytes || data.head[0] !== 0x25) return null
+  const head = pdfText.decode(data.head.subarray(0, HEADER_BYTES))
+  // Only whitespace and PDF comments can precede the first indirect object.
+  if (!/^%PDF-[12]\.\d[ \t]*[\r\n]\s*(?:%[^\r\n]*[\r\n]\s*)*\d+\s+\d+\s+obj\b/.test(head)) return null
+  const tail = pdfText.decode(data.tail.subarray(-PDF_TAIL_BYTES))
+  if (!/%%EOF[\0\t\n\f\r ]*$/.test(tail)) return null
+  // A large first stream can put endobj beyond the head. Its trailer still carries startxref or the catalog.
+  if (!/\bendobj\b/.test(head) && !/\bstartxref\s+\d+\s+%%EOF/.test(tail) && !/\/Root\s+\d+\s+\d+\s+R\b/.test(tail)) return null
+  // The document contract requires positive dimensions even for files without pixel dimensions.
+  return { format: 'pdf', width: 1, height: 1 }
+}
+
+export function receiptInfo(bytes: Uint8Array): ReceiptInfo | null {
+  if (!bytes.length || bytes.length > LIMITS.receiptBytes) return null
+  return imageInfo(bytes) ?? pdfInfo({ head: bytes, tail: bytes, size: bytes.length })
+}
 
 /**
  * Reads the format and size from the image header. The content decides the
  * type, never the declared type. Returns null for anything that is not a JPEG
  * or PNG with a real size.
  */
-export function imageInfo(bytes: Uint8Array): ImageInfo | null {
+export function imageInfo(bytes: Uint8Array): ReceiptInfo | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
   if (bytes.length >= 24 && png.every((b, i) => bytes[i] === b) && String.fromCharCode(...bytes.slice(12, 16)) === 'IHDR') {
@@ -57,7 +82,7 @@ export function imageInfo(bytes: Uint8Array): ImageInfo | null {
   return null
 }
 
-const sized = (info: ImageInfo) => (info.width >= 1 && info.height >= 1 && info.width * info.height <= LIMITS.receiptPixelsMax ? info : null)
+const sized = (info: ReceiptInfo) => (info.width >= 1 && info.height >= 1 && info.width * info.height <= LIMITS.receiptPixelsMax ? info : null)
 
 /**
  * The object key of a stored receipt URL: the part after the storage prefix, as the
@@ -106,11 +131,10 @@ export async function readableReceipt(
   return receipt.deleted ? { deleted: receipt.deleted } : { key }
 }
 
-/** The refusal of an image that is not a JPEG or PNG up to the receipt size. */
-export const RECEIPT_REFUSED = `Could not upload receipt. Use a JPEG or PNG image up to ${mebibytes(LIMITS.receiptBytes)}.`
+export const RECEIPT_REFUSED = `Could not upload receipt. Use a JPEG, PNG, or PDF file up to ${mebibytes(LIMITS.receiptBytes)}.`
 
 /**
- * Stores an uploaded image as a receipt of the group, for a member. The image
+ * Stores a receipt for a group member. The file
  * bytes are validated before any database work; membership and soft quota run
  * in one short `withDb`, then the object is uploaded to storage with NO
  * database connection held, then the quota lock + receipt insert run in a
@@ -122,9 +146,9 @@ export async function storeReceipt(
   data: { bucket: Bucket; principal: Principal; groupId: string; file: Blob },
 ): Promise<typeof DocumentInput.Type> {
   const bytes = new Uint8Array(await data.file.arrayBuffer())
-  const info = bytes.length && bytes.length <= LIMITS.receiptBytes ? imageInfo(bytes) : null
+  const info = receiptInfo(bytes)
   const { userId } = data.principal
-  // Check membership first so a non-member gets 403 even on an invalid image (matches existing behavior).
+  // Check membership first so a non-member gets 403 even on an invalid file (matches existing behavior).
   const { groupId, early } = await withDb(async (db) => {
     const member = await requireMember(db, data)
     if (!info) return { groupId: member.groupId, early: null as string | null }

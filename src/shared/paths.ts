@@ -18,7 +18,7 @@ export const SITEMAP_PATH = '/sitemap.xml'
 /** A link on the app's origin, from a path of this module. */
 export const absoluteUrl = (data: { baseUrl: string; path: string }) => `${new URL(data.baseUrl).origin}${data.path}`
 
-/** GET (download) and POST (upload) of one receipt image. */
+/** GET (download) and POST (upload) of one receipt. */
 export const RECEIPTS_PATH = '/api/receipts'
 
 /**
@@ -29,7 +29,11 @@ export const RECEIPTS_PATH = '/api/receipts'
 export const RECEIPT_URL_PREFIX = 'r2://agentsplit-receipts/'
 
 /** Where the browser or an agent reads a receipt; access is checked on every read (P-RECEIPT-07). */
-export const receiptDownloadPath = (data: { groupId: string; url: string }) => `${RECEIPTS_PATH}?${new URLSearchParams({ groupId: data.groupId, url: data.url })}`
+export const receiptDownloadPath = (data: { groupId: string; url: string; download?: boolean }) => {
+  const query = new URLSearchParams({ groupId: data.groupId, url: data.url })
+  if (data.download) query.set('download', '1')
+  return `${RECEIPTS_PATH}?${query}`
+}
 
 const UPLOAD_PREFIX = '/api/receipt-uploads/'
 

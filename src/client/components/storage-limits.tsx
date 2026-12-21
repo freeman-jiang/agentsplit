@@ -12,7 +12,9 @@ import { rpc } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 import { ChoiceSelect } from '~/client/ui/choice-select'
 import type { ReceiptOrder } from '~/shared/api'
-import { FAIR_USE, LIMITS, megabytes } from '~/shared/limits'
+import { FAIR_USE, FAIR_USE_LABELS, LIMITS, mebibytes, megabytes } from '~/shared/limits'
+import { receiptDownloadPath } from '~/shared/paths'
+import { isPdfReceiptUrl } from '~/shared/vocabulary'
 import { DeleteDialog } from './delete-dialog'
 
 export function StorageLimits() {
@@ -63,7 +65,7 @@ export function StorageLimits() {
         <Limit label="API keys" value={`${usage.apiKeys.count} of ${usage.apiKeys.limit}`} />
         <Limit label="People in one group" value={`Up to ${LIMITS.participantsPerGroup}`} />
         <Limit label="Changes" value={`About ${LIMITS.writesPerMinute} a minute`} />
-        <Limit label="One receipt image" value={`Up to ${megabytes(LIMITS.receiptBytes)}`} />
+        <Limit label={FAIR_USE_LABELS.receiptBytes} value={`Up to ${mebibytes(LIMITS.receiptBytes)}`} />
       </dl>
       <Receipts />
     </section>
@@ -115,14 +117,18 @@ function Receipts() {
                   {receipt.expense ? `${receipt.expense.deleted ? 'Deleted expense: ' : ''}${receipt.expense.title}` : 'Not on an expense'}
                 </p>
                 <p className="text-muted-foreground">
-                  {receipt.groupName ?? 'No group'} · {megabytes(receipt.bytes)} · {formatMoment.date(receipt.createdAt)}
+                  {receipt.groupName ?? 'No group'} · {isPdfReceiptUrl(receipt.url) && <span className="mr-1 rounded border px-1 text-xs font-medium">PDF</span>}
+                  <span className="num">{megabytes(receipt.bytes)} · {formatMoment.date(receipt.createdAt)}</span>
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button asChild variant="outline" size="sm">
                   <a href={receipt.downloadUrl} target="_blank" rel="noopener noreferrer">
                     Open
                   </a>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <a href={receiptDownloadPath({ groupId: receipt.groupId, url: receipt.url, download: true })}>Download</a>
                 </Button>
                 <DeleteDialog
                   trigger={
@@ -132,7 +138,7 @@ function Receipts() {
                     </Button>
                   }
                   title="Delete this receipt permanently?"
-                  description={`This frees ${megabytes(receipt.bytes)}. The image is removed for everyone in ${receipt.groupName ?? 'this expense'}, also from the log. The log shows who deleted it and when. You cannot undo this.`}
+                  description={`This frees ${megabytes(receipt.bytes)}. The file is removed for everyone in ${receipt.groupName ?? 'this expense'}, also from the log. The log shows who deleted it and when. You cannot undo this.`}
                   onConfirm={async () => {
                     await rpc((api) => api('storage.deleteReceipts', { receiptIds: [receipt.id] }))
                     // The expense has a new revision too, in any group.

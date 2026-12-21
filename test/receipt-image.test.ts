@@ -1,6 +1,9 @@
-// The upload check reads the image header itself (v1 used sharp).
-import { expect, it } from 'vitest'
-import { imageInfo, receiptKey } from '~/server/receipts'
+// The upload check reads the receipt bytes directly.
+import { expect, it, vi } from 'vitest'
+import { prepareReceipt } from '~/client/components/receipt-files'
+import { imageInfo, receiptInfo, receiptKey } from '~/server/receipts'
+import { LIMITS } from '~/shared/limits'
+import { isPdfReceiptUrl, receiptFormatOfUrl } from '~/shared/vocabulary'
 import { JPEG as jpeg, png as pngOf } from './kit/images'
 
 const png = (width: number, height: number) => pngOf({ width, height })
@@ -14,6 +17,60 @@ it('reads JPEG and PNG sizes from the content, and refuses anything else', () =>
   expect(imageInfo(png(8000, 5000))).not.toBeNull()
   expect(imageInfo(new TextEncoder().encode('GIF89a not a receipt'))).toBeNull()
   expect(imageInfo(jpeg.slice(0, 10))).toBeNull()
+})
+
+const encode = (text: string) => new TextEncoder().encode(text)
+const catalog = '1 0 obj\n<< /Type /Catalog >>\nendobj\n'
+const pdf = '%PDF-1.4\n' + catalog + '%%EOF'
+
+it('accepts PDF versions 1.0 through 2.0 with positive document dimensions', () => {
+  for (const version of ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '2.0']) {
+    const file = encode('%PDF-' + version + ' \t\r\n' + catalog + '%%EOF\r\n')
+    expect(receiptInfo(file)).toEqual({ format: 'pdf', width: 1, height: 1 })
+  }
+})
+
+it('requires a version at byte zero, an indirect object and an end marker in the last 1024 bytes', () => {
+  for (const bad of [
+    '', '%PDF-1.4', '%PDF-1.4\n%%EOF', '%PDF-1.4\n' + catalog, ' ' + pdf, '\ufeff' + pdf,
+    pdf.replace('1.4', '3.0'), pdf.replace('1.4', '1.x'), pdf.replace('\n', ' '),
+    '%PDF-1.4\n<script>void 0</script>\n%%EOF', pdf + '<svg/>', pdf + ' '.repeat(1020),
+    pdf.replace(catalog, '<html>\n' + catalog + '</html>\n'),
+  ]) expect(receiptInfo(encode(bad))).toBeNull()
+  expect(receiptInfo(encode(pdf + ' '.repeat(1019)))?.format).toBe('pdf')
+  const full = pdf.replace('%%EOF', ' '.repeat(LIMITS.receiptBytes - pdf.length) + '%%EOF')
+  expect(receiptInfo(encode(full))?.format).toBe('pdf')
+  expect(receiptInfo(encode(full + '\n'))).toBeNull()
+  // PDF 1.5+ with a large first stream (> 256 KiB) and a large XRef stream (> 1024 B) where /Root sits before the tail.
+  const xrefStreamPdf = encode(
+    '%PDF-1.7\n1 0 obj\n<< /Length 300000 >>\nstream\n' +
+      'x'.repeat(300_000) +
+      '\nendstream\nendobj\n2 0 obj\n<< /Type /XRef /Root 1 0 R /Length 2048 >>\nstream\n' +
+      'y'.repeat(2048) +
+      '\nendstream\nendobj\nstartxref\n300050\n%%EOF\n',
+  )
+  expect(receiptInfo(xrefStreamPdf)).toEqual({ format: 'pdf', width: 1, height: 1 })
+})
+
+it('leaves PDFs unchanged without opening the image decoder', async () => {
+  const decode = vi.fn()
+  vi.stubGlobal('createImageBitmap', decode)
+  try {
+    for (const file of [new File([pdf], 'receipt.PDF'), new File([pdf], 'receipt', { type: 'application/pdf' })]) {
+      expect(await prepareReceipt(file)).toBe(file)
+    }
+    expect(decode).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('reads receipt extensions without using a query or fragment as the file name', () => {
+  expect(isPdfReceiptUrl('r2://bucket/receipt.PDF?x=1#page=2')).toBe(true)
+  expect(isPdfReceiptUrl('receipt.png?file=receipt.pdf')).toBe(false)
+  expect(isPdfReceiptUrl('receipt.jpg#receipt.pdf')).toBe(false)
+  expect(receiptFormatOfUrl('receipt.PnG')).toBe('png')
+  expect(receiptFormatOfUrl('receipt.pdf.html')).toBeNull()
 })
 
 it('derives the storage key and refuses unsafe pointers', () => {

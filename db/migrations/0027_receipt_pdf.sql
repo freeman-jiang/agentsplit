@@ -1,0 +1,2 @@
+ALTER TABLE "receipt_uploads" DROP CONSTRAINT "receipt_uploads_content_type";--> statement-breakpoint
+ALTER TABLE "receipt_uploads" ADD CONSTRAINT "receipt_uploads_content_type" CHECK ("receipt_uploads"."content_type" IN ('image/jpeg', 'image/png', 'application/pdf'));

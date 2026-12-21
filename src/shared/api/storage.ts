@@ -30,6 +30,7 @@ export const OwnReceipt = Schema.Struct({
   expense: Schema.NullOr(Schema.Struct({ id: Schema.String, title: Schema.String, deleted: Schema.Boolean })),
   bytes: Schema.Number,
   createdAt: Schema.String,
+  url: Schema.String,
   downloadUrl: Schema.String,
 })
 

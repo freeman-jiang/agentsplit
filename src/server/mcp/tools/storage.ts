@@ -58,6 +58,7 @@ export const listReceipts = defineTool({
         expense: Schema.NullOr(Schema.Struct({ id: Id, title: Schema.String, deleted: Schema.Boolean })),
         bytes: NonNegativeInt,
         uploadedAt: DateTime,
+        url: Schema.String,
         downloadUrl: Schema.String,
       }),
     ),
@@ -82,6 +83,7 @@ export const listReceipts = defineTool({
         expense: r.expense,
         bytes: r.bytes,
         uploadedAt: r.createdAt,
+        url: r.url,
         downloadUrl: absoluteUrl({ baseUrl, path: r.downloadUrl }),
       })),
       hasMore: page.nextCursor !== null,
@@ -95,7 +97,7 @@ export const deleteReceipts = defineTool({
   title: 'Delete receipts',
   kind: 'write',
   description:
-    'Permanently delete receipts by receiptId (from list_receipts, or documents[].receiptId of get_expense). Only the uploader or an admin of the receipt’s group may delete it. The image is removed from storage and frees the uploader’s space. Every current expense that shows it gets a new audited revision without it; history stays append-only, so old revisions and the activity log keep the reference and show it as deleted, and downloads answer 410. This cannot be undone. Download a receipt first if it may be needed. Returns the bytes freed; an already deleted receipt frees 0.',
+    'Permanently delete receipts by receiptId (from list_receipts, or documents[].receiptId of get_expense). Only the uploader or an admin of the receipt’s group may delete it. The file is removed from storage and frees the uploader’s space. Every current expense that shows it gets a new audited revision without it; history stays append-only, so old revisions and the activity log keep the reference and show it as deleted, and downloads answer 410. This cannot be undone. Download a receipt first if it may be needed. Returns the bytes freed; an already deleted receipt frees 0.',
   input: Schema.Struct({ receiptIds: Schema.Array(IdInput).check(Schema.isBetweenLength(1, LIMITS.pageMax)) }),
   strict: [''],
   output: Schema.Struct({

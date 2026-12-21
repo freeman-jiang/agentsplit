@@ -93,7 +93,7 @@ AgentSplit is free, with no paid plan. These limits only stop abuse, and a norma
 | Limit | Value |
 | --- | --- |
 | Receipt storage per uploader | 500 MB (500 × 1024 × 1024 bytes) |
-| One receipt image | 5 MiB, JPEG or PNG |
+| One receipt | 5 MiB, JPEG, PNG, or PDF |
 | Upload targets per request | 10 |
 | Named groups that one account creates | 20 |
 | People in one group | 50 |
@@ -162,7 +162,7 @@ The server instructions and the `create_expense` and `update_expense` descriptio
 
 ## Receipt uploads
 
-Receipts are JPEG or PNG, at most 5 MiB each, at most 10 per request. Uploads are always on: `get_reference_data` reports `attachments.enabled: true`. Each upload counts against the caller's receipt storage (500 MB).
+Receipts are JPEG, PNG, or PDF, at most 5 MiB each, at most 10 per request. Use `application/pdf` for a PDF. Its document has a `.pdf` URL and uses 1 for both dimensions. Uploads are always on: `get_reference_data` reports `attachments.enabled: true`. Each upload counts against the caller's receipt storage (500 MB).
 
 1. Add `uploads` to `create_expense` or `update_expense`, for example `[{ "filename": "receipt.png", "contentType": "image/png", "bytes": 12345 }]`. An `update_expense` with empty `changes` requests targets without a new revision.
 2. Read each target from the response:
@@ -179,7 +179,7 @@ Receipts are JPEG or PNG, at most 5 MiB each, at most 10 per request. Uploads ar
    ```
 
 3. Send the file bytes in one `PUT` to `url`, with exactly those headers and no API key, within 300 seconds. The secret in the URL is the credential. A used or expired URL is refused.
-4. Attach the upload within 24 hours: call `update_expense` with the current `expectedRevision` and `attachUploadIds: ["UPLOAD_ID"]`. The server checks the owner, the expense, the age, and the real image format and size, then attaches it in one audited revision. Each upload attaches once.
+4. Attach the upload within 24 hours: call `update_expense` with the current `expectedRevision` and `attachUploadIds: ["UPLOAD_ID"]`. The server checks the owner, the expense, the age, and the real file format and size, then attaches it in one audited revision. Each upload attaches once.
 
 A target or an upload alone saves nothing. The hourly job deletes unattached uploads after 25 hours. If targets cannot be prepared after a write, the response keeps the committed expense and sets `uploadError`; request new targets with `update_expense` instead of creating the expense again.
 
@@ -191,7 +191,7 @@ To download a receipt, GET its `documents[].downloadUrl` (`/api/receipts?groupId
 
 `delete_receipts` deletes receipts for good and frees their uploader's space. Find the IDs with `list_receipts`, or in `documents[].receiptId` of `get_expense`. Only the uploader or an admin of the receipt's group can delete a receipt.
 
-1. The image is removed from storage. If storage fails, the hourly job removes it later; the space is free at once.
+1. The file is removed from storage. If storage fails, the hourly job removes it later; the space is free at once.
 2. Each current expense that shows the receipt gets a new audited revision without it. Amounts, payers and splits do not change.
 3. History stays append-only. Old revisions and `list_activity` keep the pointer and mark it with `deleted: { by, at }`: the account name of the person who deleted it, and the time. `get_expense` gives no `downloadUrl` for it, and `/api/receipts` answers HTTP 410.
 
