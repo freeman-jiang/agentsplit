@@ -39,7 +39,7 @@ Run every command inside the dev shell, from the repository root: `direnv exec .
 
 - The test database name must contain `test` and have at most 53 characters. Without `TEST_DATABASE_URL`, the tests use `agentsplit_test` on the dev shell's PostgreSQL. The tests migrate that database once and give each test file its own copy (`<name>__<8 hex digits>`), so the files run in parallel; the run drops the copies at the end.
 - The end-to-end tests start a single-node Garage from the dev shell, with its data in a temporary folder, as the S3 store for receipts. Each run uses new test-only secrets and removes the Garage data and its database. Set `E2E_PORT` to run more than one suite at a time.
-- The GitHub workflow `.github/workflows/ci.yml` runs these checks in the same dev shell (`nix develop`), and three more: `scripts/check-bun-version.ts` must find one Bun version in the dev shell and `@types/bun` (Dependabot leaves Bun alone, so bump the two together), `drizzle-kit generate` must find no change between `db/schema` and the migrations, and `scripts/gen-auth-schema.ts` must leave `db/schema/auth.ts` as it is.
+- The GitHub workflow `.github/workflows/ci.yml` runs these checks in the same dev shell (`nix develop`), and three more: `scripts/check-bun-version.ts` must find one Bun version in the dev shell and `@types/bun`, or the one unequal pair that the script allows while the new types are inside the 7-day wait (Dependabot leaves Bun alone, so bump the two together), `drizzle-kit generate` must find no change between `db/schema` and the migrations, and `scripts/gen-auth-schema.ts` must leave `db/schema/auth.ts` as it is.
 
 ## Local database
 

@@ -5,8 +5,9 @@
 import { readFileSync } from 'node:fs'
 
 // The one pair that may differ: @types/bun 1.5.0 is inside the 7-day wait of
-// bunfig.toml until 2026-12-26. Older types can miss a new API, but they never
-// name one that this Bun lacks. Delete it when @types/bun moves to 1.5.0.
+// bunfig.toml until 2026-12-26. Until then the types can be wrong in places:
+// they say that Bun.spawnSync().exitCode is never null, but it is after a signal.
+// Delete this exception when @types/bun moves to 1.5.0.
 const WAITING = { bun: '1.5.0', types: '1.4.4' }
 
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as { devDependencies: Record<string, string> }
