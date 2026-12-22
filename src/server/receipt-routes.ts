@@ -40,6 +40,8 @@ const UPLOAD_BODY_MS = 30_000
  * GET /api/receipts?groupId=&url=. `readerOf` authenticates the caller on a
  * short database connection, then checks access and releases the connection
  * BEFORE touching storage, so slow storage never ties up the database pool.
+ * With &stream=1 a PDF comes through the server in both modes, for the web
+ * preview (receiptPreviewPath); every other read follows `downloads`.
  */
 export async function downloadReceipt(data: {
   withDb: <A>(work: (db: Db) => Promise<A>) => Promise<A>
@@ -64,7 +66,7 @@ export async function downloadReceipt(data: {
   const receipt = checked
   // The current app's 410 names the UTC day of the deletion.
   if ('deleted' in receipt) return jsonError({ status: 410, message: `Receipt deleted by ${receipt.deleted.by} on ${receipt.deleted.at.slice(0, 10)}` })
-  // In redirect mode only the object's metadata is read here, never its bytes.
+  // For a redirect only the object's metadata is read here, never its bytes.
   let object: StoredObject | null
   try {
     object = await data.bucket.get(receipt.key)
@@ -81,7 +83,8 @@ export async function downloadReceipt(data: {
   const contentType = format === 'pdf' ? 'application/pdf' : (storedType ?? receiptTypeOf(conflicting ? 'jpeg' : format ?? 'jpeg'))
   const download = data.url.searchParams.get('download') === '1'
   const attachment = contentDisposition(`receipt.${RECEIPT_FORMATS[contentType].extension}`)
-  if (data.downloads === 'redirect') {
+  const preview = contentType === 'application/pdf' && data.url.searchParams.get('stream') === '1'
+  if (data.downloads === 'redirect' && !preview) {
     const location = data.bucket.presignGet(receipt.key, { expiresIn: PRESIGNED_SECONDS, contentType, contentDisposition: download ? attachment : 'inline' })
     return new Response(null, { status: 307, headers: { Location: location, 'Cache-Control': 'private, no-store' } })
   }

@@ -1,6 +1,6 @@
 // Verifies that the built client keeps Dashboard and Better Auth out of the
-// signed-out landing chunk graph, and that consumeBootMe decodes and clears
-// the one-shot early session.me fetch.
+// signed-out landing chunk graph and PDF.js out of every static import, and
+// that consumeBootMe decodes and clears the one-shot early session.me fetch.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -60,6 +60,19 @@ describe('landing bundle graph', () => {
       const leaked = [...signedOutGraph].filter((file) => forbidden.test(file))
       expect(leaked, `Signed-out landing graph must not statically import ${forbidden}`).toEqual([])
     }
+  })
+
+  // PDF.js is larger than the rest of the app. One static import, in any screen, would load it for every visitor of that screen.
+  it('loads PDF.js only through import(), and never with the page', () => {
+    const html = readFileSync(join(CLIENT_DIR, 'index.html'), 'utf8')
+    const chunks = readdirSync(ASSETS_DIR).filter((file) => file.endsWith('.js'))
+    const preview = chunks.find((file) => /^pdf-preview-/.test(file))
+    expect(preview, 'The PDF preview must be split into its own lazy chunk').toBeDefined()
+    expect(html).not.toMatch(/\/assets\/[^"]*pdf/i)
+    expect(chunks.filter((file) => file !== preview && reachableChunks([file]).has(preview!))).toEqual([])
+    // The library itself is in no other chunk either. This name is in its messages to the worker, which minification keeps.
+    const holders = chunks.filter((file) => readFileSync(join(ASSETS_DIR, file), 'utf8').includes('GetDocRequest'))
+    expect(holders.filter((file) => !file.startsWith('pdf'))).toEqual([])
   })
 })
 
