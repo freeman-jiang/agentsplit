@@ -12,7 +12,7 @@ target="${1:?usage: nix/check-egress.sh <user@host>}"
 # secret, and 12 for another answer of the relay, also an HTTP 200 without Apple's keys. The server
 # checks APPLE_PROXY_URL when it starts; curl sends the secret only over https, without redirects.
 result=0
-ssh -o ConnectTimeout=15 "$target" \
+ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$target" \
   'systemd-run --quiet --pipe --wait --collect --setenv=PATH=/run/current-system/sw/bin -p EnvironmentFile=/etc/agentsplit/agentsplit.env sh -s' <<'PROBE' || result=$?
 if [ -z "${APPLE_TEAM_ID:-}" ]; then exit 0; fi
 if [ -z "${APPLE_PROXY_URL:-}" ]; then
