@@ -15,6 +15,7 @@ struct ExpenseEditor: View {
     @State private var write: EntryWrite
     @State private var submitted = false
     @State private var confirmDelete = false
+    @State private var choosingReceipt = false
     @State private var problem: String?
     @State private var labels: Bridge.Calls.Labels.Output?
 
@@ -44,7 +45,7 @@ struct ExpenseEditor: View {
 
     private var documents: [Bridge.FormDocument] { state.documents }
 
-    /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
+    /// While a save, a delete, a receipt upload or a reload of the entry runs, the editor takes no input and stays open:
     /// a change or a second action would race the one that runs, and its outcome needs this screen.
     private var locked: Bool { write.busy || host.reloading }
 
@@ -55,7 +56,11 @@ struct ExpenseEditor: View {
         NavigationStack {
             Form {
                 if let choice {
-                    choice(state).disabled(write.unconfirmed)
+                    // A receipt belongs to the group it was uploaded to, so the web locks the group then too.
+                    choice(state).disabled(write.unconfirmed || !documents.isEmpty)
+                    if !documents.isEmpty {
+                        Text("Remove the receipts to choose another group.").font(.sans(.footnote)).foregroundStyle(Color.muted)
+                    }
                     if people.count == 1, let person = people.first {
                         Text("\(person.label) is the only person in this group. Add others in group settings to split the cost.")
                             .font(.sans(.footnote)).foregroundStyle(Color.muted)
@@ -65,6 +70,7 @@ struct ExpenseEditor: View {
                 details(result, people: people)
                 split(result, people: people)
                 more(result)
+                receipts
                 Section {
                     WriteFailure(failure: write.failure, reload: opened == nil ? nil : { Task { await host.reload() } })
                         .disabled(host.reloading)
@@ -105,6 +111,7 @@ struct ExpenseEditor: View {
             .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("OK") { problem = nil }
             }
+            .fileImporter(isPresented: $choosingReceipt, allowedContentTypes: [.pdf]) { choice in Task { await attach(choice) } }
             .task { labels = Ledger.must(Bridge.Calls.Labels.self, Api.NoPayload()) }
         }
         .interactiveDismissDisabled(locked)
@@ -259,9 +266,37 @@ struct ExpenseEditor: View {
                 Toggle("This is a payment", isOn: Binding(get: { state.kind == .payment }, set: { apply(.fields(.init(fields: .init(kind: $0 ? .payment : .expense)))) }))
             }
             Toggle("Save this split as the default", isOn: binding(\.saveDefault) { .init(saveDefault: $0) }).accessibilityIdentifier("saveDefault")
-            if !state.documents.isEmpty {
-                Label("\(state.documents.filter { $0.deleted == nil }.count) receipt(s) stay attached", systemImage: "paperclip").font(.sans(.caption)).foregroundStyle(Color.muted)
+        }
+    }
+
+    /// The draft's receipts. The server refuses to save a receipt that was deleted for good, so its tile can be removed too.
+    private var receipts: some View {
+        Section("Receipts") {
+            if !documents.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(documents) { document in
+                            VStack(spacing: 0) {
+                                Receipt(document: document.shown(groupId: group.id))
+                                Button("Remove", role: .destructive) { setReceipts(documents.filter { $0.id != document.id }) }
+                                    .buttonStyle(.borderless).frame(minHeight: 44)
+                                    .accessibilityLabel("Remove receipt").accessibilityIdentifier("removeReceipt-" + document.id)
+                            }
+                        }
+                    }
+                }
             }
+            Button { choosingReceipt = true } label: {
+                if write.upload == .running {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Uploading…")
+                    }
+                } else {
+                    Label("Attach PDF", systemImage: "paperclip")
+                }
+            }.accessibilityIdentifier("attachReceipt")
+            if case .failed(let message) = write.upload { Problem(message: message) }
         }
     }
 
@@ -292,7 +327,16 @@ struct ExpenseEditor: View {
         state = Ledger.must(Bridge.Calls.Edit.self, .init(state: state, people: people, edit: edit))
     }
 
+    private func setReceipts(_ documents: [Bridge.FormDocument]) { apply(.fields(.init(fields: .init(documents: documents)))) }
+
+    private func attach(_ choice: Result<URL, any Error>) async {
+        guard let document = await write.attach(choice, attached: documents.count, client: app.client) else { return }
+        setReceipts(documents + [document])
+    }
+
     private func submit(_ result: Bridge.Calls.Evaluate.Output, people: [Api.Participant]) async {
+        // A receipt upload can start between the tap on Save and this task, and the draft then lacks the receipt.
+        guard !locked else { return }
         submitted = true
         write.clearFailure()
         guard result.issues.isEmpty, let input = result.input else { return app.feel(.failure) }

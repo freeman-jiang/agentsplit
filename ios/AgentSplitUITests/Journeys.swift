@@ -446,6 +446,71 @@ final class SuggestionJourney: Journey {
     }
 }
 
+/// A PDF receipt shows its first page in the entry, opens full screen, and leaves the entry through the editor.
+/// The test server needs receipt storage (ios/README.md).
+final class ReceiptJourney: Journey {
+    func testAPDFReceiptOpensAndIsRemoved() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Receipts \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        let group = try await other.call("groups.get", ["groupId": groupId])
+        let me = try XCTUnwrap(group["participantId"] as? String)
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            for number in 1...2 {
+                context.beginPage()
+                UIColor(red: 0.14, green: 0.35, blue: 0.68, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 612, height: 110))
+                "Northwind Supplies".draw(at: CGPoint(x: 48, y: 36), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 34), .foregroundColor: UIColor.white])
+                "Synthetic receipt — Page \(number) of 2".draw(at: CGPoint(x: 48, y: 150), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.darkText])
+                "Printer paper (2 reams) ......... $12.00".draw(at: CGPoint(x: 48, y: 210), withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.darkText])
+            }
+        }
+        let document = try await other.upload(pdf, groupId: groupId)
+        let expenseId = SecondWriter.recordID()
+        _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": expenseId, "idempotencyKey": SecondWriter.key(), "expense": [
+            "kind": "expense", "title": "Printer paper", "vendor": NSNull(), "notes": "", "categoryId": 0, "expenseDate": "2026-12-13", "currency": "USD", "amount": "12.00",
+            "payers": [["participantId": me, "amount": "12.00"]], "splitMode": "evenly", "shares": [["participantId": me, "weight": "1"]], "recurrence": "none",
+            "documents": [document],
+        ]])
+        let saved = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": expenseId])
+        let receiptId = try XCTUnwrap((saved["documents"] as? [[String: Any]])?.first?["id"] as? String)
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        tap(app.buttons["entry-" + expenseId])
+        let tile = app.buttons["receipt-" + receiptId]
+        wait(tile)
+        XCTAssertEqual(tile.label, "PDF receipt, 2 pages")
+        capture("24 PDF receipt tile")
+        tap(reveal(tile))
+        let pages = app.descendants(matching: .any).matching(identifier: "pdfPages").firstMatch
+        wait(pages)
+        wait(app.buttons["shareReceipt"])
+        capture("25 PDF receipt full screen")
+        pages.pinch(withScale: 2, velocity: 1)
+        tap(app.buttons["Done"])
+        gone(pages)
+
+        // The editor shows the same tile, and a removed receipt leaves the entry when the edit is saved.
+        tap(app.buttons["editEntry"])
+        wait(app.buttons["saveEntry"])
+        let remove = app.buttons["removeReceipt-" + receiptId]
+        reveal(remove)
+        reveal(app.buttons["attachReceipt"])
+        capture("26 Receipts in the editor")
+        tap(remove)
+        gone(remove)
+        tap(app.buttons["saveEntry"])
+        gone(app.buttons["saveEntry"])
+        let read = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": expenseId])
+        XCTAssertEqual((read["documents"] as? [Any])?.count, 0)
+    }
+}
+
 /// The group settings: people changes leave the typed settings alone.
 final class SettingsJourney: Journey {
     func testPeopleChangesKeepTheTypedSettings() async throws {

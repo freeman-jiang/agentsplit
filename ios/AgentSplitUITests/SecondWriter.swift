@@ -15,10 +15,7 @@ import Foundation
         var request = URLRequest(url: base.appending(path: "api/rpc"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
-        var origin = URLComponents(url: base, resolvingAgainstBaseURL: false)
-        origin?.path = ""
-        request.setValue(origin?.string, forHTTPHeaderField: "Origin")
+        authorize(&request)
         request.httpBody = try JSONSerialization.data(withJSONObject: [["_tag": "Request", "id": "1", "tag": tag, "payload": payload, "headers": [Any]()]])
         let (data, _) = try await URLSession.shared.data(for: request)
         let messages = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
@@ -27,6 +24,31 @@ import Foundation
             throw Refused(description: "\(tag): \(String(decoding: data, as: UTF8.self))")
         }
         return value
+    }
+
+    /// Uploads a PDF receipt to a group, as the web's form does, and returns the document that an expense names.
+    func upload(_ pdf: Data, groupId: String) async throws -> [String: Any] {
+        let boundary = Self.key()
+        var request = URLRequest(url: base.appending(path: "api/receipts"))
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        authorize(&request)
+        request.httpBody = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"groupId\"\r\n\r\n\(groupId)\r\n".utf8)
+            + Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"receipt.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".utf8)
+            + pdf + Data("\r\n--\(boundary)--\r\n".utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let document = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw Refused(description: "Receipt upload: \(String(decoding: data, as: UTF8.self))")
+        }
+        return document
+    }
+
+    /// The session, from the server's own origin.
+    private func authorize(_ request: inout URLRequest) {
+        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        var origin = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        origin?.path = ""
+        request.setValue(origin?.string, forHTTPHeaderField: "Origin")
     }
 
     static func key() -> String { UUID().uuidString.lowercased() }
