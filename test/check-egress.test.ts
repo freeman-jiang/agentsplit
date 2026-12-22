@@ -37,6 +37,7 @@ const check = (data: { settings: string | null; curl?: 'answers' | 'times out' |
   writeFileSync(
     join(bin, 'ssh'),
     `#!/bin/sh
+printf 'ssh %s\\n' "$*" >> '${calls}'
 for last; do :; done
 ${data.down ? 'exit 255' : ''}
 case "$last" in
@@ -81,6 +82,7 @@ exit ${answer.exit}
   return {
     status: result.status,
     stderr: result.stderr,
+    ssh: lines.filter((line) => line.startsWith('ssh ')).map((line) => line.slice(4)),
     args: lines.filter((line) => line.startsWith('args ')).map((line) => line.slice(5)),
     stdin: lines.filter((line) => line.startsWith('stdin ')).map((line) => line.slice(6)),
   }
@@ -154,5 +156,14 @@ describe('check-egress on a host it cannot check', () => {
     const result = check({ settings: APPLE, drops: true })
     expect(result).toMatchObject({ status: 1 })
     expect(result.stderr).toContain('the connection to root@app-host failed during the check')
+  })
+
+  it('bounds the ssh probe with keepalives so a dropped network cannot hang the deploy', () => {
+    const result = check({ settings: APPLE })
+    expect(result.status).toBe(0)
+    expect(result.ssh[0]).toContain('-o BatchMode=yes')
+    expect(result.ssh[0]).toContain('-o ConnectTimeout=15')
+    expect(result.ssh[0]).toContain('-o ServerAliveInterval=10')
+    expect(result.ssh[0]).toContain('-o ServerAliveCountMax=3')
   })
 })

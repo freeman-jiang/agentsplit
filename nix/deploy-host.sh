@@ -27,8 +27,14 @@ esac
 config="${HOST_CONFIG:-agentsplit}"
 cd "$(git rev-parse --show-toplevel)"
 
+# Bound every SSH session: when switch-to-configuration restarts dhcpcd and
+# tailscaled, an in-flight SSH call without keepalives hangs until the outer
+# unit times out. NIX_SSHOPTS applies the same bound to `nix copy`.
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
+export NIX_SSHOPTS="${ssh_opts[*]}"
+
 ssh_target() {
-  ssh -o ConnectTimeout=15 "$target" "$@"
+  ssh "${ssh_opts[@]}" "$target" "$@"
 }
 
 # Wait up to $1 checks, 2 seconds apart, for the server to answer.

@@ -129,6 +129,18 @@ let
     runtimeInputs = [ pkgs.systemd ];
     text = runAdmin "seed-reviewer";
   };
+  # Wait for DNS and routing before cloudflared runs: during a host update,
+  # dhcpcd can report active before the IPv4 lease reaches the resolver.
+  waitTunnelNetwork = pkgs.writeShellApplication {
+    name = "agentsplit-wait-tunnel-network";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.dnsutils
+      pkgs.gnugrep
+      pkgs.iproute2
+    ];
+    text = builtins.readFile ./wait-tunnel-network.sh;
+  };
   # Restarts a unit that runs but does not answer. systemd sees only that the
   # process exists: on 2026-11-24 the server ran for 19 minutes without an
   # answer, until a person restarted it. A unit gets `grace` seconds after its
@@ -434,11 +446,15 @@ in
           wantedBy = [ "multi-user.target" ];
           # As the server: restarted after the activation, not stopped before it.
           stopIfChanged = false;
-          after = [ "network-online.target" ];
+          after = [
+            "network-online.target"
+            "dhcpcd.service"
+          ];
           wants = [ "network-online.target" ];
           serviceConfig = hardening // {
             Type = "notify";
             EnvironmentFile = cfg.tunnel.environmentFile;
+            ExecStartPre = lib.getExe waitTunnelNetwork;
             # TUNNEL_TOKEN comes from the file. Cloudflare updates cloudflared
             # through the flake, never in place.
             ExecStart = "${lib.getExe pkgs.cloudflared} tunnel --no-autoupdate run";
