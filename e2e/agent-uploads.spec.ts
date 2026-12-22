@@ -379,6 +379,41 @@ test('a PDF that cannot be drawn keeps its icon, and still opens and downloads',
   }
 })
 
+test('a PDF claiming hundreds of thousands of pages opens promptly and caps inline pages', async ({ context, page, baseURL }) => {
+  const household = await seedHousehold(context, baseURL ?? '')
+  // Page 1 and page 200,000 are real pages; a middle page tree node claims 199,998 empty pages.
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R 6 0 R] /Count 200000 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>',
+    '<< /Length 25 >>\nstream\n1 0 0 rg 0 0 200 200 re f\nendstream',
+    '<< /Type /Pages /Parent 2 0 R /Kids [] /Count 199998 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>',
+  ]
+  let body = '%PDF-1.4\n'
+  const offsets: number[] = []
+  for (const [index, object] of objects.entries()) {
+    offsets.push(body.length)
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  const xref = body.length
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+
+  await attach({ page, household, name: 'inflated', files: [{ name: 'inflated.pdf', mimeType: 'application/pdf', buffer: Buffer.from(body) }] })
+  const tile = page.getByRole('button', { name: 'Open PDF receipt 1' })
+  await expect(tile.locator('canvas')).toBeVisible()
+
+  await tile.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('1 / 100')).toBeVisible({ timeout: 5000 })
+  await expect(dialog.getByText(/Showing the first 100 of 200,000 pages/)).toBeVisible()
+  await expect(dialog.getByRole('img', { name: /Page 1 of/ }).locator('canvas')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await expect(dialog).toHaveCount(0)
+})
+
 test('batch PDF upload defers the retry toast until the batch completes and retries cleanly', async ({ context, page, baseURL }) => {
   const household = await seedHousehold(context, baseURL ?? '')
   const expenseId = `${household.groupId}-batch`

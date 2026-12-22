@@ -4,7 +4,7 @@
 // Photos shrink in the browser first (receipt-files.ts), and PDFs are drawn on
 // the page (pdf-preview.tsx).
 import { Download, ExternalLink, FileText, Loader2, Paperclip, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { cn } from '~/client/cn'
 import { Button } from '~/client/ui/button'
@@ -14,7 +14,7 @@ import type { HttpErrorBody } from '~/shared/errors'
 import { LIMITS, mebibytes } from '~/shared/limits'
 import { RECEIPTS_PATH, receiptDownloadPath } from '~/shared/paths'
 import { isPdfReceiptUrl, RECEIPT_CONTENT_TYPES } from '~/shared/vocabulary'
-import type { PreviewProps } from './pdf-preview'
+import type * as PdfPreviewModule from './pdf-preview'
 import { prepareReceipt, tombstoneText, type Tombstone } from './receipt-files'
 
 /** `deleted` is set for a receipt that was deleted for good: it shows a tombstone, and saving needs it removed. */
@@ -29,22 +29,62 @@ async function upload(data: { groupId: string; file: File }): Promise<typeof Doc
   return (await response.json()) as typeof DocumentInput.Type
 }
 
-// PDF.js loads with the first PDF, never with the form. If it does not load, each part
-// shows what it shows for a PDF that cannot be drawn, and opening and downloading still work.
-const failedPreview = (error: unknown) => {
-  console.error('The PDF preview did not load', error)
-  return { default: (props: PreviewProps) => props.failed }
+// PDF.js loads with the first PDF, never with the form. Clear a failed load so
+// a dropped network request retries the next time a PDF mounts or opens.
+let previewModule: typeof PdfPreviewModule | null = null
+let previewLoading: Promise<typeof PdfPreviewModule> | null = null
+function loadPreviewModule(): Promise<typeof PdfPreviewModule> {
+  if (previewModule) return Promise.resolve(previewModule)
+  if (!previewLoading) {
+    previewLoading = import('./pdf-preview')
+      .then((module) => {
+        previewModule = module
+        return module
+      })
+      .catch((error: unknown) => {
+        previewLoading = null
+        console.error('The PDF preview did not load', error)
+        throw error
+      })
+  }
+  return previewLoading
 }
-const PdfThumbnail = lazy(() => import('./pdf-preview').then((module) => ({ default: module.PdfThumbnail }), failedPreview))
-const PdfViewer = lazy(() => import('./pdf-preview').then((module) => ({ default: module.PdfViewer }), failedPreview))
+
+function usePreviewModule() {
+  const [state, setState] = useState<{ status: 'loading' | 'failed'; module: null } | { status: 'ready'; module: typeof PdfPreviewModule }>(() =>
+    previewModule ? { status: 'ready', module: previewModule } : { status: 'loading', module: null },
+  )
+  useEffect(() => {
+    if (previewModule) return
+    let active = true
+    loadPreviewModule().then(
+      (module) => {
+        if (active) setState({ status: 'ready', module })
+      },
+      () => {
+        if (active) setState({ status: 'failed', module: null })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+  return state
+}
 
 function PdfTile(props: { groupId: string; url: string }) {
   const loading = <Loader2 className="h-5 w-5 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+  const failed = <FileText className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />
+  const preview = usePreviewModule()
   return (
     <>
-      <Suspense fallback={loading}>
-        <PdfThumbnail {...props} loading={loading} failed={<FileText className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />} />
-      </Suspense>
+      {preview.status === 'ready' ? (
+        <preview.module.PdfThumbnail {...props} loading={loading} failed={failed} />
+      ) : preview.status === 'loading' ? (
+        loading
+      ) : (
+        failed
+      )}
       <span className="absolute right-1 bottom-1 rounded-sm border bg-background px-1 text-[10px] leading-4 font-semibold text-foreground">PDF</span>
     </>
   )
@@ -63,13 +103,18 @@ function PdfReceipt(props: { groupId: string; url: string }) {
       <p>This PDF cannot be shown here. Open it in a new tab or download it.</p>
     </div>
   )
+  const preview = usePreviewModule()
   return (
     <>
       <DialogTitle>PDF receipt</DialogTitle>
       <div className="flex h-[60dvh] min-h-60 min-w-0 flex-col gap-2 sm:h-[70dvh]">
-        <Suspense fallback={loading}>
-          <PdfViewer {...props} loading={loading} failed={failed} />
-        </Suspense>
+        {preview.status === 'ready' ? (
+          <preview.module.PdfViewer {...props} loading={loading} failed={failed} />
+        ) : preview.status === 'loading' ? (
+          loading
+        ) : (
+          failed
+        )}
       </div>
     </>
   )

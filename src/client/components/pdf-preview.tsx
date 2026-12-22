@@ -35,8 +35,18 @@ const OPEN_MS = 60_000
 const DRAW_SECONDS = 30
 /** The largest image that a page may decode, in pixels: a letter page at 600 dpi has 34 million. A small file can claim far more memory than a phone has. */
 const MAX_IMAGE_PIXELS = 64 * 1024 * 1024
+/** The most pages the viewer mounts at once, so a small PDF with an inflated /Count cannot hang the tab. */
+const MAX_VIEWER_PAGES = 100
 /** Space around the pages of the viewer, in pixels (p-3 and gap-3). */
 const GUTTER = 12
+
+/** Releases replaced or hidden canvas backing stores right away rather than waiting for GC (Safari canvas memory limit). */
+function clearCanvases(container: HTMLElement) {
+  for (const canvas of container.querySelectorAll('canvas')) {
+    canvas.width = 0
+    canvas.height = 0
+  }
+}
 
 type OpenPdf = { readonly path: string; readonly document: PDFDocumentProxy; readonly firstPage: Size; readonly close: () => void }
 
@@ -150,7 +160,12 @@ export function PdfThumbnail(props: PreviewProps) {
         observer.disconnect()
         drawThumbnail({ path, box: element, signal: stop.signal }).then(
           (canvas) => {
-            if (stop.signal.aborted) return
+            if (stop.signal.aborted) {
+              canvas.width = 0
+              canvas.height = 0
+              return
+            }
+            clearCanvases(element)
             element.replaceChildren(canvas)
             setState('drawn')
           },
@@ -167,6 +182,7 @@ export function PdfThumbnail(props: PreviewProps) {
     return () => {
       observer.disconnect()
       stop.abort()
+      clearCanvases(element)
       element.replaceChildren()
     }
   }, [path])
@@ -239,7 +255,8 @@ function PdfPages({ opened }: { opened: OpenPdf }) {
   const [current, setCurrent] = useState(1)
   // Until a page is drawn, it has the size of the first one, as in most documents.
   const [sizes, setSizes] = useState<Readonly<Record<number, Size>>>({})
-  const count = opened.document.numPages
+  const total = opened.document.numPages
+  const count = Math.min(total, MAX_VIEWER_PAGES)
   const available = width - 2 * GUTTER
   const scale = pageScale({ zoom, available, page: sizes[current] ?? opened.firstPage })
 
@@ -333,6 +350,11 @@ function PdfPages({ opened }: { opened: OpenPdf }) {
               <PdfPage key={index} opened={opened} number={index + 1} size={sizes[index + 1] ?? opened.firstPage} zoom={zoom} available={available} root={scroller} onSize={onSize} />
             ))}
         </div>
+        {total > count && (
+          <p className="px-3 pb-3 text-center text-sm text-muted-foreground">
+            Showing the first {count} of {total.toLocaleString('en-US')} pages. Open in new tab to view the rest.
+          </p>
+        )}
       </div>
     </>
   )
@@ -369,9 +391,14 @@ function PdfPage(props: {
     setFailed(false)
     drawPage({ opened, number, scaleOf: (page) => pageScale({ zoom, available, page }), signal: stop.signal }).then(
       (drawn) => {
-        if (stop.signal.aborted) return
+        if (stop.signal.aborted) {
+          drawn.canvas.width = 0
+          drawn.canvas.height = 0
+          return
+        }
         page.current = drawn.page
         onSize({ number, size: drawn.size })
+        clearCanvases(element)
         element.replaceChildren(drawn.canvas)
       },
       (error: unknown) => {
@@ -388,6 +415,7 @@ function PdfPage(props: {
     const element = box.current
     if (!near || !element) return
     return () => {
+      clearCanvases(element)
       element.replaceChildren()
       page.current?.cleanup()
     }
