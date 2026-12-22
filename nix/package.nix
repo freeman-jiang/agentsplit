@@ -1,7 +1,7 @@
 # The production build: the client build, the
 # server bundle and the SQL migrations, plus a launcher that runs the bundle on
-# the flake's Bun. The output holds only dist/, because the server bundle needs
-# no node_modules at run time.
+# the flake's Bun (nix/bun.nix). The output holds only dist/, because the
+# server bundle needs no node_modules at run time.
 #
 # Dependencies: node_modules is a fixed-output derivation (FOD) that runs
 # `bun install --frozen-lockfile` with network access, and Nix checks its
@@ -75,8 +75,6 @@ let
       buildPhase = ''
         runHook preBuild
         export HOME="$TMPDIR"
-        # As in the build below: the emulated Bun needs the system allocator.
-        export Malloc=1
         # package.json trusts no lifecycle scripts.
         bun install --frozen-lockfile --ignore-scripts --no-progress \
           --cache-dir="$TMPDIR/bun-cache" --os=linux --cpu=${bunCpu.${system}}
@@ -115,9 +113,6 @@ stdenvNoCC.mkDerivation {
   buildPhase = ''
     runHook preBuild
     export HOME="$TMPDIR"
-    # Under QEMU on the aarch64 dev box, the x86_64 Bun 1.4.4 stops at start with
-    # "MemoryExhaustion". With the system allocator it runs. Only the build needs this.
-    export Malloc=1
     cp -R ${nodeModules}/node_modules node_modules
     chmod -R u+w node_modules
     # The .bin launchers start with `#!/usr/bin/env node`, and the sandbox has

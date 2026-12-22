@@ -12,7 +12,7 @@ updates:
         update-types:
           - 'minor'
           - 'patch'
-    # Bun follows the flake's nixpkgs pin (scripts/check-bun-version.ts),
+    # @types/bun follows the Bun of nix/bun.nix (scripts/check-bun-version.ts),
     # so it is bumped by hand with it.
     ignore:
       - dependency-name: '@types/bun'

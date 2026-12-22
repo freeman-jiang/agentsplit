@@ -2,13 +2,13 @@
   description = "AgentSplit: the dev shell, the package, and the NixOS host";
 
   # Pinned nixpkgs revision for the dev shell and app package. Bump only on
-  # purpose: it also fixes Bun, which @types/bun follows (scripts/check-bun-version.ts).
-  # Bun is also the type checker (`bun check`, from Bun 1.4.3), so a new Bun can
-  # change the type errors.
+  # purpose. Bun is newer than this revision has (nix/bun.nix), and @types/bun
+  # follows it (scripts/check-bun-version.ts). Bun is also the type checker
+  # (`bun check`, from Bun 1.4.3), so a new Bun can change the type errors.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
   # The operating system of the host (nix/host). The lock holds one revision of
   # its release branch; deploy-host moves it to the head of the branch
-  # (hostNixpkgs below), while the app keeps the Bun of nixpkgs.
+  # (hostNixpkgs below), while the app keeps its own Bun (nix/bun.nix).
   inputs.nixpkgs-host.url = "github:NixOS/nixpkgs/nixos-26.11";
   # Tailscale 1.106.3 from nixpkgs master, for the post-quantum (ML-KEM-768) hybrid
   # WireGuard handshake. The binary cache has it, so the x86_64 host needs no
@@ -35,6 +35,8 @@
         "x86_64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # The one Bun of the dev shell and the package.
+      bunFor = pkgs: pkgs.callPackage ./nix/bun.nix { };
 
       # The release branch that the host's operating system follows. When it
       # nears its end of life, move this and nixpkgs-host to the next release.
@@ -77,7 +79,7 @@
       packages =
         nixpkgs.lib.recursiveUpdate
           (forAllSystems (pkgs: {
-            agentsplit = pkgs.callPackage ./nix/package.nix { };
+            agentsplit = pkgs.callPackage ./nix/package.nix { bun = bunFor pkgs; };
             default = self.packages.${pkgs.stdenv.hostPlatform.system}.agentsplit;
           }))
           {
@@ -193,7 +195,7 @@
             packages = [
               # Vitest and Playwright run on Node (their bins start with `env node`); the server runs on Bun.
               pkgs.nodejs_26
-              pkgs.bun
+              (bunFor pkgs)
               postgresql
               pkgs.chromium
               # The S3 store of the end-to-end tests (scripts/e2e.sh).
