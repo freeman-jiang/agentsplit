@@ -1,9 +1,10 @@
 // Receipts on an expense, ported from the current app's
 // src/components/expense-documents-input.tsx. Files upload to
 // /api/receipts and always load through it, never from storage directly.
-// Photos shrink in the browser first (receipt-files.ts).
+// Photos shrink in the browser first (receipt-files.ts), and PDFs are drawn on
+// the page (pdf-preview.tsx).
 import { Download, ExternalLink, FileText, Loader2, Paperclip, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { cn } from '~/client/cn'
 import { Button } from '~/client/ui/button'
@@ -13,6 +14,7 @@ import type { HttpErrorBody } from '~/shared/errors'
 import { LIMITS, mebibytes } from '~/shared/limits'
 import { RECEIPTS_PATH, receiptDownloadPath } from '~/shared/paths'
 import { isPdfReceiptUrl, RECEIPT_CONTENT_TYPES } from '~/shared/vocabulary'
+import type { PreviewProps } from './pdf-preview'
 import { prepareReceipt, tombstoneText, type Tombstone } from './receipt-files'
 
 /** `deleted` is set for a receipt that was deleted for good: it shows a tombstone, and saving needs it removed. */
@@ -27,27 +29,68 @@ async function upload(data: { groupId: string; file: File }): Promise<typeof Doc
   return (await response.json()) as typeof DocumentInput.Type
 }
 
-function PdfReceipt(props: { groupId: string; url: string }) {
+// PDF.js loads with the first PDF, never with the form. If it does not load, each part
+// shows what it shows for a PDF that cannot be drawn, and opening and downloading still work.
+const failedPreview = (error: unknown) => {
+  console.error('The PDF preview did not load', error)
+  return { default: (props: PreviewProps) => props.failed }
+}
+const PdfThumbnail = lazy(() => import('./pdf-preview').then((module) => ({ default: module.PdfThumbnail }), failedPreview))
+const PdfViewer = lazy(() => import('./pdf-preview').then((module) => ({ default: module.PdfViewer }), failedPreview))
+
+function PdfTile(props: { groupId: string; url: string }) {
+  const loading = <Loader2 className="h-5 w-5 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
   return (
-    <div className="flex flex-col items-center gap-3 py-4 text-center">
-      <FileText className="h-12 w-12 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-      <DialogTitle>PDF receipt</DialogTitle>
-      <p className="text-sm text-muted-foreground">Your browser may download the PDF when you open it.</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button asChild>
-          <a href={receiptDownloadPath(props)} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            Open PDF
-          </a>
-        </Button>
-        <Button asChild variant="outline">
-          <a href={receiptDownloadPath({ ...props, download: true })}>
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Download PDF
-          </a>
-        </Button>
-      </div>
+    <>
+      <Suspense fallback={loading}>
+        <PdfThumbnail {...props} loading={loading} failed={<FileText className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />} />
+      </Suspense>
+      <span className="absolute right-1 bottom-1 rounded-sm border bg-background px-1 text-[10px] leading-4 font-semibold text-foreground">PDF</span>
+    </>
+  )
+}
+
+function PdfReceipt(props: { groupId: string; url: string }) {
+  const loading = (
+    <div role="status" className="grid flex-1 place-items-center rounded-md border bg-muted">
+      <Loader2 className="h-6 w-6 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+      <span className="sr-only">Loading the PDF</span>
     </div>
+  )
+  const failed = (
+    <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 rounded-md border bg-muted p-4 text-center text-sm text-muted-foreground">
+      <FileText className="h-12 w-12" strokeWidth={1.5} aria-hidden="true" />
+      <p>This PDF cannot be shown here. Open it in a new tab or download it.</p>
+    </div>
+  )
+  return (
+    <>
+      <DialogTitle>PDF receipt</DialogTitle>
+      <div className="flex h-[60dvh] min-h-60 min-w-0 flex-col gap-2 sm:h-[70dvh]">
+        <Suspense fallback={loading}>
+          <PdfViewer {...props} loading={loading} failed={failed} />
+        </Suspense>
+      </div>
+    </>
+  )
+}
+
+function PdfLinks(props: { groupId: string; url: string }) {
+  return (
+    <>
+      <Button asChild variant="outline">
+        <a href={receiptDownloadPath(props)} target="_blank" rel="noopener noreferrer">
+          <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          Open in new tab
+        </a>
+      </Button>
+      <Button asChild variant="outline">
+        <a href={receiptDownloadPath({ ...props, download: true })}>
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Download PDF
+        </a>
+      </Button>
+    </>
   )
 }
 
@@ -146,14 +189,11 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
             key={doc.id}
             type="button"
             onClick={() => setOpen(index)}
-            className="flex h-20 w-20 flex-col items-center justify-center gap-1 overflow-hidden border bg-muted hover:bg-accent"
+            className="relative flex h-20 w-20 flex-col items-center justify-center gap-1 overflow-hidden border bg-muted hover:bg-accent"
             aria-label={isPdfReceiptUrl(doc.url) ? `Open PDF receipt ${index + 1}` : `Open receipt ${index + 1}`}
           >
             {isPdfReceiptUrl(doc.url) ? (
-              <>
-                <FileText className="h-7 w-7" strokeWidth={1.5} aria-hidden="true" />
-                <span className="text-xs font-semibold">PDF</span>
-              </>
+              <PdfTile groupId={props.groupId} url={doc.url} />
             ) : (
               <img src={receiptDownloadPath({ groupId: props.groupId, url: doc.url })} alt="" width={doc.width} height={doc.height} className="h-full w-full object-cover" loading="lazy" />
             )}
@@ -178,7 +218,7 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
         {props.busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-5 w-5" aria-hidden="true" />}
       </Button>
       <Dialog open={shown !== undefined} onOpenChange={(value) => !value && setOpen(null)}>
-        <DialogContent className={cn('max-h-dvh overflow-y-auto', shown && !isPdfReceiptUrl(shown.url) && 'max-w-[100vw] sm:max-w-3xl')}>
+        <DialogContent className={cn('max-h-dvh overflow-y-auto', shown && 'max-w-[100vw]', shown && (isPdfReceiptUrl(shown.url) ? 'p-4 sm:max-w-4xl sm:p-6' : 'sm:max-w-3xl'))}>
           {shown && (
             <>
               {isPdfReceiptUrl(shown.url) ? (
@@ -190,6 +230,7 @@ export function ExpenseDocuments(props: { groupId: string; busy: boolean; setUpl
                 </>
               )}
               <div className="flex flex-wrap justify-end gap-2">
+                {isPdfReceiptUrl(shown.url) && <PdfLinks groupId={props.groupId} url={shown.url} />}
                 <Button
                   type="button"
                   variant="destructive"

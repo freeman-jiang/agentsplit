@@ -122,6 +122,82 @@ describe('native PDF receipts', () => {
     expect(gone.status).toBe(410)
   })
 
+  // The page's policy (connect-src 'self') stops the web preview from reading storage, so ?stream=1 must answer
+  // on the app's origin. It must open no other way in: the same refusals, never inline, and no connection held during the transfer.
+  it('streams a PDF for the web preview in redirect mode, with the same access checks and no database connection held', async () => {
+    let connections = 0
+    const heldAtStorage: number[] = []
+    const app = testApp({
+      pool: h.pool,
+      settings: testSettings({ receiptDownloads: { mode: 'redirect', origin: FAKE_BUCKET_ORIGIN } }),
+      connect: async () => {
+        const client = await h.pool.connect()
+        const release = client.release.bind(client)
+        connections++
+        client.release = (error?: Error | boolean) => {
+          connections--
+          client.release = release
+          release(error)
+        }
+        return client
+      },
+      bucket: {
+        ...h.storage.bucket,
+        get: (key, options) => {
+          heldAtStorage.push(connections)
+          return h.storage.bucket.get(key, options)
+        },
+      },
+    })
+    const { cookie: ownerCookie } = await h.account('carol', { name: 'Carol' })
+    const { cookie: memberCookie } = await h.account('dave', { name: 'Dave' })
+    const stranger = await h.account('stranger', { name: 'Stranger' })
+    await h.group({ id: 'g3', name: 'Office', people: ['ra', 'rb'], members: [['carol', 'ra', 'admin'], ['dave', 'rb', 'member']] })
+    const uploaded = await h.fetch(await receiptUpload({ baseUrl: BASE, groupId: 'g3', file: PDF, type: 'application/pdf', cookie: ownerCookie }))
+    const receipt = (await uploaded.json()) as { id: string; url: string }
+    const path = receiptDownloadPath({ groupId: 'g3', url: receipt.url })
+    const get = (query: string, cookie?: string) => app.fetch(new Request(`${BASE}${path}${query}`, cookie ? { headers: { cookie } } : {}))
+
+    const calls = h.storage.calls.length
+    expect((await get('&stream=1')).status).toBe(401)
+    expect((await get('&stream=1', stranger.cookie)).status).toBe(403)
+    expect(h.storage.calls.slice(calls)).toEqual([])
+
+    // The stored type cannot turn the preview into a page or an image on the app's origin.
+    for (const contentType of ['application/pdf', 'text/html', 'image/png']) {
+      h.storage.objects.set(keyOf(receipt.url), { bytes: PDF, contentType })
+      const preview = await get('&stream=1', memberCookie)
+      expect(preview.status, contentType).toBe(200)
+      expect(Object.fromEntries(preview.headers)).toMatchObject({
+        'content-type': 'application/pdf',
+        'content-disposition': 'attachment; filename="receipt.pdf"',
+        'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, no-store',
+      })
+      expect(preview.headers.get('location')).toBeNull()
+      expect(new Uint8Array(await preview.arrayBuffer())).toEqual(PDF)
+    }
+
+    // Every other read still goes to storage, so its bytes do not leave the server.
+    for (const query of ['', '&download=1', '&stream=0', '&stream=']) {
+      const redirected = await get(query, memberCookie)
+      expect(redirected.status, query).toBe(307)
+      expect(redirected.headers.get('location'), query).toMatch(new RegExp(`^${FAKE_BUCKET_ORIGIN}/`))
+    }
+    const image = await h.fetch(await receiptUpload({ baseUrl: BASE, groupId: 'g3', file: png({ width: 30, height: 20 }), type: 'image/png', cookie: ownerCookie }))
+    const { url: imageUrl } = (await image.json()) as { url: string }
+    const imagePath = `${BASE}${receiptDownloadPath({ groupId: 'g3', url: imageUrl })}&stream=1`
+    expect((await app.fetch(new Request(imagePath, { headers: { cookie: memberCookie } }))).status).toBe(307)
+    expect(heldAtStorage.length).toBeGreaterThan(0)
+    expect(heldAtStorage.every((held) => held === 0)).toBe(true)
+
+    await h.mcp.ok({ name: 'delete_receipts', args: { receiptIds: [receipt.id] }, headers: { 'x-api-key': await h.apiKey('carol') } })
+    const afterDelete = h.storage.calls.length
+    expect((await get('&stream=1', memberCookie)).status).toBe(410)
+    expect(h.storage.calls.slice(afterDelete)).toEqual([])
+  })
+
   it('supports native PDF receipts end to end through MCP tools and ZIP export', async () => {
     const reference = await h.mcp.ok({ name: 'get_reference_data', args: {}, headers: aliceKey })
     expect((reference['attachments'] as { contentTypes: string[] }).contentTypes).toContain('application/pdf')

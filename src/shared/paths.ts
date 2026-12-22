@@ -35,6 +35,13 @@ export const receiptDownloadPath = (data: { groupId: string; url: string; downlo
   return `${RECEIPTS_PATH}?${query}`
 }
 
+/**
+ * Where the web client reads the bytes of a PDF receipt to draw it. The answer
+ * comes from the app's origin also when downloads redirect to storage, which
+ * the page's policy (connect-src 'self') does not let a script read.
+ */
+export const receiptPreviewPath = (data: { groupId: string; url: string }) => `${receiptDownloadPath(data)}&stream=1`
+
 const UPLOAD_PREFIX = '/api/receipt-uploads/'
 
 /** An agent's upload target. The token in the path is the credential. */
