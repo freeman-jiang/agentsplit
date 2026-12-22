@@ -50,16 +50,15 @@ function loadPreviewModule(): Promise<typeof PdfPreviewModule> {
   return previewLoading
 }
 
-function usePreviewModule() {
+export function usePreviewModule() {
   const [state, setState] = useState<{ status: 'loading' | 'failed'; module: null } | { status: 'ready'; module: typeof PdfPreviewModule }>(() =>
     previewModule ? { status: 'ready', module: previewModule } : { status: 'loading', module: null },
   )
   useEffect(() => {
-    if (previewModule) return
     let active = true
     loadPreviewModule().then(
       (module) => {
-        if (active) setState({ status: 'ready', module })
+        if (active) setState((current) => (current.status === 'ready' ? current : { status: 'ready', module }))
       },
       () => {
         if (active) setState({ status: 'failed', module: null })
