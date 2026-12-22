@@ -446,6 +446,66 @@ final class SuggestionJourney: Journey {
     }
 }
 
+/// A PDF receipt shows its first page in the entry, opens full screen, and leaves the entry through the editor.
+/// The test server needs receipt storage (ios/README.md).
+final class ReceiptJourney: Journey {
+    func testAPDFReceiptOpensAndIsRemoved() async throws {
+        let other = try writer()
+        let created = try await other.call("groups.create", ["idempotencyKey": SecondWriter.key(), "group": [
+            "name": "Receipts \(Int(Date().timeIntervalSince1970) % 100_000)", "slug": NSNull(), "information": "", "defaultCurrency": "USD",
+            "participants": [["name": "Ben"]],
+        ]])
+        let groupId = try XCTUnwrap(created["id"] as? String)
+        let group = try await other.call("groups.get", ["groupId": groupId])
+        let me = try XCTUnwrap(group["participantId"] as? String)
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            for number in 1...2 {
+                context.beginPage()
+                "Synthetic receipt, page \(number)".draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.systemFont(ofSize: 32)])
+            }
+        }
+        let document = try await other.upload(pdf, groupId: groupId)
+        let receiptId = try XCTUnwrap(document["id"] as? String)
+        let expenseId = SecondWriter.recordID()
+        _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": expenseId, "idempotencyKey": SecondWriter.key(), "expense": [
+            "kind": "expense", "title": "Printer paper", "vendor": NSNull(), "notes": "", "categoryId": 0, "expenseDate": "2026-12-13", "currency": "USD", "amount": "12.00",
+            "payers": [["participantId": me, "amount": "12.00"]], "splitMode": "evenly", "shares": [["participantId": me, "weight": "1"]], "recurrence": "none",
+            "documents": [document],
+        ]])
+
+        start()
+        tap(app.buttons["group-" + groupId])
+        tap(app.buttons["entry-" + expenseId])
+        let tile = app.buttons["receipt-" + receiptId]
+        wait(tile)
+        XCTAssertEqual(tile.label, "PDF receipt, 2 pages")
+        capture("24 PDF receipt tile")
+        tap(reveal(tile))
+        let pages = app.descendants(matching: .any).matching(identifier: "pdfPages").firstMatch
+        wait(pages)
+        wait(app.buttons["shareReceipt"])
+        pages.pinch(withScale: 2, velocity: 1)
+        capture("25 PDF receipt full screen")
+        tap(app.buttons["Done"])
+        gone(pages)
+
+        // The editor shows the same tile, and a removed receipt leaves the entry when the edit is saved.
+        tap(app.buttons["editEntry"])
+        wait(app.buttons["saveEntry"])
+        let remove = app.buttons["removeReceipt-" + receiptId]
+        reveal(remove)
+        wait(app.buttons["attachReceipt"])
+        capture("26 Receipts in the editor")
+        tap(remove)
+        gone(remove)
+        tap(app.buttons["saveEntry"])
+        gone(app.buttons["saveEntry"])
+        let read = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": expenseId])
+        XCTAssertEqual((read["documents"] as? [Any])?.count, 0)
+    }
+}
+
 /// The group settings: people changes leave the typed settings alone.
 final class SettingsJourney: Journey {
     func testPeopleChangesKeepTheTypedSettings() async throws {

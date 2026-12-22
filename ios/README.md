@@ -10,7 +10,7 @@ The app shares three things with the web client. It copies none of them.
 2. **The form and display rules.** `Ledger.js` is the web client's own TypeScript, bundled by `scripts/build-ios.ts` from `scripts/ios-ledger.ts`. JavaScriptCore runs it. It holds the expense form state and its edits, the checks, the split preview, the RPC payload, the payment form, the money and balance texts, the expense row figures, the Log wording, the date headings and the error texts. `scripts/ios-bridge.ts` declares each call's types, and the Swift types come from those declarations. SwiftUI owns every screen and control.
 3. **The session.** The app signs in with Apple or Google and gets a Better Auth session, like the web client. It sends the session cookie and the app's `Origin` on each request. The server treats it as the web client: the same checks, limits and history source.
 
-The rules that stay in Swift are layout, navigation and the Keychain.
+The rules that stay in Swift are layout, navigation, the Keychain and receipt files. `Core/ReceiptFile.swift` checks a chosen PDF against the limits in `Contract.swift`, and `Client.uploadReceipt` sends it to `/api/receipts`, as the web form does. PDFKit draws the first page of a PDF receipt as its tile, and opens the file full screen.
 
 ### The contract changes must stay compatible
 
@@ -40,7 +40,7 @@ A Debug build sends no build number to the server (`Config.build`), because ever
 
 The unit tests need no server. They decode answers that a local server gave for synthetic data (`AgentSplitTests/Fixtures`) and run every bridge call.
 
-The UI tests run the main flows against a local server: a new group, all four split modes, several payers, a refund, balances, a suggested payment, an edit, a delete, the Log and the stats. They attach a screenshot of each step. Pass the server and the session to the test runner:
+The UI tests run the main flows against a local server: a new group, all four split modes, several payers, a refund, balances, a suggested payment, an edit, a delete, a PDF receipt, the Log and the stats. They attach a screenshot of each step. Pass the server and the session to the test runner:
 
 ```sh
 TEST_RUNNER_AGENTSPLIT_BASE_URL=http://<dev host>:8790 \
@@ -48,6 +48,8 @@ TEST_RUNNER_AGENTSPLIT_SESSION_COOKIE="$(cat <cookie-file>)" \
 xcodebuild test -project ios/AgentSplit.xcodeproj -scheme AgentSplit \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -skip-testing:AgentSplitUITests/SignOutJourney
 ```
+
+`ReceiptJourney` uploads a PDF, so the server needs working receipt storage (`S3_UPLOAD_*` in [Building AgentSplit](../docs/BUILDING.md#dev-server)). With placeholder storage settings, that journey fails with the server's answer.
 
 `SignOutJourney` ends the session, so run it last, on its own, with `-only-testing:AgentSplitUITests/SignOutJourney`.
 
@@ -124,7 +126,7 @@ Apple's API cannot create an App Store Connect app record, so the record is crea
 
 ## What the web has that the phone does not yet
 
-- Receipt upload. The phone shows receipts and keeps them when it saves an edit.
+- Photos as new receipts. The phone attaches PDF files from Files to an expense, and shows and removes every receipt of an expense. A payment shows and keeps its receipts, but its form has no controls for them.
 - Private (ungrouped) expenses, and the dashboard feed across groups.
 - Joining a group from an invitation link, member roles, and linking a member to a person.
 - Exports, the full statistics page, the history views, API keys and agent connections.

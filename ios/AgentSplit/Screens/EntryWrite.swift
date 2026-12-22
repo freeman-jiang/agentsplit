@@ -16,15 +16,23 @@ enum Entry: Equatable {
 /// Saves and deletes one entry of a group, as the web's useEntryWrite does
 /// (src/client/components/entry-write.ts). Each distinct draft gets one
 /// idempotency key, so a retry after a lost answer cannot save twice. A create
-/// that fails but whose entry exists now was saved by an earlier attempt. A save
-/// and a delete both keep it busy, so its editor stays open until either ends.
+/// that fails but whose entry exists now was saved by an earlier attempt. It also
+/// uploads the draft's receipts. A save, a delete and an upload each keep it busy, so
+/// its editor stays open until they end, and no draft is saved while a receipt uploads.
 @MainActor @Observable final class EntryWrite {
     /// `alreadySaved`: an earlier attempt saved this new entry, which reads as the server keeps it now.
     enum Outcome { case saved, alreadySaved(Api.ExpenseDetail) }
 
+    /// Where the last receipt upload of the draft stands.
+    enum Upload: Equatable { case idle, running, failed(String) }
+
     let groupId: String
     let entry: Entry
-    private(set) var busy = false
+    /// A save or a delete runs.
+    private var writing = false
+    private(set) var upload = Upload.idle
+    /// One action at a time: a save, a delete or a receipt upload.
+    var busy: Bool { writing || upload == .running }
     /// A later validation error or refusal cannot resolve an unanswered create.
     private(set) var unconfirmed = false
     private(set) var failure: Failure?
@@ -45,8 +53,8 @@ enum Entry: Equatable {
         let key = keys[signature] ?? newIdempotencyKey()
         keys[signature] = key
         failure = nil
-        busy = true
-        defer { busy = false }
+        writing = true
+        defer { writing = false }
         do {
             switch entry {
             case .create(let expenseId):
@@ -72,9 +80,26 @@ enum Entry: Equatable {
     /// Deletes the saved entry; throws a Failure, which the delete confirmation shows.
     func remove(client: Client) async throws {
         guard case .edit(let expenseId, let revision) = entry else { return }
-        busy = true
-        defer { busy = false }
+        writing = true
+        defer { writing = false }
         _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: groupId, expenseId: expenseId, expectedRevision: revision, idempotencyKey: newIdempotencyKey()))
+    }
+
+    /// Uploads the PDF that a person chose to the entry's group and returns it for the draft, which has
+    /// `attached` receipts now. nil when nothing was uploaded, and `upload` says why. Only a save of the
+    /// draft adds the receipt to the entry.
+    func attach(_ choice: Result<URL, any Error>, attached: Int, client: Client) async -> Bridge.FormDocument? {
+        guard !busy else { return nil }
+        upload = .running
+        do {
+            try ReceiptFile.checkCount(attached)
+            let document = try await client.uploadReceipt(ReceiptFile.read(choice.get()), groupId: groupId)
+            upload = .idle
+            return document
+        } catch {
+            upload = .failed(error.localizedDescription)
+            return nil
+        }
     }
 
     /// The entry as saved, or nil when it does not exist (existsInGroup).

@@ -279,9 +279,8 @@ struct Failure: LocalizedError, Equatable {
         }
     }
 
-    /// A receipt image, read with the session like any other request.
-    /// A receipt's bytes from its downloadUrl, which may redirect to storage.
-    func image(_ url: URL) async throws -> Data {
+    /// A receipt's bytes from its downloadUrl, read with the session. The server may redirect to storage.
+    func receipt(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         authorize(&request)
         let (data, response) = try await http.data(for: request, delegate: ReceiptRedirect())
@@ -289,6 +288,35 @@ struct Failure: LocalizedError, Equatable {
             throw Failure(kind: .unknown, message: "Could not load the receipt.", declared: nil)
         }
         return data
+    }
+
+    /// Uploads a PDF receipt to a group, as the web's form does (POST /api/receipts), and returns it for a draft.
+    /// Throws a Failure with the server's own text when the server refuses the file.
+    func uploadReceipt(_ pdf: Data, groupId: String) async throws -> Bridge.FormDocument {
+        let boundary = "agentsplit-" + UUID().uuidString
+        var request = URLRequest(url: base.appending(path: "api/receipts"))
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        authorize(&request)
+        request.httpBody = ReceiptFile.form(pdf, groupId: groupId, boundary: boundary)
+        // An upload has no idempotency key, so its lost answer reads as that of a read.
+        guard let (data, response) = try? await http.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else {
+            throw Failure.describe(nil, write: false)
+        }
+        guard (200..<300).contains(status) else {
+            // HttpErrorBody in src/shared/errors.ts. A proxy in front of the server answers without one.
+            struct Refusal: Decodable { let error: String }
+            let message = (try? JSONDecoder().decode(Refusal.self, from: data))?.error ?? "Upload failed (\(status))"
+            let failure = Failure(kind: status < 500 ? .refused : .unknown, message: message, declared: status == 401 ? .unauthorized(.init()) : nil)
+            if failure.signedOut { signedOut?() }
+            throw failure
+        }
+        do {
+            return try JSONDecoder().decode(Bridge.FormDocument.self, from: data)
+        } catch {
+            assertionFailure("Could not decode the uploaded receipt: \(error)")
+            throw Failure.describe(nil, write: false)
+        }
     }
 }
 

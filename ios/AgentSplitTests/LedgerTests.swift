@@ -10,6 +10,25 @@ struct Recorded<Value: Decodable>: Decodable {
     let exit: Exit
 }
 
+extension URLRequest {
+    /// The request with its body as data: a URL protocol gets the body of a request as a stream.
+    var withItsBody: URLRequest {
+        guard let stream = httpBodyStream else { return self }
+        stream.open()
+        defer { stream.close() }
+        var body = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            body.append(buffer, count: count)
+        }
+        var request = self
+        request.httpBody = body
+        return request
+    }
+}
+
 final class RecordedServer: URLProtocol {
     /// The requests in their order of arrival. The URL loading thread adds them while a test reads
     /// them on the main actor, so a lock guards them.
@@ -30,19 +49,7 @@ final class RecordedServer: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        var request = request
-        if let stream = request.httpBodyStream {
-            stream.open()
-            var body = Data()
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            while stream.hasBytesAvailable {
-                let count = stream.read(&buffer, maxLength: buffer.count)
-                if count <= 0 { break }
-                body.append(buffer, count: count)
-            }
-            stream.close()
-            request.httpBody = body
-        }
+        let request = request.withItsBody
         Self.lock.withLock { Self.recorded.append(request) }
         Self.gate?.wait()
         do {
