@@ -86,7 +86,7 @@ for _ in $(seq 1 60); do
 done
 curl -fsS -o /dev/null "${E2E_BASE_URL}/api/health"
 
-bunx playwright test "$@"
+bun run playwright test "$@"
 
 # The receipt tests must have stored their images in Garage, not anywhere else.
 S3_ENDPOINT="http://127.0.0.1:${s3_port}" bun -e '
