@@ -462,17 +462,22 @@ final class ReceiptJourney: Journey {
         let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
             for number in 1...2 {
                 context.beginPage()
-                "Synthetic receipt, page \(number)".draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.systemFont(ofSize: 32)])
+                UIColor(red: 0.14, green: 0.35, blue: 0.68, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 612, height: 110))
+                "Northwind Supplies".draw(at: CGPoint(x: 48, y: 36), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 34), .foregroundColor: UIColor.white])
+                "Synthetic receipt — Page \(number) of 2".draw(at: CGPoint(x: 48, y: 150), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.darkText])
+                "Printer paper (2 reams) ......... $12.00".draw(at: CGPoint(x: 48, y: 210), withAttributes: [.font: UIFont.systemFont(ofSize: 20), .foregroundColor: UIColor.darkText])
             }
         }
         let document = try await other.upload(pdf, groupId: groupId)
-        let receiptId = try XCTUnwrap(document["id"] as? String)
         let expenseId = SecondWriter.recordID()
         _ = try await other.call("expenses.create", ["groupId": groupId, "expenseId": expenseId, "idempotencyKey": SecondWriter.key(), "expense": [
             "kind": "expense", "title": "Printer paper", "vendor": NSNull(), "notes": "", "categoryId": 0, "expenseDate": "2026-12-13", "currency": "USD", "amount": "12.00",
             "payers": [["participantId": me, "amount": "12.00"]], "splitMode": "evenly", "shares": [["participantId": me, "weight": "1"]], "recurrence": "none",
             "documents": [document],
         ]])
+        let saved = try await other.call("expenses.detail", ["groupId": groupId, "expenseId": expenseId])
+        let receiptId = try XCTUnwrap((saved["documents"] as? [[String: Any]])?.first?["id"] as? String)
 
         start()
         tap(app.buttons["group-" + groupId])
@@ -485,8 +490,8 @@ final class ReceiptJourney: Journey {
         let pages = app.descendants(matching: .any).matching(identifier: "pdfPages").firstMatch
         wait(pages)
         wait(app.buttons["shareReceipt"])
-        pages.pinch(withScale: 2, velocity: 1)
         capture("25 PDF receipt full screen")
+        pages.pinch(withScale: 2, velocity: 1)
         tap(app.buttons["Done"])
         gone(pages)
 
@@ -495,7 +500,7 @@ final class ReceiptJourney: Journey {
         wait(app.buttons["saveEntry"])
         let remove = app.buttons["removeReceipt-" + receiptId]
         reveal(remove)
-        wait(app.buttons["attachReceipt"])
+        reveal(app.buttons["attachReceipt"])
         capture("26 Receipts in the editor")
         tap(remove)
         gone(remove)

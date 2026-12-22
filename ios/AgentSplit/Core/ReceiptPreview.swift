@@ -42,7 +42,7 @@ struct PDFReceipt: Sendable {
         } else {
             // page(at:) raises an exception that Swift cannot catch when the document has no page.
             guard document.pageCount > 0, let page = document.page(at: 0) else { return nil }
-            thumbnail = page.thumbnail(of: Self.thumbnailSize, for: .mediaBox)
+            thumbnail = page.thumbnail(of: Self.thumbnailSize, for: .cropBox)
         }
         self.data = data
         pageCount = document.pageCount

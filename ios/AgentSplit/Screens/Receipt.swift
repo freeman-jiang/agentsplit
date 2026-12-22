@@ -37,6 +37,7 @@ struct Receipt: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .clipShape(RoundedRectangle(cornerRadius: 12)).background(Color.wash, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rule, lineWidth: 1))
         .task { await load() }
         .fullScreenCover(isPresented: $full) {
             if case .shown(let preview) = read { ReceiptViewer(preview: preview) }
