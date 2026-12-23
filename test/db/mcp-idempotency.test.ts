@@ -8,6 +8,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { activities, expenses, groups, invitations, receiptUploads, writeRateLimits } from '../../db/schema/app'
 import { mcpExpense } from '../kit/drafts'
 import { id21Counter } from '../kit/ids'
+import { deleteAccount } from '~/server/account'
+import { DELETED_PERSON } from '~/shared/account'
 import { LIMITS } from '~/shared/limits'
 import { SDK_INPUT_REFUSED } from '../kit/mcp'
 import { checked as checkedCall, startHarness, type Harness } from './harness'
@@ -227,6 +229,24 @@ describe('MCP create_expense idempotency', () => {
     const rows = await h.withDb((db) => db.select().from(expenses).where(eq(expenses.title, 'Private sushi')))
     expect(rows).toHaveLength(1)
     expect(rows[0]?.id).toBe(first['expenseId'])
+  })
+
+  it('replays an ungrouped expense without the old name of a person who deleted their account', async () => {
+    await h.account('dora', { name: 'Dora Gone' })
+    await h.group({ id: 'g-dora', name: 'Trip', slug: 'trip-dora', people: ['ta', 'td'], members: [['alice', 'ta', 'admin'], ['dora', 'td', 'member']] })
+    const args = {
+      idempotencyKey: 'mcp-ungrouped-gone-01',
+      people: [
+        { kind: 'account', id: 'me', userId: 'alice' },
+        { kind: 'account', id: 'friend', userId: 'dora' },
+      ],
+      expense: mcpExpense({ paidBy: 'me', people: ['me', 'friend'], title: 'Private boat' }),
+    }
+    const names = (result: Record<string, unknown>) => (result['participants'] as { name: string }[]).map((p) => p.name)
+    expect(names(await checked('create_expense', args))).toEqual(['Alice', 'Dora Gone'])
+    await h.tx((tx) => deleteAccount(tx, { userId: 'dora' }))
+    expect(names(await checked('create_expense', args))).toEqual(['Alice', DELETED_PERSON])
+    expect((await storedIdempotencyResponses()).join('\n')).not.toContain('Dora Gone')
   })
 
   it('replays an ungrouped expense with an email invitee without duplicating or storing the secret URL', async () => {
