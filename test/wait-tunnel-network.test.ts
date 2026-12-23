@@ -92,24 +92,36 @@ describe('wait-tunnel-network', () => {
     expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(1)
   })
 
-  // systemd stops a start after 90 seconds. dig asks each server of resolv.conf in turn, and
-  // glibc reads up to three. The fakes add up the time that each call would take.
-  it.each([1, 2, 3])('gives up before systemd does when %i DNS servers never answer', (servers) => {
-    const clock = join(mkdtempSync(join(tmpdir(), 'wait-tunnel-clock-')), 'seconds')
+  // dig asks each server of resolv.conf in turn, and glibc reads up to three. A server that never answers
+  // takes its +time and some milliseconds more. The fakes add up the time that each call would take.
+  const withSilentServers = (data: { silent: number; then: string }) => {
+    const clock = join(mkdtempSync(join(tmpdir(), 'wait-tunnel-clock-')), 'milliseconds')
     writeFileSync(clock, '0')
     const result = run({
-      digBehavior: `for arg in "$@"; do case "$arg" in +time=*) echo $(( $(cat '${clock}') + \${arg#+time=} * ${servers} )) > '${clock}' ;; esac; done
-      exit 9`,
-      sleepBehavior: `echo $(( $(cat '${clock}') + $1 )) > '${clock}'`,
-      timeoutBehavior: `limit=$1; shift; before=$(cat '${clock}'); "$@"; code=$?
+      digBehavior: `for arg in "$@"; do case "$arg" in +time=*) echo $(( $(cat '${clock}') + (\${arg#+time=} * 1000 + 10) * ${data.silent} )) > '${clock}' ;; esac; done
+      ${data.then}`,
+      sleepBehavior: `echo $(( $(cat '${clock}') + $1 * 1000 )) > '${clock}'`,
+      timeoutBehavior: `limit=$(( $1 * 1000 )); shift; before=$(cat '${clock}'); out=$("$@"); code=$?
       if [ $(( $(cat '${clock}') - before )) -gt "$limit" ]; then echo $((before + limit)) > '${clock}'; exit 124; fi
-      exit $code`,
+      echo "$out"; exit $code`,
     })
-    const seconds = Number(readFileSync(clock, 'utf8'))
+    const seconds = Number(readFileSync(clock, 'utf8')) / 1000
     rmSync(dirname(clock), { recursive: true })
+    return { ...result, seconds }
+  }
+
+  // systemd stops a start after 90 seconds.
+  it.each([1, 2, 3])('gives up before systemd does when %i DNS servers never answer', (silent) => {
+    const result = withSilentServers({ silent, then: 'exit 9' })
     expect(result.status).toBe(1)
-    expect(seconds).toBeGreaterThan(30)
-    expect(seconds).toBeLessThan(80)
+    expect(result.seconds).toBeGreaterThan(30)
+    expect(result.seconds).toBeLessThan(80)
+  })
+
+  it('hears the third DNS server when the first two never answer', () => {
+    const result = withSilentServers({ silent: 2, then: `echo '1 1 7844 region1.v2.argotunnel.com.'` })
+    expect(result.status).toBe(0)
+    expect(result.calls.filter((line) => line.startsWith('dig '))).toHaveLength(1)
   })
 
   it('fails cleanly with a diagnostic message if DNS never returns a valid SRV record', () => {
@@ -118,7 +130,7 @@ describe('wait-tunnel-network', () => {
     })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('_v2-origintunneld._tcp.argotunnel.com')
-    expect(result.calls.filter((line) => line.startsWith('dig '))).toHaveLength(25)
-    expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(24)
+    expect(result.calls.filter((line) => line.startsWith('dig '))).toHaveLength(20)
+    expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(19)
   })
 })
