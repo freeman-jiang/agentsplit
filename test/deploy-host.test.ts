@@ -192,7 +192,8 @@ esac`,
     // The log of the activation is read by its invocation, so a dropped read must not leave that empty.
     expect(recorded).toContain('_SYSTEMD_INVOCATION_ID=inv-1234')
     expect(recorded).not.toMatch(/_SYSTEMD_INVOCATION_ID=$/m)
-    expect(result.stdout).toContain('the log of the activation\n')
+    // Both activations, test and boot, show their log, also the one whose read dropped.
+    expect(result.stdout.match(/^the log of the activation$/gm)).toHaveLength(2)
     expect(recorded).toContain('nix-env --profile /nix/var/nix/profiles/system --set /nix/store/fake-system')
   })
 })
