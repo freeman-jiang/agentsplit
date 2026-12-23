@@ -357,11 +357,11 @@ export const createExpense = defineTool({
         ? await requestKey(db, {
             principal,
             creates: 'expense',
-            request: { groupId: input.groupId, people: input.people, expenseId, expense: draft, documents: input.expense.documents },
+            request: { groupId: input.groupId, people: input.people, expenseId, expense: draft, documents: input.expense.documents ?? [] },
             named: expenseId !== null,
           })
         : { key: input.idempotencyKey, repeats: false }
-    const notice = repeats && expenseId === null ? repeatNotice({ tool: 'create_expense', thing: 'expense' }) : {}
+    const notice = repeats && expenseId === null ? repeatNotice({ tool: 'create_expense', thing: 'expense', uploads: (input.uploads?.length ?? 0) > 0 }) : {}
     const duplicate = (error: unknown) =>
       expenseId !== null && error instanceof Conflict && error.id === expenseId ? new Conflict({ ...error, message: DUPLICATE_ID }) : error
     if (input.groupId === undefined) {

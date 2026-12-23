@@ -19,8 +19,10 @@ import { absoluteUrl, receiptDownloadPath } from '../../../shared/paths'
 export const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(schema)
 
 /** What a create without an idempotencyKey adds when it answers with the first of two equal requests (requestKey in idempotency.ts). */
-export const repeatNotice = (data: { tool: 'create_expense' | 'create_group'; thing: 'expense' | 'group' }) => ({
-  notice: `Nothing new was saved. You created this same ${data.thing} less than ${LIMITS.repeatMinutes} minutes ago, and this is it. To create another equal ${data.thing}, call ${data.tool} again with a new idempotencyKey.`,
+export const repeatNotice = (data: { tool: 'create_expense' | 'create_group'; thing: 'expense' | 'group'; uploads?: boolean }) => ({
+  notice:
+    `Nothing new was saved. You created this same ${data.thing} less than ${LIMITS.repeatMinutes} minutes ago, and this is it. To create another equal ${data.thing}, call ${data.tool} again with a new idempotencyKey.` +
+    (data.uploads ? ' This answer has no upload targets: call update_expense with uploads to get them.' : ''),
 })
 
 // ---------- primitives ----------

@@ -4,8 +4,8 @@
 // idempotency_keys. A create without a key is safe to retry too: an equal one soon
 // after it answers with the first result and a notice. A fresh key always creates.
 import { eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { activities, expenses, groups, invitations, receiptUploads } from '../../db/schema/app'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { activities, expenses, groups, invitations, receiptUploads, writeRateLimits } from '../../db/schema/app'
 import { mcpExpense } from '../kit/drafts'
 import { id21Counter } from '../kit/ids'
 import { LIMITS } from '~/shared/limits'
@@ -26,6 +26,8 @@ beforeAll(async () => {
   bob = { 'x-api-key': await h.apiKey('bob') }
 })
 afterAll(() => h.close())
+// The tests share two accounts, and together they send more writes than the limit of one account allows.
+beforeEach(() => h.withDb((db) => db.delete(writeRateLimits)))
 
 const checked = (name: string, args: object, headers = alice) => checkedCall(h, { name, args, headers })
 
@@ -49,7 +51,7 @@ describe('MCP creates without an idempotencyKey', () => {
     expect(first).not.toHaveProperty('notice')
     // Defaults that the caller spells out, in another order, are the same expense.
     const { title, ...rest } = args.expense
-    const second = await checked('create_expense', { expense: { ...rest, isReimbursement: false, recurrenceRule: 'NONE', title }, groupId: 'g1' })
+    const second = await checked('create_expense', { expense: { ...rest, isReimbursement: false, recurrenceRule: 'NONE', documents: [], title }, groupId: 'g1' })
     expect(second).toEqual({ ...first, notice: expect.stringContaining('idempotencyKey') as string })
     expect(await expensesTitled('Keyless dinner')).toHaveLength(1)
   })
@@ -84,6 +86,23 @@ describe('MCP creates without an idempotencyKey', () => {
     await checked('delete_expense', { groupId: 'g1', expenseId: second['expenseId'], expectedRevision: 1 })
     const third = await checked('create_expense', args)
     expect(new Set([first, second, third].map((r) => r['expenseId'])).size).toBe(3)
+  })
+
+  it('says where to get upload targets when a repeated create asks for them', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless receipt') }
+    const uploads = [{ filename: 'receipt.png', contentType: 'image/png', bytes: 1024 }]
+    const first = await checked('create_expense', { ...args, uploads })
+    expect(first['uploads']).toHaveLength(1)
+    const second = await checked('create_expense', { ...args, uploads })
+    expect(second).toEqual({ ...first, uploads: [], notice: expect.stringContaining('update_expense') as string })
+    expect((await checked('create_expense', args))['notice']).not.toContain('update_expense')
+  })
+
+  it('makes keys that no caller can send as an idempotencyKey', async () => {
+    await checked('create_expense', { groupId: 'g1', expense: groupedExpense('Keyless own key') })
+    const made = await h.withDb((db) => db.execute<{ key: string }>(sql`SELECT key FROM idempotency_keys WHERE key LIKE 'request:%' LIMIT 1`))
+    const args = { groupId: 'g1', idempotencyKey: made.rows[0]?.key, expense: groupedExpense('Another one') }
+    expect((await h.mcp.failure({ name: 'create_expense', args, headers: alice })).code).toBe(SDK_INPUT_REFUSED)
   })
 
   it('returns the original for a repeated expenseId at any time, and refuses that ID for anything else', async () => {

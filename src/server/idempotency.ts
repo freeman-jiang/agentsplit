@@ -1,7 +1,7 @@
 // Idempotency keys: a write runs once per (principal, key).
 import { and, eq, sql } from 'drizzle-orm'
 import { idempotencyKeys } from '../../db/schema/app'
-import { Invalid } from '../shared/api'
+import { IDEMPOTENCY_KEY_LENGTH, Invalid } from '../shared/api'
 import { LIMITS } from '../shared/limits'
 import { myMemberships, type Principal } from './core/access'
 import type { Db } from './core/db'
@@ -70,7 +70,8 @@ export async function requestKey(
   data: { principal: Principal; creates: 'expense' | 'group'; request: object; named: boolean },
 ): Promise<{ key: string; repeats: boolean }> {
   const principal = idempotencyPrincipal(data.principal)
-  const key = `request:${sha256Hex(JSON.stringify([data.creates, data.request]))}`
+  // Longer than a caller's key can be, so a caller never sends this one.
+  const key = `request:${sha256Hex(JSON.stringify([data.creates, data.request]))}`.padEnd(IDEMPOTENCY_KEY_LENGTH.max + 1, '.')
   const stands =
     data.creates === 'group'
       ? sql`SELECT 1 FROM groups g JOIN ${myMemberships(data.principal.userId)} m ON m.group_id = g.id WHERE g.id = k.response->>'id' AND g.revision = 1`
