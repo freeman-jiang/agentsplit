@@ -39,7 +39,7 @@ Apple sign-in exists only when all five `APPLE_*` settings are set (DEPLOYMENT.m
 ## Sessions
 
 - A session lasts 7 days and is refreshed once a day. The cookie is `__Secure-better-auth.session_token` on HTTPS, signed with `BETTER_AUTH_SECRET`.
-- The RPC, export and receipt routes check the signed cookie and read the session in one query (`auth/session.ts`). Better Auth refreshes the session through `/api/auth/get-session`, which the web app calls on a signed-in load, at most once an hour in each browser.
+- The RPC, export and receipt routes check the signed cookie and read the session in one query (`auth/session.ts`). Better Auth refreshes the session through `/api/auth/get-session`, which the web app calls on a signed-in load, at most once an hour in each browser. A browser without storage calls it on every signed-in load.
 - An RPC `POST` or a receipt upload from another origin, or without an `Origin` header, gets 403 (`auth/origin.ts`). The session cookie alone never authorizes a write.
 - Sign-out deletes the session row.
 
