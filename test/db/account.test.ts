@@ -12,6 +12,7 @@ import { createAuth } from '~/server/auth/auth'
 import type { Principal } from '~/server/core/access'
 import { makeDb, type Db } from '~/server/core/db'
 import { API_HEADERS, documentHeaders } from '~/server/headers'
+import { safeReviewerNext } from '~/server/auth/reviewer-sign-in'
 import { isSafeCallback, safeNextPath } from '~/shared/account'
 import { LIMITS } from '~/shared/limits'
 import { Forbidden, Invalid, NotFound } from '~/shared/api'
@@ -316,6 +317,10 @@ describe('sign-in destination', () => {
   it('keeps same-origin paths and refuses everything else', () => {
     expect(safeNextPath('/invite/abc?x=1#y')).toBe('/invite/abc?x=1#y')
     expect(safeNextPath('/our-flat/expenses')).toBe('/our-flat/expenses')
+    // A group's slug can start with the name of the sign-in page.
+    expect(safeNextPath('/sign-in-trip/expenses')).toBe('/sign-in-trip/expenses')
+    expect(safeReviewerNext('/reviewer-sign-in-trip')).toBe('/reviewer-sign-in-trip')
+    for (const page of ['/reviewer-sign-in', '/reviewer-sign-in#form', '/reviewer-sign-in?next=/x', '/reviewer-sign-in/x']) expect(safeReviewerNext(page), page).toBe('/')
     for (const bad of [
       '//evil.example',
       '///evil.example',
@@ -328,6 +333,9 @@ describe('sign-in destination', () => {
       'evil',
       '',
       '/\tx',
+      '/sign-in',
+      '/sign-in/',
+      '/sign-in#form',
       '/sign-in?next=/x',
       null,
     ])

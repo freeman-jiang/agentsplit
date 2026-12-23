@@ -33,10 +33,13 @@ function sameOriginPath(value: string | null | undefined): string | null {
   return normalized.startsWith('//') ? null : normalized
 }
 
+/** Whether a path, with or without a query or a fragment, is `page` or below it: /sign-in-trip is not /sign-in. */
+export const isWithinPage = (data: { path: string; page: string }) => `${data.path.split(/[?#]/, 1)[0] ?? ''}/`.startsWith(`${data.page}/`)
+
 /** The page to open after sign-in: a same-origin path other than the sign-in page itself, or null. */
 export function safeNextPath(value: string | null | undefined): string | null {
   const path = sameOriginPath(value)
-  return path === null || path.startsWith('/sign-in') ? null : path
+  return path === null || isWithinPage({ path, page: '/sign-in' }) ? null : path
 }
 
 /** A sign-in callback: a same-origin path, or an absolute URL on `baseUrl`'s origin. */
