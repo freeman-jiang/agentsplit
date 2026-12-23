@@ -37,6 +37,21 @@ ssh_target() {
   ssh "${ssh_opts[@]}" "$target" "$@"
 }
 
+# Read a value from the target, and connect again when the session drops. Only
+# for reads: a command whose answer was lost runs a second time.
+ask_target() {
+  local answer="" _
+  for _ in $(seq 1 6); do
+    if answer="$(ssh_target "$@")"; then
+      printf '%s' "$answer"
+      return 0
+    fi
+    sleep 5
+  done
+  echo "deploy-host: $target did not answer: $*" >&2
+  return 1
+}
+
 # Wait up to $1 checks, 2 seconds apart, for the server to answer.
 wait_healthy() {
   for _ in $(seq 1 "$1"); do
@@ -120,9 +135,9 @@ activate() {
     state="$(ssh_target "systemctl show --property=ActiveState --value $unit" 2>/dev/null)" || continue
     case "$state" in active | failed) break ;; esac
   done
-  invocation="$(ssh_target "systemctl show --property=InvocationID --value $unit")"
+  invocation="$(ask_target "systemctl show --property=InvocationID --value $unit")"
   ssh_target "journalctl --no-pager --output=cat _SYSTEMD_INVOCATION_ID=$invocation" || true
-  result="$(ssh_target "systemctl show --property=Result --value $unit")"
+  result="$(ask_target "systemctl show --property=Result --value $unit")"
   ssh_target "systemctl stop $unit; systemctl reset-failed $unit 2>/dev/null; true"
   [ "$state" = active ] && [ "$result" = success ]
 }

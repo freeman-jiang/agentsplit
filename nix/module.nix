@@ -396,6 +396,17 @@ in
           shell = pkgs.bashInteractive;
           home = "/var/empty";
         };
+        # Such a pull can end before systemd has started its login session. The
+        # session's scope then fails with no process left to hold, and it stayed
+        # in `systemctl --failed`, where it hid real failures. A failed session
+        # scope is now dropped like one that ended; the journal keeps its line.
+        systemd.units."session-.scope" = {
+          overrideStrategy = "asDropin";
+          text = ''
+            [Unit]
+            CollectMode=inactive-or-failed
+          '';
+        };
         # On every PATH, also of non-login SSH commands. Only the group reads the dumps.
         environment.systemPackages = [
           latestDump

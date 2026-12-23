@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const SCRIPT = join(import.meta.dirname, '..', 'nix', 'wait-tunnel-network.sh')
@@ -15,6 +15,8 @@ const SCRIPT = join(import.meta.dirname, '..', 'nix', 'wait-tunnel-network.sh')
 const run = (data: {
   digBehavior: string
   ipBehavior?: string
+  sleepBehavior?: string
+  timeoutBehavior?: string
   edgeIpVersion?: string
 }) => {
   const bin = mkdtempSync(join(tmpdir(), 'wait-tunnel-network-'))
@@ -29,7 +31,8 @@ const run = (data: {
     writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`)
     chmodSync(join(bin, name), 0o755)
   }
-  fake('sleep', 'exit 0')
+  fake('sleep', data.sleepBehavior ?? 'exit 0')
+  fake('timeout', data.timeoutBehavior ?? 'shift\nexec "$@"')
   fake(
     'dig',
     `n=$(cat '${count}')
@@ -69,9 +72,9 @@ describe('wait-tunnel-network', () => {
     })
     expect(result.status).toBe(0)
     expect(result.calls.filter((line) => line.startsWith('dig '))).toEqual([
-      'dig +short +time=2 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
-      'dig +short +time=2 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
-      'dig +short +time=2 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
+      'dig +short +time=1 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
+      'dig +short +time=1 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
+      'dig +short +time=1 +tries=1 SRV _v2-origintunneld._tcp.argotunnel.com',
     ])
     expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(2)
   })
@@ -89,13 +92,33 @@ describe('wait-tunnel-network', () => {
     expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(1)
   })
 
+  // systemd stops a start after 90 seconds. dig asks each server of resolv.conf in turn, and
+  // glibc reads up to three. The fakes add up the time that each call would take.
+  it.each([1, 2, 3])('gives up before systemd does when %i DNS servers never answer', (servers) => {
+    const clock = join(mkdtempSync(join(tmpdir(), 'wait-tunnel-clock-')), 'seconds')
+    writeFileSync(clock, '0')
+    const result = run({
+      digBehavior: `for arg in "$@"; do case "$arg" in +time=*) echo $(( $(cat '${clock}') + \${arg#+time=} * ${servers} )) > '${clock}' ;; esac; done
+      exit 9`,
+      sleepBehavior: `echo $(( $(cat '${clock}') + $1 )) > '${clock}'`,
+      timeoutBehavior: `limit=$1; shift; before=$(cat '${clock}'); "$@"; code=$?
+      if [ $(( $(cat '${clock}') - before )) -gt "$limit" ]; then echo $((before + limit)) > '${clock}'; exit 124; fi
+      exit $code`,
+    })
+    const seconds = Number(readFileSync(clock, 'utf8'))
+    rmSync(dirname(clock), { recursive: true })
+    expect(result.status).toBe(1)
+    expect(seconds).toBeGreaterThan(30)
+    expect(seconds).toBeLessThan(80)
+  })
+
   it('fails cleanly with a diagnostic message if DNS never returns a valid SRV record', () => {
     const result = run({
       digBehavior: `echo ';; communications error to 169.254.169.254#53: network unreachable'`,
     })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('_v2-origintunneld._tcp.argotunnel.com')
-    expect(result.calls.filter((line) => line.startsWith('dig '))).toHaveLength(20)
-    expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(19)
+    expect(result.calls.filter((line) => line.startsWith('dig '))).toHaveLength(25)
+    expect(result.calls.filter((line) => line.startsWith('sleep '))).toHaveLength(24)
   })
 })
