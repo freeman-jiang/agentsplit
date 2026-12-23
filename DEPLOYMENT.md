@@ -152,7 +152,7 @@ ssh root@<app host> /nix/var/nix/profiles/system/bin/switch-to-configuration swi
 
 To go back after a completed deploy, use `nix-env --profile /nix/var/nix/profiles/system --rollback`, then the same command. A rollback does not undo migrations.
 
-The GCE host is x86_64 and the dev box is aarch64. Nix builds the host under emulation (`boot.binfmt.emulatedSystems` in the dev box's configuration), and most paths come from the binary cache; the app's build is the slow part. Without emulation, `deploy-host` stops at once with the message `this machine cannot build x86_64-linux`. A new kernel takes effect at the next boot; `deploy-host` says so, and the weekly update reboots for it.
+The GCE host is x86_64 and the dev box is aarch64. Nix builds the host under emulation (`boot.binfmt.emulatedSystems` in the dev box's configuration), and most paths come from the binary cache; the app's build is the slow part. Without emulation, `deploy-host` stops at once with the message `this machine cannot build x86_64-linux`. A new kernel takes effect only at the next boot, and `deploy-host` says so ("Reboot for a new kernel", below).
 
 At each start, the server applies the new SQL migrations from `MIGRATIONS_DIR` before it takes requests, all of them in one transaction: a deploy that adds several migrations applies all or none, and holds their table locks until the commit. A failed migration stops the start, and so does a migration that waits more than 5 seconds for a lock (`lock_timeout`): stop the query that holds it, then start again. Then the health check (`/api/health`, which runs `SELECT 1`) must pass. `/api/health/liveness` answers without the database.
 
@@ -185,13 +185,36 @@ The host's operating system follows `nixos-26.11`, a release branch that gets on
 direnv exec . deploy-host --update root@<app host>
 ```
 
-`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.11`. The app, its Bun (`nix/bun.nix`) and its dependencies come from the deployed commit and its locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host, because a reboot costs too much. A new kernel becomes the boot default and waits for the next reboot, which a person starts; the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
+`--update` reads the commit that the host runs (`nixos-version --configuration-revision`), and builds that commit with `nixpkgs-host` at the head of `nixos-26.11`. The app, its Bun (`nix/bun.nix`) and its dependencies come from the deployed commit and its locked `nixpkgs` input, so they stay as deployed, and a commit on `main` that is not deployed does not go live. The update needs no approval, because it changes no app code. It activates the new system and checks the health as a deploy does. It never reboots the host. A new kernel becomes the boot default and waits for a planned reboot ("Reboot for a new kernel", below); the run's log says so. The server, the tunnel and PostgreSQL restart only when their units changed, and after the activation, not stopped before it (`stopIfChanged = false`). If nothing changed, it stops.
 
 A systemd timer on the dev box runs it once a week at a quiet time, in a checkout of this repository, and reports a failure. The checkout's own state does not matter: `--update` builds from Git.
 
 NixOS 26.11 ends its support on 2027-06-30. Before then, move `hostNixpkgs` in `flake.nix` and the `nixpkgs-host` input to the next release, run the VM test, and deploy. The move is a deploy, not a weekly update: a release can remove options, so the deployed commit may not build on the next release. The move to 26.11 removed `services.journald.extraConfig`, so `--update` from a checkout with the move fails on an older deployed commit until the move is deployed.
 
 A release with a new glibc changes the collation version of PostgreSQL's `en_US.UTF-8`, and `createdb` then fails with "collation version mismatch". Right after the deploy, run `REINDEX DATABASE agentsplit`, then `ALTER DATABASE <name> REFRESH COLLATION VERSION` for `agentsplit`, `postgres` and `template1`, as `postgres` on the host. A rollback to the older release needs the same refresh again.
+
+## Reboot for a new kernel
+
+Neither a deploy nor the weekly update reboots the host. A new kernel waits as the boot default until a planned reboot. A reboot is a production step, so ask the owner first, and choose a quiet hour. The reboot on 2026-12-23 took the site down for 46 seconds.
+
+1. Take a verified backup ("Backups", below).
+2. List the systems and their kernels:
+
+   ```sh
+   ssh root@<app host> 'for s in /nix/var/nix/profiles/system-*-link; do echo "$s $(readlink -f "$s/kernel")"; done'
+   ```
+
+   Note the newest system with the running kernel (`uname -r`). It is the way back. If its app is older, check that the migrations since then do not break that app.
+3. Check that no request is in progress. This command prints 0:
+
+   ```sh
+   ssh root@<app host> 'journalctl -u agentsplit --since "-45 sec" -o cat | grep -c http.url'
+   ```
+
+4. Run `ssh root@<app host> systemctl reboot`.
+5. When `/api/health` answers, check that `uname -r` shows the new kernel and that `systemctl is-system-running` prints `running`. Then run `sh nix/check-egress.sh root@<app host>`.
+6. If the host is not healthy on the new kernel, run `<way back>/bin/switch-to-configuration boot` on the host and reboot it. Then run `/nix/var/nix/profiles/system/bin/switch-to-configuration test`. The current app now runs on the old kernel.
+7. If the host does not answer after 10 minutes, open the provider's serial console. Its boot menu lists the earlier systems.
 
 ## Backups
 
