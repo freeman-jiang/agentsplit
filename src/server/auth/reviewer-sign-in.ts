@@ -3,7 +3,7 @@
 // PostgreSQL, origin-checked, and invisible (404) unless configured.
 import { serializeSignedCookie } from 'better-call'
 import { sql } from 'drizzle-orm'
-import { safeNextPath } from '../../shared/account'
+import { isWithinPage, safeNextPath } from '../../shared/account'
 import { AUTH_PATH } from '../../shared/paths'
 import type { Db } from '../core/db'
 import { jsonError, noStore } from '../core/errors'
@@ -106,9 +106,7 @@ export async function removeExpiredReviewerRateLimits(db: Db, now = new Date()):
 /** Same-origin post-login destination that cannot redirect back into sign-in pages. */
 export function safeReviewerNext(value: string | null | undefined): string {
   const path = safeNextPath(value)
-  if (path === null) return '/'
-  if (path === REVIEWER_SIGN_IN_PAGE_PATH || path.startsWith(`${REVIEWER_SIGN_IN_PAGE_PATH}?`) || path.startsWith(`${REVIEWER_SIGN_IN_PAGE_PATH}/`)) return '/'
-  return path
+  return path === null || isWithinPage({ path, page: REVIEWER_SIGN_IN_PAGE_PATH }) ? '/' : path
 }
 
 /** Resolves the safe post-login path from the reviewer page URL, including OAuth redirect params. */

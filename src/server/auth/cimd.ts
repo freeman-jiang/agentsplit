@@ -18,13 +18,15 @@ const MAX_METADATA_BYTES = 5120
 const JSON_CONTENT_TYPE_RE = /^application\/(?:[-\w.]+\+)?json\s*(?:;|$)/i
 const ETAG_RE = /^(W\/)?"([^"]*)"$/
 
-/** Adds CIMD_ETAG_SUFFIX inside an RFC 9110 strong or weak entity-tag without double-suffixing. */
+/**
+ * Adds one CIMD_ETAG_SUFFIX inside an upstream RFC 9110 strong or weak entity-tag, also when the
+ * tag already ends in it, because stripEtagSuffix removes exactly one.
+ */
 function suffixEtag(etag: string): string {
   const match = ETAG_RE.exec(etag.trim())
   if (!match) return etag
   const weak = match[1] ?? ''
   const opaque = match[2] ?? ''
-  if (opaque.endsWith(CIMD_ETAG_SUFFIX)) return `${weak}"${opaque}"`
   return `${weak}"${opaque}${CIMD_ETAG_SUFFIX}"`
 }
 

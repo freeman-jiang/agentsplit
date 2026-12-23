@@ -59,8 +59,10 @@ export const NewId = Schema.String.check(Schema.isPattern(GROUP_ID))
 export const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 /** The rows of one page. */
 export const PageLimit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: LIMITS.pageMax }))
+/** The length of a client-chosen idempotency key. The server's own keys (requestKey) are longer, so the two never meet. */
+export const IDEMPOTENCY_KEY_LENGTH = { min: 8, max: 128 } as const
 /** A client-chosen key that makes a write safe to retry. */
-export const IdempotencyKey = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(128))
+export const IdempotencyKey = Schema.String.check(Schema.isMinLength(IDEMPOTENCY_KEY_LENGTH.min), Schema.isMaxLength(IDEMPOTENCY_KEY_LENGTH.max))
 /** A real calendar date, YYYY-MM-DD: 2026-02-29 and 2026-09-31 are refused before they reach SQL. */
 export const CalendarDate = Schema.String.check(
   Schema.isPattern(CALENDAR_DATE),

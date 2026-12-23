@@ -226,7 +226,9 @@ describe('tool advertisement', () => {
       // The same strict objects, fields, required fields and enums, recursively, in every alternative of a union.
       const compare = (now: JsonNode | undefined, before: JsonNode, path: string) =>
         eachVariant(now, before, path, (a, b) => {
-          expect({ path, closed: a.additionalProperties === false }).toEqual({ path, closed: b.additionalProperties === false })
+          // create_group dropped a misspelled field, or a participant's email, without a word; it refuses them now.
+          const closed = b.additionalProperties === false || path === 'create_group.group' || path === 'create_group.group.participants[]'
+          expect({ path, closed: a.additionalProperties === false }).toEqual({ path, closed })
           if (b.enum) {
             const expected = [...b.enum]
             if (path === 'create_expense.uploads[].contentType' || path === 'update_expense.uploads[].contentType') expected.push('application/pdf')

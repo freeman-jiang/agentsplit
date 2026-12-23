@@ -6,8 +6,9 @@ import { draft, mcpExpense } from '../kit/drafts'
 import { id21 } from '../kit/ids'
 import { startHarness, webRpc, type Harness } from './harness'
 
-// The fair-use write budget (src/server/rate-limit.ts) takes one statement of each write.
-const CEILING = { mcpCreate: 10, mcpUpdateNotes: 10, webUpdate: 9 }
+// The fair-use write budget (src/server/rate-limit.ts) takes one statement of each write. A create
+// without a key takes two for its retry safety: the lookup of an equal one, and the stored result.
+const CEILING = { mcpCreate: 12, mcpUpdateNotes: 10, webUpdate: 9 }
 
 let h: Harness
 let alice: Record<string, string>

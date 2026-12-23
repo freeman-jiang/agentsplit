@@ -75,6 +75,7 @@ describe('deploy-host', () => {
     const bin = mkdtempSync(join(tmpdir(), 'deploy-host-drop-'))
     const calls = join(bin, 'calls')
     const polls = join(bin, 'polls')
+    const drops = join(bin, 'drops')
     const nixSshOpts = join(bin, 'nix-sshopts')
     const fakeEgress = join(bin, 'check-egress.sh')
     const scriptCopy = join(bin, 'deploy-host.sh')
@@ -82,6 +83,7 @@ describe('deploy-host', () => {
     expect(realSleep).toBeTruthy()
     writeFileSync(calls, '')
     writeFileSync(polls, '0')
+    writeFileSync(drops, '')
     writeFileSync(fakeEgress, '#!/bin/sh\nexit 0\n')
     chmodSync(fakeEgress, 0o755)
     writeFileSync(
@@ -159,8 +161,14 @@ case "$cmd" in
     fi
     ;;
   *'ActiveState --value agentsplit-deploy-boot'*) echo 'active' ;;
-  *'InvocationID'*) echo 'inv-1234' ;;
-  *'Result --value'*) echo 'success' ;;
+  *'InvocationID'* | *'Result --value'* | *'journalctl'*)
+    # The session drops once for each of these reads, and the next one answers.
+    if ! grep -qxF -- "$cmd" '${drops}'; then
+      printf '%s\\n' "$cmd" >> '${drops}'
+      exit 255
+    fi
+    case "$cmd" in *'InvocationID'*) echo 'inv-1234' ;; *'journalctl'*) echo 'the log of the activation' ;; *) echo 'success' ;; esac
+    ;;
   *'readlink /run/booted-system/kernel'*) printf '/k\\n/i\\n/m\\n' ;;
   *'readlink /nix/store/fake-system/kernel'*) printf '/k\\n/i\\n/m\\n' ;;
   *) exit 0 ;;
@@ -181,6 +189,11 @@ esac`,
     expect(copiedSshOpts).toContain('ServerAliveInterval=10')
     expect(copiedSshOpts).toContain('ServerAliveCountMax=3')
     expect(recorded).toContain('ActiveState --value agentsplit-deploy-test')
+    // The log of the activation is read by its invocation, so a dropped read must not leave that empty.
+    expect(recorded).toContain('_SYSTEMD_INVOCATION_ID=inv-1234')
+    expect(recorded).not.toMatch(/_SYSTEMD_INVOCATION_ID=$/m)
+    // Both activations, test and boot, show their log, also the one whose read dropped.
+    expect(result.stdout.match(/^the log of the activation$/gm)).toHaveLength(2)
     expect(recorded).toContain('nix-env --profile /nix/var/nix/profiles/system --set /nix/store/fake-system')
   })
 })

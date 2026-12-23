@@ -13,6 +13,7 @@ import { CATEGORY, RECEIPT_CONTENT_TYPES, RECURRENCE_BY_NAME, RECURRENCE_LIST, R
 import { attributionOf } from '../../activity'
 import type { ExpenseFilter } from '../../expense-read'
 import * as history from '../../history'
+import { requestKey } from '../../idempotency'
 import * as ledger from '../../ledger'
 import { attachUploads, prepareUploads, type UploadTarget as PreparedUploadTarget } from '../../receipt-uploads'
 import type { ReceiptInfo } from '../../receipts'
@@ -37,6 +38,7 @@ import {
   NullableString,
   optional,
   RecurrenceName,
+  repeatNotice,
   Revision,
   savedSource,
   SplitModeName,
@@ -324,7 +326,7 @@ export const createExpense = defineTool({
   title: 'Create expense',
   kind: 'write',
   destructive: false,
-  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG, PNG, or PDF, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Pass idempotencyKey (or a 21-character expenseId) so retries return the original expense instead of duplicating; one-time upload and invitation URLs are omitted on replay.`,
+  description: `Create a group or ungrouped expense with expense. ${RECORDING_RULES} groupId is optional: when present, use the existing participant IDs from get_group and omit people. When omitted, supply people including yourself: each has a unique local id label (1-${LIMITS.localIdMax} characters, e.g. me or friend) plus kind=account/userId from get_expense_options, or kind=email/name/email for a new invitee. expense.paidBy and paidFor.participant then refer to these local labels. Labels may be reused across expenses; the result maps them to stored participantId values for later operations. Ungrouped creation returns groupId as a private accounting context and invitation links; it sends no messages, requires isReimbursement=false and recurrenceRule=NONE, and receipts are added after saving. Optional vendor is the merchant; title describes the purchase without repeating vendor. Money is a decimal string at face value in currencyCode. One payer: paidBy. Several payers: payers with each exact amount, adding up to amount. Split modes: ${SPLIT_MODE_NAMES.evenly}, ${SPLIT_MODE_NAMES.shares} (relative weights), ${SPLIT_MODE_NAMES.percentage} (sum 100), ${SPLIT_MODE_NAMES.amount} (sum amount). ${PAYMENT_RULES} Recurrence uses ${RECURRENCE_LIST.join('/')}. Optional uploads file metadata (JPEG, PNG, or PDF, at most ${mebibytes(LIMITS.receiptBytes)}, at most ${LIMITS.receiptsPerRequest} files) returns PUT targets; you may ignore them. PUT the file bytes once to each target url with exactly its headers, no API key, before expiresAt (${LIMITS.uploadTargetSeconds} seconds); a used or expired url is refused. Then attach the uploadIds within ${LIMITS.uploadAttachHours} hours with update_expense, the current revision and attachUploadIds. No receipt is saved merely by requesting a target or uploading. Pass idempotencyKey (or a 21-character expenseId) so retries return the original expense instead of duplicating; one-time upload and invitation URLs are omitted on replay. Without either, an equal call within ${LIMITS.repeatMinutes} minutes counts as a retry and says so in notice: for a second equal expense, pass a new idempotencyKey.`,
   input: Schema.Struct({
     groupId: optional(
       IdInput.annotate({
@@ -343,13 +345,23 @@ export const createExpense = defineTool({
     ...ExpenseWrite,
     participants: optional(Schema.Array(Schema.Struct({ localId: Id, participantId: Id, name: Schema.String }))),
     invitations: optional(Schema.Array(Schema.Struct({ email: Schema.String, url: Schema.String, expiresAt: DateTime }))),
+    notice: optional(Schema.String),
   }),
   run: async ({ db, principal, baseUrl }, input) => {
     if (input.groupId === undefined && !input.people) throw new Invalid({ message: 'Supply groupId for a group expense, or people for an ungrouped expense.' })
     if (input.groupId !== undefined && input.people) throw new Invalid({ message: 'With groupId, use its existing participant IDs and omit people.' })
     const expenseId = input.expenseId ?? null
-    const idempotencyKey = input.idempotencyKey ?? null
     const draft = draftOf(input.expense)
+    const { key: idempotencyKey, repeats } =
+      input.idempotencyKey === undefined
+        ? await requestKey(db, {
+            principal,
+            creates: 'expense',
+            request: { groupId: input.groupId, people: input.people, expenseId, expense: draft, documents: input.expense.documents ?? [] },
+            named: expenseId !== null,
+          })
+        : { key: input.idempotencyKey, repeats: false }
+    const notice = repeats && expenseId === null ? repeatNotice({ tool: 'create_expense', thing: 'expense', uploads: (input.uploads?.length ?? 0) > 0 }) : {}
     const duplicate = (error: unknown) =>
       expenseId !== null && error instanceof Conflict && error.id === expenseId ? new Conflict({ ...error, message: DUPLICATE_ID }) : error
     if (input.groupId === undefined) {
@@ -368,9 +380,11 @@ export const createExpense = defineTool({
         invitations: created.invitations,
         uploads: [],
         uploadError: null,
+        ...notice,
       }
     }
-    let targets: { uploads: PreparedUploadTarget[]; uploadError: string | null } = { uploads: [], uploadError: null }
+    // The URLs are secrets, so a replay has none; uploadError is stored with the expense.
+    let uploads: PreparedUploadTarget[] = []
     const saved = await ledger
       .createExpense(db, {
         principal,
@@ -380,13 +394,24 @@ export const createExpense = defineTool({
         expense: draft,
         documents: input.expense.documents ?? [],
         onCreate: async (created) => {
-          targets = await prepareUploads(db, { principal, groupId: created.groupId, expenseId: created.id, requests: input.uploads, baseUrl })
+          const targets = await prepareUploads(db, { principal, groupId: created.groupId, expenseId: created.id, requests: input.uploads, baseUrl })
+          uploads = targets.uploads
+          return { uploadError: targets.uploadError }
         },
       })
       .catch((error: unknown) => {
         throw duplicate(error)
       })
-    return { groupId: saved.groupId, expenseId: saved.id, revision: saved.revision, amount: saved.amount, currencyCode: saved.currency, ...targets }
+    return {
+      groupId: saved.groupId,
+      expenseId: saved.id,
+      revision: saved.revision,
+      amount: saved.amount,
+      currencyCode: saved.currency,
+      uploads,
+      uploadError: saved.uploadError ?? null,
+      ...notice,
+    }
   },
 })
 

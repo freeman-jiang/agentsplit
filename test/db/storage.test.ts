@@ -115,13 +115,16 @@ describe('receipt storage quota', () => {
     const [target] = created['uploads'] as { uploadId: string; url: string; headers: Record<string, string> }[]
     if (!target) throw new Error('no target')
     // The outstanding target counts: a second request does not fit, but the expense is saved.
-    const second = await h.mcp.ok({
-      name: 'create_expense',
-      args: { groupId: g, expenseId: 'q0000000000000000000b', expense, uploads: [{ filename: 'b.png', contentType: 'image/png', bytes: image.length }] },
+    const full = {
+      name: 'create_expense' as const,
+      args: { groupId: g, expenseId: 'q0000000000000000000b', idempotencyKey: 'storage-full-retry', expense, uploads: [{ filename: 'b.png', contentType: 'image/png', bytes: image.length }] },
       headers: hank,
-    })
+    }
+    const second = await h.mcp.ok(full)
     expect(second).toMatchObject({ revision: 1, uploads: [] })
     expect(second['uploadError']).toMatch(/^Your receipt storage is full/)
+    // A retry after a lost answer keeps the warning.
+    expect(await h.mcp.ok(full)).toEqual(second)
 
     const put = await h.fetch(new Request(target.url, { method: 'PUT', headers: target.headers, body: image }))
     expect(put.status).toBe(200)

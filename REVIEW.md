@@ -5,7 +5,7 @@ Read [AGENTS.md](AGENTS.md) and [Building AgentSplit](docs/BUILDING.md) before r
 ## What blocks a merge
 
 - Money uses floating point, payers or shares do not sum to the signed total, or balances fail to net to zero per currency. Use integer minor units and exact decimal strings.
-- RPC or MCP ledger writes bypass `runWrite` or omit `idempotencyKey`. Edits and deletes must check `expectedRevision` and reject stale writes with `Conflict`. A retry must not apply a write twice.
+- RPC or MCP ledger writes bypass `runWrite`, or a retry applies a write twice. A create runs under an idempotency key: the caller's, or `requestKey` for an MCP call without one. Edits and deletes must check `expectedRevision` and reject stale writes with `Conflict`.
 - A group or expense change commits without its activity row, application code writes `balance_totals` directly, or a migration weakens a trigger or constraint outside the exceptions in the building guide.
 - A group read or write skips server-side membership or role checks. Use `requireMember`, `memberCte` or `myMemberships`. Resolve group references through `agentsplit_group_id`.
 - Code, examples, commits or review comments expose secrets, personal details, real user data, private infrastructure or private conversations.

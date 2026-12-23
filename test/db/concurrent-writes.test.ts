@@ -47,8 +47,9 @@ describe('concurrent writes to one group', () => {
           cookie: cookies[user] ?? '',
           payload: { groupId: 'cw', expenseId: expenseId(), idempotencyKey: `${idempotencyKey()}-0000`, expense: draft({ payer, people }) },
         }).then(({ exit }) => (exit._tag === 'Success' ? 'ok' : JSON.stringify(exit)))
+      // Its own title: an equal create without a key would be a retry of the first (requestKey).
       return h.mcp
-        .callTool({ name: 'create_expense', args: { groupId: 'cw', expense: mcpExpense({ paidBy: payer, people }) }, headers: keys[user] ?? {} })
+        .callTool({ name: 'create_expense', args: { groupId: 'cw', expense: mcpExpense({ paidBy: payer, people, title: `Dinner ${i}` }) }, headers: keys[user] ?? {} })
         .then((reply) => (reply.status === 200 && reply.result && !reply.result.isError ? 'ok' : JSON.stringify(reply.result ?? reply.body)))
     })
     const results = await Promise.all(writes)

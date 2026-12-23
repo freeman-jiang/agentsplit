@@ -16,7 +16,7 @@ import type { Db } from './core/db'
 import { idempotent } from './idempotency'
 import { createInvitation, revokeInvitations } from './invitations'
 import { createExpense } from './ledger'
-import { contacts } from './people'
+import { contacts, displayNames } from './people'
 
 export type PrivatePerson = typeof PrivatePersonSchema.Type
 
@@ -29,7 +29,9 @@ export type PrivatePerson = typeof PrivatePersonSchema.Type
  *
  * Invitation URLs hold one-time secrets, so they are returned once and never
  * stored in idempotency_keys: a retried request returns the same expense and
- * participants with an empty invitations list.
+ * participants with an empty invitations list. Names are not stored there
+ * either, so a retry reads them as they are now: a person who has deleted their
+ * account since is "Deleted person".
  */
 export async function createUngroupedExpense(
   tx: Db,
@@ -45,6 +47,7 @@ export async function createUngroupedExpense(
   },
 ) {
   let freshLinks: { email: string; url: string; expiresAt: string }[] | null = null
+  const names = new Map<string, string>()
   const result = await idempotent(
     tx,
     {
@@ -134,16 +137,26 @@ export async function createUngroupedExpense(
         links.push({ email: invitation.email, url: invitation.url, expiresAt: invitation.expiresAt })
       }
       freshLinks = links
+      for (const person of stored) names.set(person.id, person.name)
       return {
         expenseId,
         groupId,
         revision: created.revision,
         invitations: [] as { email: string; url: string; expiresAt: string }[],
-        participants: stored.map((p) => ({ localId: p.localId, participantId: p.id, name: p.name })),
+        participants: stored.map((p) => ({ localId: p.localId, participantId: p.id })),
       }
     },
   )
-  return { ...result, invitations: freshLinks ?? result.invitations }
+  if (names.size === 0) {
+    const current = await tx.execute<{ id: string; name: string }>(displayNames(sql`${result.groupId}`))
+    for (const person of current.rows) names.set(person.id, person.name)
+  }
+  const people = result.participants.map(({ localId, participantId }) => {
+    const name = names.get(participantId)
+    if (name === undefined) throw new Error(`Private context ${result.groupId} has no participant ${participantId}`)
+    return { localId, participantId, name }
+  })
+  return { ...result, participants: people, invitations: freshLinks ?? result.invitations }
 }
 
 type RenewedResult = {

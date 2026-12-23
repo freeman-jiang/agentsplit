@@ -14,10 +14,11 @@ import { ROLES } from '../../../shared/vocabulary'
 import type { Db } from '../../core/db'
 import * as groups from '../../groups'
 import type { Principal } from '../../core/access'
+import { requestKey } from '../../idempotency'
 import { renewPrivateInvitation } from '../../ungrouped'
 import { defineTool } from './registry'
 import { PageLimit, trimmed } from './inputs'
-import { DateTime, DeletedParticipant, GroupFields, groupFields, GroupParticipant, Id, NonNegativeInt, NullableString, optional } from './wire'
+import { DateTime, DeletedParticipant, GroupFields, groupFields, GroupParticipant, Id, NonNegativeInt, NullableString, optional, repeatNotice } from './wire'
 
 export const listGroups = defineTool({
   name: 'list_groups',
@@ -159,7 +160,8 @@ export const createGroup = defineTool({
   kind: 'write',
   destructive: false,
   description:
-    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. Pass idempotencyKey (or a 21-character groupId) so retries return the original group instead of duplicating.',
+    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. Pass idempotencyKey (or a 21-character groupId) so retries return the original group instead of duplicating. ' +
+    `Without either, an equal call within ${LIMITS.repeatMinutes} minutes counts as a retry and says so in notice.`,
   input: Schema.Struct({
     group: Schema.Struct({
       name: GroupInputFields.name,
@@ -172,8 +174,8 @@ export const createGroup = defineTool({
     groupId: optional(NewId),
     idempotencyKey: optional(IdempotencyKey),
   }),
-  strict: [''],
-  output: GroupWritten,
+  strict: ['', 'group', 'group.participants[]'],
+  output: Schema.Struct({ ...GroupWritten.fields, notice: optional(Schema.String) }),
   run: async ({ db, principal, baseUrl }, input) => {
     const g = input.group
     const group: typeof GroupCreateInput.Type = {
@@ -183,15 +185,23 @@ export const createGroup = defineTool({
       defaultCurrency: currencyOf({ currency: g.currency, currencyCode: g.currencyCode }),
       participants: g.participants.map((p) => ({ name: p.name })),
     }
-    // With idempotencyKey, retries replay the created group; without it, a reused groupId answers CONFLICT.
-    const created = await groups.createGroup(db, {
+    const groupId = input.groupId ?? null
+    const { key: idempotencyKey, repeats } =
+      input.idempotencyKey === undefined
+        ? await requestKey(db, { principal, creates: 'group', request: { groupId, group }, named: groupId !== null })
+        : { key: input.idempotencyKey, repeats: false }
+    const saved = await groups.createGroup(db, {
       principal,
       baseUrl,
-      groupId: input.groupId ?? null,
-      idempotencyKey: input.idempotencyKey ?? null,
+      groupId,
+      idempotencyKey,
       group,
+      onCreate: async (id) => (await written(db, { principal, groupId: id })).group,
     })
-    return written(db, { principal, groupId: created.id })
+    // This read checks that the caller of a replay is still a member. The answer is the group as it was
+    // created; only a key stored before `created` existed (at most 7 days old) has none.
+    const now = await written(db, { principal, groupId: saved.id })
+    return { groupId: saved.id, group: saved.created ?? now.group, ...(repeats && groupId === null ? repeatNotice({ tool: 'create_group', thing: 'group' }) : {}) }
   },
 })
 

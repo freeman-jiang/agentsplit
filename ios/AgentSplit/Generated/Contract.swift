@@ -3349,6 +3349,7 @@ enum Limits {
     static let invitationDays = 7
     static let uploadTargetSeconds = 300
     static let uploadAttachHours = 24
+    static let repeatMinutes = 10
     static let accessTokenSeconds = 300
     static let refreshTokenDays = 30
     static let sessionDays = 7

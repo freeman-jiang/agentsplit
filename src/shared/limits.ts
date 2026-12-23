@@ -97,6 +97,8 @@ export const LIMITS = {
   uploadTargetSeconds: 300,
   /** A stored upload can be attached this long after its PUT (P-RECEIPT-39). */
   uploadAttachHours: 24,
+  /** An equal create without an idempotency key within this time is a retry of the first (requestKey in src/server/idempotency.ts). */
+  repeatMinutes: 10,
   /** An OAuth access token, as in the current app. */
   accessTokenSeconds: 300,
   /** An OAuth refresh token; each refresh rotates it. */

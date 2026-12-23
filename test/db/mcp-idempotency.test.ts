@@ -1,12 +1,17 @@
 // Idempotency for every creating MCP tool (create_expense grouped/payment/ungrouped,
 // create_group, and manage_group_access invite/renew_invitation). Retries with the
 // same idempotencyKey never duplicate records and never store secret URLs in
-// idempotency_keys, while omitting the key or using a fresh key preserves existing behavior.
+// idempotency_keys. A create without a key is safe to retry too: an equal one soon
+// after it answers with the first result and a notice. A fresh key always creates.
 import { eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { activities, expenses, groups, invitations, receiptUploads } from '../../db/schema/app'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { activities, expenses, groups, invitations, receiptUploads, writeRateLimits } from '../../db/schema/app'
 import { mcpExpense } from '../kit/drafts'
 import { id21Counter } from '../kit/ids'
+import { deleteAccount } from '~/server/account'
+import { DELETED_PERSON } from '~/shared/account'
+import { LIMITS } from '~/shared/limits'
+import { SDK_INPUT_REFUSED } from '../kit/mcp'
 import { checked as checkedCall, startHarness, type Harness } from './harness'
 
 let h: Harness
@@ -23,6 +28,8 @@ beforeAll(async () => {
   bob = { 'x-api-key': await h.apiKey('bob') }
 })
 afterAll(() => h.close())
+// The tests share two accounts, and together they send more writes than the limit of one account allows.
+beforeEach(() => h.withDb((db) => db.delete(writeRateLimits)))
 
 const checked = (name: string, args: object, headers = alice) => checkedCall(h, { name, args, headers })
 
@@ -32,6 +39,112 @@ const groupedExpense = (title: string, extra = {}) =>
 async function storedIdempotencyResponses() {
   return h.withDb((db) => db.execute<{ r: string }>(sql`SELECT response::text AS r FROM idempotency_keys`).then((res) => res.rows.map((row) => row.r)))
 }
+
+/** Moves every stored request into the past, as if the time had passed. */
+const age = (minutes: number) => h.withDb((db) => db.execute(sql`UPDATE idempotency_keys SET created_at = created_at - make_interval(mins => ${minutes})`))
+
+const expensesTitled = (title: string) => h.withDb((db) => db.select().from(expenses).where(eq(expenses.title, title)))
+const groupsNamed = (name: string) => h.withDb((db) => db.select().from(groups).where(eq(groups.name, name)))
+
+describe('MCP creates without an idempotencyKey', () => {
+  it('answers an equal create_expense with the saved expense and a notice', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless dinner') }
+    const first = await checked('create_expense', args)
+    expect(first).not.toHaveProperty('notice')
+    // Defaults that the caller spells out, in another order, are the same expense.
+    const { title, ...rest } = args.expense
+    const second = await checked('create_expense', { expense: { ...rest, isReimbursement: false, recurrenceRule: 'NONE', documents: [], title }, groupId: 'g1' })
+    expect(second).toEqual({ ...first, notice: expect.stringContaining('idempotencyKey') as string })
+    expect(await expensesTitled('Keyless dinner')).toHaveLength(1)
+  })
+
+  it('saves once when equal calls run at the same time', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless race') }
+    const results = await Promise.all([1, 2, 3].map(() => checked('create_expense', args)))
+    expect(new Set(results.map((r) => r['expenseId'])).size).toBe(1)
+    expect(await expensesTitled('Keyless race')).toHaveLength(1)
+  })
+
+  it('saves a second equal expense with a fresh key, after the window, and for another person', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless ticket') }
+    const first = await checked('create_expense', args)
+    const keyed = await checked('create_expense', { ...args, idempotencyKey: 'mcp-second-ticket' })
+    const other = await checked('create_expense', args, bob)
+    await age(LIMITS.repeatMinutes - 1)
+    expect((await checked('create_expense', args))['expenseId']).toBe(first['expenseId'])
+    await age(2)
+    const later = await checked('create_expense', args)
+    expect(later).not.toHaveProperty('notice')
+    expect(new Set([first, keyed, other, later].map((r) => r['expenseId'])).size).toBe(4)
+    // The later one is now the expense that an equal call repeats.
+    expect((await checked('create_expense', args))['expenseId']).toBe(later['expenseId'])
+  })
+
+  it('saves again when the first expense was edited or deleted since', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless redo') }
+    const first = await checked('create_expense', args)
+    await checked('update_expense', { groupId: 'g1', expenseId: first['expenseId'], expectedRevision: 1, changes: { amount: '31' } })
+    const second = await checked('create_expense', args)
+    await checked('delete_expense', { groupId: 'g1', expenseId: second['expenseId'], expectedRevision: 1 })
+    const third = await checked('create_expense', args)
+    expect(new Set([first, second, third].map((r) => r['expenseId'])).size).toBe(3)
+  })
+
+  it('says where to get upload targets when a repeated create asks for them', async () => {
+    const args = { groupId: 'g1', expense: groupedExpense('Keyless receipt') }
+    const uploads = [{ filename: 'receipt.png', contentType: 'image/png', bytes: 1024 }]
+    const first = await checked('create_expense', { ...args, uploads })
+    expect(first['uploads']).toHaveLength(1)
+    const second = await checked('create_expense', { ...args, uploads })
+    expect(second).toEqual({ ...first, uploads: [], notice: expect.stringContaining('update_expense') as string })
+    expect((await checked('create_expense', args))['notice']).not.toContain('update_expense')
+  })
+
+  it('makes keys that no caller can send as an idempotencyKey', async () => {
+    await checked('create_expense', { groupId: 'g1', expense: groupedExpense('Keyless own key') })
+    const made = await h.withDb((db) => db.execute<{ key: string }>(sql`SELECT key FROM idempotency_keys WHERE key LIKE 'request:%' LIMIT 1`))
+    const args = { groupId: 'g1', idempotencyKey: made.rows[0]?.key, expense: groupedExpense('Another one') }
+    expect((await h.mcp.failure({ name: 'create_expense', args, headers: alice })).code).toBe(SDK_INPUT_REFUSED)
+  })
+
+  it('returns the original for a repeated expenseId at any time, and refuses that ID for anything else', async () => {
+    const args = { groupId: 'g1', expenseId: newId(), expense: groupedExpense('Keyless with an ID') }
+    const first = await checked('create_expense', args)
+    await age(24 * 60)
+    expect(await checked('create_expense', args)).toEqual(first)
+    const refused = await h.mcp.failure({ name: 'create_expense', args: { ...args, expense: groupedExpense('Something else') }, headers: alice })
+    expect(refused).toMatchObject({ code: 'CONFLICT', recovery: 'read_current_revision' })
+    await checked('update_expense', { groupId: 'g1', expenseId: args.expenseId, expectedRevision: 1, changes: { amount: '32' } })
+    const edited = await h.mcp.failure({ name: 'create_expense', args, headers: alice })
+    expect(edited.code).toBe('CONFLICT')
+  })
+
+  it('creates one private context and one invitation for an equal ungrouped expense', async () => {
+    const args = {
+      people: [
+        { kind: 'account', id: 'me', userId: 'alice' },
+        { kind: 'email', id: 'guest', name: 'Ines', email: 'ines-keyless@example.com' },
+      ],
+      expense: mcpExpense({ paidBy: 'me', people: ['me', 'guest'], title: 'Keyless tickets' }),
+    }
+    const first = await checked('create_expense', args)
+    const second = await checked('create_expense', args)
+    expect(second).toEqual({ ...first, invitations: [], notice: expect.any(String) as string })
+    expect(await expensesTitled('Keyless tickets')).toHaveLength(1)
+    const links = await h.withDb((db) => db.select().from(invitations).where(eq(invitations.groupId, first['groupId'] as string)))
+    expect(links).toHaveLength(1)
+  })
+
+  it('answers an equal create_group with the first group, and creates again after an edit', async () => {
+    const args = { group: { name: 'Keyless trip', currency: '$', currencyCode: 'USD', participants: [{ name: 'Sam' }] } }
+    const first = await checked('create_group', args)
+    expect(await checked('create_group', args)).toEqual({ ...first, notice: expect.stringContaining('idempotencyKey') as string })
+    expect(await groupsNamed('Keyless trip')).toHaveLength(1)
+    await checked('update_group', { groupId: first['groupId'], expectedRevision: 1, changes: { information: 'Booked' } })
+    const second = await checked('create_group', args)
+    expect(second['groupId']).not.toBe(first['groupId'])
+  })
+})
 
 describe('MCP create_expense idempotency', () => {
   it('replays a grouped expense without expenseId and creates only one row', async () => {
@@ -94,12 +207,11 @@ describe('MCP create_expense idempotency', () => {
     expect((await storedIdempotencyResponses()).join('\n')).not.toContain(secret)
   })
 
-  it('still allows omitting idempotencyKey or using a fresh key for distinct expenses', async () => {
+  it('saves equal expenses as distinct ones when each has a fresh key', async () => {
     const a = await checked('create_expense', { groupId: 'g1', expense: groupedExpense('Distinct coffee') })
-    const b = await checked('create_expense', { groupId: 'g1', expense: groupedExpense('Distinct coffee') })
-    const c = await checked('create_expense', { groupId: 'g1', idempotencyKey: 'mcp-exp-fresh-01', expense: groupedExpense('Distinct coffee') })
-    const d = await checked('create_expense', { groupId: 'g1', idempotencyKey: 'mcp-exp-fresh-02', expense: groupedExpense('Distinct coffee') })
-    expect(new Set([a['expenseId'], b['expenseId'], c['expenseId'], d['expenseId']]).size).toBe(4)
+    const b = await checked('create_expense', { groupId: 'g1', idempotencyKey: 'mcp-exp-fresh-01', expense: groupedExpense('Distinct coffee') })
+    const c = await checked('create_expense', { groupId: 'g1', idempotencyKey: 'mcp-exp-fresh-02', expense: groupedExpense('Distinct coffee') })
+    expect(new Set([a['expenseId'], b['expenseId'], c['expenseId']]).size).toBe(3)
   })
 
   it('replays an ungrouped expense with account contacts and creates only one context', async () => {
@@ -117,6 +229,24 @@ describe('MCP create_expense idempotency', () => {
     const rows = await h.withDb((db) => db.select().from(expenses).where(eq(expenses.title, 'Private sushi')))
     expect(rows).toHaveLength(1)
     expect(rows[0]?.id).toBe(first['expenseId'])
+  })
+
+  it('replays an ungrouped expense without the old name of a person who deleted their account', async () => {
+    await h.account('dora', { name: 'Dora Gone' })
+    await h.group({ id: 'g-dora', name: 'Trip', slug: 'trip-dora', people: ['ta', 'td'], members: [['alice', 'ta', 'admin'], ['dora', 'td', 'member']] })
+    const args = {
+      idempotencyKey: 'mcp-ungrouped-gone-01',
+      people: [
+        { kind: 'account', id: 'me', userId: 'alice' },
+        { kind: 'account', id: 'friend', userId: 'dora' },
+      ],
+      expense: mcpExpense({ paidBy: 'me', people: ['me', 'friend'], title: 'Private boat' }),
+    }
+    const names = (result: Record<string, unknown>) => (result['participants'] as { name: string }[]).map((p) => p.name)
+    expect(names(await checked('create_expense', args))).toEqual(['Alice', 'Dora Gone'])
+    await h.tx((tx) => deleteAccount(tx, { userId: 'dora' }))
+    expect(names(await checked('create_expense', args))).toEqual(['Alice', DELETED_PERSON])
+    expect((await storedIdempotencyResponses()).join('\n')).not.toContain('Dora Gone')
   })
 
   it('replays an ungrouped expense with an email invitee without duplicating or storing the secret URL', async () => {
@@ -182,7 +312,24 @@ describe('MCP create_group idempotency', () => {
     expect(rows).toHaveLength(0)
   })
 
-  it('still creates distinct groups when idempotencyKey is omitted or fresh', async () => {
+  it('replays the group as it was created, also after a rename', async () => {
+    const args = { idempotencyKey: 'mcp-group-renamed-01', group: { name: 'Before the rename', currency: '$', currencyCode: 'USD', participants: [{ name: 'Sam' }] } }
+    const first = await checked('create_group', args)
+    await checked('update_group', { groupId: first['groupId'], expectedRevision: 1, changes: { name: 'After the rename' } })
+    expect(await checked('create_group', args)).toEqual(first)
+  })
+
+  it('refuses unknown fields of the group and of its participants instead of dropping them', async () => {
+    const group = { name: 'Typo group', currency: '$', currencyCode: 'USD' }
+    const refused = [
+      { group: { ...group, informtion: 'Door code', participants: [] } },
+      { group: { ...group, participants: [{ name: 'Sam', email: 'sam@example.com' }] } },
+    ]
+    for (const args of refused) expect((await h.mcp.failure({ name: 'create_group', args, headers: alice })).code).toBe(SDK_INPUT_REFUSED)
+    expect(await groupsNamed('Typo group')).toHaveLength(0)
+  })
+
+  it('creates distinct groups with fresh keys', async () => {
     const a = await checked('create_group', { group: { name: 'Fresh group', currency: '$', currencyCode: 'USD', participants: [] } }, bob)
     const b = await checked('create_group', { idempotencyKey: 'mcp-group-fresh-01', group: { name: 'Fresh group', currency: '$', currencyCode: 'USD', participants: [] } }, bob)
     const c = await checked('create_group', { idempotencyKey: 'mcp-group-fresh-02', group: { name: 'Fresh group', currency: '$', currencyCode: 'USD', participants: [] } }, bob)

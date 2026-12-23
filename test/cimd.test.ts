@@ -115,6 +115,8 @@ describe('wrapCimdMetadataFetch', () => {
   it.each([
     ['"abc"', `"abc${CIMD_ETAG_SUFFIX}"`],
     ['W/"abc"', `W/"abc${CIMD_ETAG_SUFFIX}"`],
+    // An upstream tag that ends in the suffix itself comes back whole.
+    [`"abc${CIMD_ETAG_SUFFIX}"`, `"abc${CIMD_ETAG_SUFFIX}${CIMD_ETAG_SUFFIX}"`],
   ])('forwards stripped ETag %s on suffixed If-None-Match and preserves suffix on 304', async (upstreamEtag, suffixedEtag) => {
     const seen: Headers[] = []
     const wrapped = wrapCimdMetadataFetch(async (_input, init) => {
