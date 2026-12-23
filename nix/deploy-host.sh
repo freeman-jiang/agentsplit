@@ -5,7 +5,7 @@
 # Without --update, it deploys the committed HEAD of this checkout. With
 # --update (the weekly operating system update, DEPLOYMENT.md), it rebuilds
 # the commit that the host runs. Neither ever reboots the host: a new kernel
-# waits for the next reboot, which a person starts.
+# waits for a planned reboot (DEPLOYMENT.md, "Reboot for a new kernel").
 # Both builds take nixpkgs-host at the head of its release branch, so a deploy
 # never takes the operating system back. HOST_CONFIG selects the
 # configuration (default agentsplit, the GCE host; agentsplit-ec2 for EC2).
