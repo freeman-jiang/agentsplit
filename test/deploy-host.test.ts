@@ -161,13 +161,13 @@ case "$cmd" in
     fi
     ;;
   *'ActiveState --value agentsplit-deploy-boot'*) echo 'active' ;;
-  *'InvocationID'* | *'Result --value'*)
+  *'InvocationID'* | *'Result --value'* | *'journalctl'*)
     # The session drops once for each of these reads, and the next one answers.
     if ! grep -qxF -- "$cmd" '${drops}'; then
       printf '%s\\n' "$cmd" >> '${drops}'
       exit 255
     fi
-    case "$cmd" in *'InvocationID'*) echo 'inv-1234' ;; *) echo 'success' ;; esac
+    case "$cmd" in *'InvocationID'*) echo 'inv-1234' ;; *'journalctl'*) echo 'the log of the activation' ;; *) echo 'success' ;; esac
     ;;
   *'readlink /run/booted-system/kernel'*) printf '/k\\n/i\\n/m\\n' ;;
   *'readlink /nix/store/fake-system/kernel'*) printf '/k\\n/i\\n/m\\n' ;;
@@ -192,6 +192,7 @@ esac`,
     // The log of the activation is read by its invocation, so a dropped read must not leave that empty.
     expect(recorded).toContain('_SYSTEMD_INVOCATION_ID=inv-1234')
     expect(recorded).not.toMatch(/_SYSTEMD_INVOCATION_ID=$/m)
+    expect(result.stdout).toContain('the log of the activation\n')
     expect(recorded).toContain('nix-env --profile /nix/var/nix/profiles/system --set /nix/store/fake-system')
   })
 })

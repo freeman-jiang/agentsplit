@@ -136,7 +136,8 @@ activate() {
     case "$state" in active | failed) break ;; esac
   done
   invocation="$(ask_target "systemctl show --property=InvocationID --value $unit")"
-  ssh_target "journalctl --no-pager --output=cat _SYSTEMD_INVOCATION_ID=$invocation" || true
+  ask_target "journalctl --no-pager --output=cat _SYSTEMD_INVOCATION_ID=$invocation" || true
+  echo
   result="$(ask_target "systemctl show --property=Result --value $unit")"
   ssh_target "systemctl stop $unit; systemctl reset-failed $unit 2>/dev/null; true"
   [ "$state" = active ] && [ "$result" = success ]
