@@ -23,26 +23,42 @@ enum ReceiptFile {
         }
     }
 
+    /// How long the owner of a file, such as iCloud or another app, has to hand it over.
+    static let readTimeout = Duration.seconds(30)
+
     /// Reads a file that a person chose, off the main actor. A file larger than the limit throws,
-    /// and only the first byte over the limit is read.
-    static func read(_ url: URL) async throws -> Data {
+    /// and only the first byte over the limit is read. An owner that does not hand over the file in
+    /// time throws too: the editor is locked while it waits, and nothing else would unlock it.
+    static func read(_ url: URL, timeout: Duration = readTimeout) async throws -> Data {
         // A file outside the app opens only inside its security scope. A file of the app has none.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        var refused: NSError?
-        var result = Result<Data, any Error>.failure(CocoaError(.fileReadUnknown))
+        // The first of the file and the timeout ends the stream, and the later one changes nothing.
+        let (answers, answer) = AsyncThrowingStream.makeStream(of: Data.self, throwing: (any Error).self)
         // Another app or iCloud owns the file, so the read waits for its writers.
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &refused) { file in
-            result = Result {
-                let handle = try FileHandle(forReadingFrom: file)
+        let coordinator = NSFileCoordinator()
+        let intent = NSFileAccessIntent.readingIntent(with: url)
+        coordinator.coordinate(with: [intent], queue: OperationQueue()) { refused in
+            answer.yield(with: Result {
+                if let refused { throw refused }
+                let handle = try FileHandle(forReadingFrom: intent.url)
                 defer { try? handle.close() }
                 return try handle.read(upToCount: Limits.receiptBytes + 1) ?? Data()
-            }
+            })
         }
-        if let refused { throw refused }
-        let data = try result.get()
-        try checkSize(data.count)
-        return data
+        let timer = Task {
+            try await Task.sleep(for: timeout)
+            answer.finish(throwing: Failure(kind: .refused, message: "The file did not open. Save it to this iPhone in the Files app, then try again.", declared: nil))
+        }
+        defer {
+            timer.cancel()
+            coordinator.cancel()
+        }
+        for try await data in answers {
+            try checkSize(data.count)
+            return data
+        }
+        throw CancellationError()
     }
 
     /// The multipart body of POST /api/receipts: `groupId` and `file`. The server ignores the file's

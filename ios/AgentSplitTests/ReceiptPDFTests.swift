@@ -232,6 +232,33 @@ final class ReceiptPreviewTests: XCTestCase {
         }
     }
 
+    /// A cloud provider can hold a file and never answer. The editor is locked while it reads, so the read must end by itself.
+    func testAFileThatNeverOpensEndsTheRead() async throws {
+        let url = try file(pdf([.white]))
+        let held = expectation(description: "Another app holds the file")
+        let release = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: nil) { _ in
+                held.fulfill()
+                // Let go later in any case, so a failure cannot hold the test for long.
+                _ = release.wait(timeout: .now() + 15)
+            }
+        }
+        await fulfillment(of: [held], timeout: 10)
+        let start = ContinuousClock.now
+        do {
+            _ = try await ReceiptFile.read(url, timeout: .seconds(1))
+            XCTFail("Read a file that its owner still holds")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The file did not open. Save it to this iPhone in the Files app, then try again.")
+        }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+        release.signal()
+        // The next try reads the file that its owner let go.
+        let read = try await ReceiptFile.read(url)
+        XCTAssertEqual(read, try Data(contentsOf: url))
+    }
+
     /// The editor locks Save and Cancel while the write is busy, so a draft cannot be saved without the receipt that still uploads.
     func testAnUploadKeepsItsWriteBusyUntilItEnds() async throws {
         let gate = DispatchSemaphore(value: 0)
