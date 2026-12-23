@@ -377,10 +377,9 @@ export async function createExpense(
     idempotencyKey: string | null
     expense: ExpenseDraft
     documents?: readonly StoredDocument[]
-    /** Runs once inside the idempotent write, after the expense is stored, and never on an idempotent replay. */
-    onCreate?: (expense: ReadExpense) => Promise<void>
+    onCreate?: OnCreate
   },
-): Promise<ReadExpense> {
+): Promise<CreatedExpense> {
   const context = await loadWriteContext(tx, { principal: data.principal, groupId: data.groupId, expenseId: data.expenseId, op: 'create', idempotencyKey: data.idempotencyKey })
   const { groupId } = context.membership
   const documents = data.documents ?? []
@@ -443,6 +442,12 @@ function update(tx: Db, data: Omit<UpdateInput, 'idempotencyKey'> & { context: W
   })
 }
 
+/** What a create's `onCreate` found out, stored with the expense, so that a replay says it again. Never a secret. */
+type CreateNotes = { readonly uploadError: string | null }
+/** Runs once inside the idempotent write, after the expense is stored, and never on an idempotent replay. */
+type OnCreate = (expense: ReadExpense) => Promise<CreateNotes>
+type CreatedExpense = ReadExpense & Partial<CreateNotes>
+
 // These are also the hashed requests. Keep their field order and omitted-receipt semantics.
 type Save =
   | { op: 'create'; groupId: string; expenseId: string | null; expense: ExpenseDraft; documents: readonly StoredDocument[] }
@@ -482,8 +487,8 @@ function planExpense(context: WriteContext, event: Save | Remove): SavePlan | De
 
 async function save(
   tx: Db,
-  data: { context: WriteContext; principal: Principal; request: Save; onCreate?: (expense: ReadExpense) => Promise<void> },
-): Promise<ReadExpense> {
+  data: { context: WriteContext; principal: Principal; request: Save; onCreate?: OnCreate },
+): Promise<CreatedExpense> {
   const { context, principal, request } = data
   const { groupId, documents } = request
   return idempotent(tx, { principal, key: context.idempotencyKey, request, previous: context.previous }, async () => {
@@ -501,8 +506,7 @@ async function save(
     await syncRecurrence(tx, { groupId, expenseId, link: context.link, event: { kind: 'save', previous: before, current: expense } })
     const stored = await storedExpense(tx, expenseId)
     await record(tx, { context, principal, type: plan.kind, expense: stored, revision })
-    if (plan.kind === 'create_expense') await data.onCreate?.(stored)
-    return stored
+    return plan.kind === 'create_expense' && data.onCreate ? { ...stored, ...(await data.onCreate(stored)) } : stored
   })
 }
 

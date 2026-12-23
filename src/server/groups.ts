@@ -277,12 +277,20 @@ async function currentSnapshot(tx: Db, groupId: string) {
  * Creates a named group with the caller as its admin, and an invitation for
  * each participant with an email, checked as an invite checks it. An
  * invitation URL holds its secret, so it is returned once and never stored;
- * a retried create returns `url: null`.
+ * a retried create returns `url: null`. `onCreate` reads the new group once, and
+ * what it returns is stored as `created`, so that a retry answers with it too.
  */
-export async function createGroup(
+export async function createGroup<A = never>(
   tx: Db,
-  data: { principal: Principal; baseUrl: string; groupId: string | null; idempotencyKey: string | null; group: CreateInput },
-): Promise<typeof GroupCreated.Type> {
+  data: {
+    principal: Principal
+    baseUrl: string
+    groupId: string | null
+    idempotencyKey: string | null
+    group: CreateInput
+    onCreate?: (groupId: string) => Promise<A>
+  },
+): Promise<typeof GroupCreated.Type & { created?: A }> {
   const urls = new Map<string, string>()
   const result = await idempotent(tx, { principal: data.principal, key: data.idempotencyKey, request: { op: 'create_group', groupId: data.groupId, group: data.group } }, async () => {
     const groupId = data.groupId ?? randomId()
@@ -313,7 +321,7 @@ export async function createGroup(
       urls.set(invitation.id, url)
       invitations.push({ ...invitation, url: null })
     }
-    return { id: groupId, slug, revision: 1, invitations }
+    return { id: groupId, slug, revision: 1, invitations, ...(data.onCreate ? { created: await data.onCreate(groupId) } : {}) }
   })
   return { ...result, invitations: result.invitations.map((i) => ({ ...i, url: urls.get(i.id) ?? null })) }
 }
