@@ -28,6 +28,7 @@ Run every command inside the dev shell, from the repository root: `direnv exec .
 | --- | --- |
 | Install the dependencies | `bun install --frozen-lockfile` |
 | Production build (client, server bundle, migrations) | `bun run build` |
+| The server of production, compiled ahead of time (after the build; about a minute) | `bun run compile` |
 | Bundle budget and no Effect in the client (after the build) | `bun scripts/check-bundle.ts` |
 | The iPhone app's `Ledger.js`, `Contract.swift` and `LICENSE.txt` are current | `bun scripts/build-ios.ts --check` |
 | Type check with `bun check` (after the build, which generates the route tree) | `bun run check-types` |
