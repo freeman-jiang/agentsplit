@@ -131,7 +131,7 @@ stdenvNoCC.mkDerivation {
     done
     bun run build
     bun run compile
-    # The bundle of the server is for the tests. The package runs the compiled one.
+    # The bundle of the server is only for profiles and comparisons (docs/CAPACITY.md).
     rm dist/server/server.js dist/server/server.js.map
     runHook postBuild
   '';

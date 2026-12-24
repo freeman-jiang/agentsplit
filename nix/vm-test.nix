@@ -41,14 +41,8 @@ pkgs.testers.runNixOSTest {
           S3_UPLOAD_BUCKET=agentsplit-receipts
           S3_UPLOAD_KEY=vm-test-key
           S3_UPLOAD_SECRET=vm-test-secret
-          BUN_OPTIONS=--preload=/etc/agentsplit/leak.js
         '';
       };
-      # SIGUSR2 makes the server leak, 100 MB a second.
-      environment.etc."agentsplit/leak.js".text = ''
-        const kept = []
-        process.on('SIGUSR2', () => setInterval(() => kept.push(Buffer.alloc(5e6, kept.length + 1)), 50))
-      '';
     };
 
   testScript = ''
@@ -134,7 +128,10 @@ pkgs.testers.runNixOSTest {
         host.wait_until_succeeds("curl -fsS -m 5 http://127.0.0.1:3000/api/health", timeout=120)
     with subtest("a leak to the memory limit"):
         p = pid()
-        heals("a leak", lambda: host.succeed(f"kill -USR2 {p}"), p, 240)
+        # The compiled server loads no test code, so another process leaks in its control group, under the same limit.
+        group = host.succeed("systemctl show -p ControlGroup --value agentsplit").strip()
+        heals("a leak", lambda: host.execute(f"sh -c 'echo $$ > /sys/fs/cgroup{group}/cgroup.procs && exec tail /dev/zero'"), p, 240)
+        host.succeed("journalctl -b -u agentsplit | grep 'oom-kill' > /dev/null")
         host.succeed("systemctl is-active postgresql tailscaled")
     with subtest("a frozen server"):
         host.sleep(95)

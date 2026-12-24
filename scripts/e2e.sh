@@ -3,7 +3,7 @@
 # database, a throwaway Garage for receipts, and test-only secrets. Run it
 # inside the dev shell, with the shared PostgreSQL running:
 #   direnv exec . ./scripts/e2e.sh [playwright args...]
-# The built server (bun dist/server/server.js) runs on the shared PostgreSQL.
+# The compiled server of production (bun run compile) runs on the shared PostgreSQL.
 # Garage, the S3 store of the tests, runs from the dev shell on loopback ports.
 # Receipt downloads redirect to Garage (RECEIPT_DOWNLOADS=redirect), as on the
 # NixOS host, where they redirect to R2.
@@ -64,7 +64,7 @@ garage=$!
 db-reset "$db" > /dev/null
 export E2E_DATABASE_URL="postgresql://postgres@127.0.0.1:${PGPORT}/${db}"
 DATABASE_URL="$E2E_DATABASE_URL" bun db/migrate.ts > /dev/null
-if [ "${SKIP_BUILD:-}" != "1" ]; then bun run build > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }; fi
+if [ "${SKIP_BUILD:-}" != "1" ]; then { bun run build && bun run compile; } > "$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }; fi
 
 for _ in $(seq 1 30); do
   garage -c "$work/garage.toml" bucket info agentsplit-receipts > /dev/null 2>&1 && break
@@ -76,7 +76,7 @@ garage -c "$work/garage.toml" bucket info agentsplit-receipts > /dev/null
 DATABASE_URL="$E2E_DATABASE_URL" PORT="$port" HOST=127.0.0.1 \
   S3_UPLOAD_ENDPOINT="http://127.0.0.1:${s3_port}" S3_UPLOAD_BUCKET=agentsplit-receipts S3_UPLOAD_REGION=garage \
   RECEIPT_DOWNLOADS=redirect \
-  bun dist/server/server.js > "$work/server.log" 2>&1 &
+  bun --aot-program-file dist/server/server.aot > "$work/server.log" 2>&1 &
 server=$!
 
 for _ in $(seq 1 60); do
