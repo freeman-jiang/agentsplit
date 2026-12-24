@@ -68,10 +68,12 @@ function watch(page: Page) {
     if (response.status() >= 400) failures.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`)
   })
   page.on('requestfailed', (request) => {
-    // Chromium aborts an answered request when the page never reads its body.
-    if (answered.has(request) && request.failure()?.errorText === 'net::ERR_ABORTED') return
-    open--
-    failures.push(`failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? ''}`)
+    const name = `${request.method()} ${new URL(request.url()).pathname}`
+    const error = request.failure()?.errorText ?? ''
+    if (!answered.has(request)) open--
+    // The SPA never reads the body of this answer, so Chromium may abort the request after it.
+    else if (name === 'GET /api/auth/get-session' && error === 'net::ERR_ABORTED') return
+    failures.push(`failed ${name}: ${error}`)
   })
   return {
     settle: async () => {

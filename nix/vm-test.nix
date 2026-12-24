@@ -127,12 +127,14 @@ pkgs.testers.runNixOSTest {
             host.wait_until_succeeds(f"p=$(systemctl show -p MainPID --value agentsplit); [ $p != 0 ] && [ $p != {p} ]", timeout=90)
         host.wait_until_succeeds("curl -fsS -m 5 http://127.0.0.1:3000/api/health", timeout=120)
     with subtest("a leak to the memory limit"):
-        p = pid()
+        p, database = pid(), pid("postgresql")
         # The compiled server loads no test code, so another process leaks in its control group, under the same limit.
         group = host.succeed("systemctl show -p ControlGroup --value agentsplit").strip()
         heals("a leak", lambda: host.execute(f"sh -c 'echo $$ > /sys/fs/cgroup{group}/cgroup.procs && exec tail /dev/zero'"), p, 240)
-        host.succeed("journalctl -b -u agentsplit | grep 'oom-kill' > /dev/null")
-        host.succeed("systemctl is-active postgresql tailscaled")
+        # The limit of the service stopped it, and nothing outside the service.
+        host.succeed("journalctl -b -k | grep 'oom-kill:constraint=CONSTRAINT_MEMCG.*oom_memcg=[^,]*/agentsplit.service,task_memcg=[^,]*/agentsplit.service' > /dev/null")
+        assert pid("postgresql") == database, "PostgreSQL restarted during the leak"
+        host.succeed("systemctl is-active postgresql && systemctl is-active tailscaled")
     with subtest("a frozen server"):
         host.sleep(95)
         p = pid()
