@@ -2,7 +2,7 @@
 // the dev shell, through Playwright), and an agent's MCP traffic with an API
 // key, as Claude Code sends it. Every unit throws on a refused or failed
 // request, so a rate limit that a run meets stops it instead of skewing it.
-import type { Browser, BrowserContext, Page } from '@playwright/test'
+import type { Browser, BrowserContext, Page, Request } from '@playwright/test'
 import { SESSION_REFRESH_KEY } from '../../src/shared/account'
 import { MCP_PATH } from '../../src/shared/mcp'
 import { randomId } from '../../src/shared/ids'
@@ -48,23 +48,28 @@ export function contexts(clients: Clients) {
  * answer and none has started for 500 ms. The edge sends an answer only once
  * the server has sent all of it, so the server's work is done then. (Not
  * Playwright's networkidle: the SPA never reads the body of its get-session
- * call, so Chromium keeps that request open.) `check` fails on a 4xx or 5xx
- * answer or a failed request: the run must not count refused work as served.
+ * call, so Chromium keeps that request open, or aborts it after the answer.)
+ * `check` fails on a 4xx or 5xx answer or a failed request: the run must not
+ * count refused work as served.
  */
 function watch(page: Page) {
   const failures: string[] = []
   let open = 0
   let last = performance.now()
+  const answered = new WeakSet<Request>()
   page.on('request', () => {
     open++
     last = performance.now()
   })
   page.on('response', (response) => {
+    answered.add(response.request())
     open--
     last = performance.now()
     if (response.status() >= 400) failures.push(`${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`)
   })
   page.on('requestfailed', (request) => {
+    // Chromium aborts an answered request when the page never reads its body.
+    if (answered.has(request) && request.failure()?.errorText === 'net::ERR_ABORTED') return
     open--
     failures.push(`failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? ''}`)
   })
