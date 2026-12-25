@@ -2,7 +2,7 @@
 // A mistake here is silent until a sign-in: the relay secret sent to another host, a redirect mode lost,
 // or an old relay still in effect after the settings change. test/db/apple.test.ts covers the calls
 // that Better Auth and the app make.
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { APPLE_KEYS_MS, APPLE_KEYS_RETRY_MS, APPLE_RELAY_SECRET_HEADER, appleFetch, installAppleFetch } from '~/server/auth/apple-fetch'
 
 const RELAY = { url: 'https://relay.example', secret: 'relay-secret-0123456789-0123456789' }
@@ -63,6 +63,15 @@ it("keeps the caller's signal alongside the time limit, directly and through the
 
 const KEYS = 'https://appleid.apple.com/auth/keys'
 
+// The other checks wait for the same request.
+it("does not end the request for Apple's keys when one caller gives up", async () => {
+  const { calls, base } = network()
+  const caller = new AbortController()
+  await appleFetch({ base, relay: RELAY, timeoutMs: 60_000 })(KEYS, { signal: caller.signal })
+  caller.abort()
+  expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([false])
+})
+
 /** Apple's keys behind the wrapper, with a clock that the test moves. `answer` is what Apple does next. */
 function keys() {
   const state = { now: 0, asked: 0, answer: (): Promise<Response> => Promise.resolve(Response.json({ keys: ['first'] })) }
@@ -92,14 +101,15 @@ it("asks for Apple's keys once for all checks of 30 seconds, and then sees a new
 })
 
 it.each([
-  ['an error status', () => Promise.resolve(new Response('busy', { status: 504 }))],
-  ['a status without a body', () => Promise.resolve(new Response(null, { status: 204 }))],
-  ['no answer', () => Promise.reject(new TypeError('refused'))],
-])('asks again soon after %s, but not for each check', async (_, failure) => {
+  ['an error status', 504, () => Promise.resolve(new Response('busy', { status: 504 }))],
+  ['a status without a body', 204, () => Promise.resolve(new Response(null, { status: 204 }))],
+  ['no answer', 'rejected', () => Promise.reject(new TypeError('refused'))],
+])('asks again soon after %s, but not for each check', async (_, seen, failure) => {
   const { state, check } = keys()
   const good = state.answer
   state.answer = failure
-  await Promise.allSettled(Array.from({ length: 50 }, check))
+  const failed = await Promise.allSettled(Array.from({ length: 50 }, check))
+  expect(new Set(failed.map((result) => (result.status === 'fulfilled' ? result.value.status : result.status)))).toEqual(new Set([seen]))
   state.answer = good
   state.now = APPLE_KEYS_RETRY_MS - 1
   await Promise.allSettled([check()])
@@ -112,11 +122,22 @@ it.each([
 it('leaves a request that outlives its time limit behind', async () => {
   const { state, check } = keys()
   const good = state.answer
-  state.answer = () => new Promise(() => {})
-  void check()
+  const late = Promise.withResolvers<Response>()
+  state.answer = () => late.promise
+  const waiting = check()
+  await vi.waitFor(() => expect(state.asked).toBe(1))
   state.answer = good
   state.now = 10_000
   expect(await (await check()).json()).toEqual({ keys: ['first'] })
+  expect(state.asked).toBe(2)
+  // Its late answer reaches its own caller, and does not keep the newer answer for longer.
+  state.now = 20_000
+  late.resolve(Response.json({ keys: ['late'] }))
+  expect(await (await waiting).json()).toEqual({ keys: ['late'] })
+  expect(await (await check()).json()).toEqual({ keys: ['first'] })
+  state.now = 10_000 + APPLE_KEYS_MS
+  await check()
+  expect(state.asked).toBe(3)
 })
 
 it('sends each code exchange and each revocation, also when two are alike', async () => {

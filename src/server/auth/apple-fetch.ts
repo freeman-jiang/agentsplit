@@ -19,8 +19,8 @@ export const APPLE_RELAY_SECRET_HEADER = 'x-apple-relay-secret'
 export const APPLE_FETCH_TIMEOUT_MS = 10_000
 /**
  * Apple's keys serve every token check for this long, so the number of checks
- * does not set the number of requests. It is also the longest time until a new
- * key of Apple works.
+ * does not set the number of requests. The time starts when the answer arrives.
+ * A new key of Apple works after about this long.
  */
 export const APPLE_KEYS_MS = 30_000
 /** After a failed request for the keys, the checks of this long fail with it. Then the next one asks again. */
