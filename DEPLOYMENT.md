@@ -64,7 +64,7 @@ The secrets are root-only files in `/etc/agentsplit/`. They are never in the Nix
 
 On GCE, the first join takes its auth key from the instance metadata, not from a file ("First install").
 
-The source of each file is a sops file in the infrastructure repository, which the dev box decrypts. The copy goes over Tailscale SSH, through stdin:
+The source of each file is a sops file in the infrastructure repository, which the dev box decrypts. The copy goes over Tailscale SSH, through stdin. It takes the place of the old file only when it arrived whole, so a failed `sops` or a lost connection leaves the settings as they are:
 
 | File on the host | Source in the infrastructure repository |
 | --- | --- |
@@ -73,10 +73,17 @@ The source of each file is a sops file in the infrastructure repository, which t
 | `root-password-hash` | the key `root_password_hash` in `<host secrets file>` |
 
 ```sh
-sops -d <app env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/agentsplit.env'
-sops -d <tunnel env file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/cloudflared.env'
-sops -d --extract '["root_password_hash"]' <host secrets file> | ssh root@<app host> 'install -D -m 0400 /dev/stdin /etc/agentsplit/root-password-hash'
-ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
+# copy_secret <name on the host> <arguments of sops -d>
+copy_secret() (
+  file=$1 && shift && text=$(sops -d "$@") && [ -n "$text" ] || exit 1
+  sum=$(printf '%s\n' "$text" | sha256sum | cut -d ' ' -f 1)
+  printf '%s\n' "$text" | ssh root@<app host> "mkdir -p /etc/agentsplit && cd /etc/agentsplit &&
+    install -m 0400 /dev/stdin $file.new && echo '$sum  $file.new' | sha256sum --check --quiet && mv $file.new $file"
+)
+copy_secret agentsplit.env <app env file> &&
+  copy_secret cloudflared.env <tunnel env file> &&
+  copy_secret root-password-hash --extract '["root_password_hash"]' <host secrets file> &&
+  ssh root@<app host> systemctl restart agentsplit agentsplit-tunnel
 ssh root@<app host> 'for i in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && exit 0; sleep 1; done; exit 1' &&
   sh nix/check-egress.sh root@<app host>
 ```
