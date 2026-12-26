@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ExpenseDraft } from '~/shared/expense-rules'
 import { listBalances } from '~/server/balances'
 import { createExpense, deleteExpense, getGroup, listExpenses, updateExpense } from '~/server/ledger'
+import { instrumentPool, withPerfCounters } from '~/server/perf'
 import { testDatabase, type TestDatabase } from '../kit/database'
 import { draft } from '../kit/drafts'
 import { counter } from '../kit/ids'
@@ -31,6 +32,7 @@ let shared: Awaited<ReturnType<typeof household>>
 
 beforeAll(async () => {
   database = await testDatabase()
+  instrumentPool(database.pool)
   shared = await household()
 })
 afterAll(async () => {
@@ -75,6 +77,13 @@ describe('ledger', () => {
     expect(e.payers).toEqual(payers)
   })
 
+  it.each([
+    { reason: 'an empty cursor', cursor: '' },
+    { reason: 'a cursor with an empty expense ID', cursor: btoa(JSON.stringify({ k: '2026-10-01', c: '2026-10-01T12:00:00Z', i: '' })) },
+  ])('refuses $reason', async ({ cursor }) => {
+    await expect(tx((db) => listExpenses(db, { principal: alice, groupId: shared.groupId, filter: {}, cursor, limit: 1 }))).rejects.toMatchObject({ _tag: 'Invalid', field: 'cursor' })
+  })
+
   it('orders by expense date or by last change, and filters', async () => {
     const h = await household()
     const [newer, older] = [`${h.groupId}-newer`, `${h.groupId}-older`]
@@ -98,6 +107,23 @@ describe('ledger', () => {
     expect(await ids({ from: '2026-10-15' })).toEqual([newer])
   })
 
+  it.each(['date', 'updated'] as const)('pages past a deleted expense with an ID outside Latin-1 in %s order', async (sort) => {
+    const h = await household()
+    const groupId = h.groupId
+    const ids = [`${groupId}-b-食🧾`, `${groupId}-a`] as const
+    // One transaction gives both rows the same timestamps. Only the ID separates them.
+    await tx(async (db) => {
+      for (const expenseId of ids) await createExpense(db, { principal: alice, groupId, expenseId, idempotencyKey: key(), expense: h.expense() })
+    })
+    const page = (cursor: string | null) => tx((db) => listExpenses(db, { principal: alice, groupId, filter: { sort }, cursor, limit: 1 }))
+    const first = await page(null)
+    expect(first.nextCursor).not.toBeNull()
+    await tx((db) => deleteExpense(db, { principal: alice, groupId, expenseId: ids[0], expectedRevision: 1, idempotencyKey: key() }))
+    const last = await page(first.nextCursor)
+    expect([...first.expenses, ...last.expenses].map((e) => e.id)).toEqual(ids)
+    expect(last.nextCursor).toBeNull()
+  })
+
   it('deletes by tombstone and keeps balances consistent', async () => {
     const h = await household()
     const [kept, removed] = [`${h.groupId}-kept`, `${h.groupId}-removed`]
@@ -108,6 +134,23 @@ describe('ledger', () => {
     expect(live.expenses.map((e) => e.id)).toEqual([kept])
     // Only the live expense counts, and the balances sum to zero.
     expect(await h.nets()).toEqual([[h.pa, '66.66'], [h.pb, '-33.33'], [h.pc, '-33.33']])
+  })
+
+  it('reads an offset page with its membership check in one statement, even past the last row', async () => {
+    const h = await household()
+    const ids = [`${h.groupId}-a`, `${h.groupId}-b`]
+    await tx(async (db) => {
+      for (const expenseId of ids) await createExpense(db, { principal: alice, groupId: h.groupId, expenseId, idempotencyKey: key(), expense: h.expense() })
+    })
+    for (const offset of [1, 2]) {
+      const counters = { queries: 0, dbMs: 0 }
+      const page = await withPerfCounters(counters, () => database.withDb((db) =>
+        listExpenses(db, { principal: alice, groupId: h.slug, filter: {}, cursor: null, offset, limit: 1, parts: { names: true, attribution: true } }),
+      ))
+      expect(page.expenses.map((e) => e.id)).toEqual(offset === 1 ? [ids[0]] : [])
+      expect(page.nextCursor).toBeNull()
+      expect(counters.queries).toBe(1)
+    }
   })
 
   it('refuses non-members', async () => {

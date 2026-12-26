@@ -3,7 +3,7 @@
 // (src/trpc/routers/groups/*, src/lib/group-access.ts). They call the groups
 // and ungrouped services, which check access and write the log.
 import { Result, Schema } from 'effect'
-import { Id as IdInput, IdempotencyKey, Invalid, NewId } from '../../../shared/api'
+import { Id as IdInput, IdempotencyKey, Invalid, NewId, nextOffset } from '../../../shared/api'
 import { AccessRequest, Email, GROUP_NAME_LENGTH, GroupName, Information, PERSON_NAME_LENGTH, PersonName, ShareUrl, SlugInput, type GroupChanges, type GroupCreateInput } from '../../../shared/api/groups'
 import { CURRENCIES, CURRENCY_CODES, isCurrencyCode, type CurrencyCode } from '../../../shared/currencies'
 import { groupPath } from '../../../shared/groups'
@@ -42,7 +42,7 @@ export const listGroups = defineTool({
     return {
       groups: page.groups.map((g) => ({ ...groupFields(g), _count: { participants: g.participantCount } })),
       hasMore: page.hasMore,
-      nextCursor: cursor + limit,
+      nextCursor: nextOffset({ cursor, limit }),
     }
   },
 })

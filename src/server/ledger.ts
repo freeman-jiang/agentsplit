@@ -11,7 +11,7 @@ import { compareIds } from '../shared/ids'
 import { weightText } from '../shared/split'
 import { formatMinor, type Minor } from '../shared/minor'
 import type { Role } from '../shared/vocabulary'
-import { memberCte, myMemberships, requireActive, requireMember, type Membership, type Principal } from './core/access'
+import { memberCte, myMemberships, requireActive, type Membership, type Principal } from './core/access'
 import { recordExpenseEvent, type SnapshotGroup } from './activity'
 import type { Db } from './core/db'
 import { documentRows, EXPENSE_FIELDS, EXPENSE_ORDERS, expenseColumns, filterConditions, loadExpenses, toExpense, type ExpenseField, type ExpenseFilter, type ExpenseParts, type ExpenseRow, type OrderedRow, type ReadExpense, type StoredDocument } from './expense-read'
@@ -75,17 +75,18 @@ export async function getGroup(db: Db, data: { principal: Principal; groupId: st
 }
 
 type Cursor = { readonly k: string; readonly c: string; readonly i: string }
-const encodeCursor = (c: Cursor) => btoa(JSON.stringify(c))
+// btoa takes bytes. Escape only the code units it cannot encode, so old and new cursors use the same JSON reader.
+const encodeCursor = (c: Cursor) => btoa(JSON.stringify(c).replace(/[\u0100-\uffff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`))
 /** The keys of a cursor that encodeCursor wrote for `order`. */
 const decodeCursor = (data: { text: string; order: (typeof EXPENSE_ORDERS)[keyof typeof EXPENSE_ORDERS] }) => {
   try {
     const value = JSON.parse(atob(data.text)) as Cursor
-    if (typeof value.k === 'string' && typeof value.c === 'string' && typeof value.i === 'string') {
+    if (typeof value.k === 'string' && typeof value.c === 'string' && typeof value.i === 'string' && value.i !== '') {
       const keys = { a: value.k, b: value.c, id: value.i }
       if (data.order.valid(keys)) return keys
     }
   } catch {}
-  throw new Invalid({ message: 'Invalid cursor', field: 'cursor' })
+  throw new Invalid({ message: 'Use the previous page’s nextCursor or null for the first page.', field: 'cursor' })
 }
 
 export async function listExpenses(
@@ -103,22 +104,24 @@ export async function listExpenses(
 ) {
   const f = data.filter
   const { limit } = data
-  // The membership check is part of the statement: rows come only from a group the caller belongs to.
-  const member = sql`WITH ${memberCte(data)}`
-  const where: SQL[] = [sql`e.group_id = (SELECT id FROM g WHERE active)`, sql`e.deleted_at IS NULL`, ...filterConditions(f)]
+  const where: SQL[] = [sql`g.active AND e.group_id = g.id`, sql`e.deleted_at IS NULL`, ...filterConditions(f)]
   const order = EXPENSE_ORDERS[f.sort ?? 'date']
-  if (data.cursor) where.push(order.after(decodeCursor({ text: data.cursor, order })))
-  const result = await db.execute<ExpenseRow & OrderedRow>(sql`
-    ${member}
-    SELECT ${expenseColumns(data.parts)}, ${order.keys}
-    FROM expenses e
-    WHERE ${sql.join(where, sql` AND `)}
+  if (data.cursor !== null) where.push(order.after(decodeCursor({ text: data.cursor, order })))
+  // Select the page before looking up names, shares and attribution. An empty page still returns the membership.
+  type Row = { active: boolean } & ((ExpenseRow & OrderedRow) | { id: null })
+  const result = await db.execute<Row>(sql`
+    WITH ${memberCte(data)}
+    SELECT g.active, ${expenseColumns(data.parts)}, ${order.keys}
+    FROM g LEFT JOIN LATERAL (
+      SELECT e.* FROM expenses e
+      WHERE ${sql.join(where, sql` AND `)}
+      ORDER BY ${order.by}
+      LIMIT ${limit + 1} OFFSET ${data.offset ?? 0}
+    ) e ON true
     ORDER BY ${order.by}
-    LIMIT ${limit + 1} OFFSET ${data.offset ?? 0}
   `)
-  const rows = result.rows
-  // No rows: an empty page, or not a member. Only then is the separate check needed.
-  if (rows.length === 0) await requireMember(db, data)
+  requireActive(result.rows[0])
+  const rows = result.rows.filter((row) => row.id !== null)
   const page = rows.slice(0, limit)
   const last = page.at(-1)
   return {
@@ -128,10 +131,15 @@ export async function listExpenses(
 }
 
 export async function getExpense(db: Db, data: { principal: Principal; groupId: string; expenseId: string; parts?: ExpenseParts }) {
-  const { groupId } = await requireMember(db, data)
-  const [expense] = await loadExpenses(db, { ids: [data.expenseId], groupId, ...(data.parts ? { parts: data.parts } : {}) })
-  if (!expense || expense.deleted) throw new NotFound({ entity: 'expense', id: data.expenseId })
-  return expense
+  type Row = { active: boolean } & (ExpenseRow | { id: null })
+  const result = await db.execute<Row>(sql`
+    WITH ${memberCte(data)}
+    SELECT g.active, ${expenseColumns(data.parts)}
+    FROM g LEFT JOIN expenses e ON g.active AND e.group_id = g.id AND e.id = ${data.expenseId} AND e.deleted_at IS NULL
+  `)
+  const row = requireActive(result.rows[0])
+  if (row.id === null) throw new NotFound({ entity: 'expense', id: data.expenseId })
+  return toExpense(row)
 }
 
 // ---------- writes ----------

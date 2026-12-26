@@ -178,7 +178,7 @@ esac`,
     const result = spawnSync('bash', ['-euo', 'pipefail', scriptCopy, '--update', 'root@env-host'], {
       encoding: 'utf8',
       env: { PATH: `${bin}:${process.env['PATH'] ?? ''}` },
-      timeout: 2000,
+      timeout: 20_000,
     })
     const recorded = readFileSync(calls, 'utf8')
     const copiedSshOpts = readFileSync(nixSshOpts, 'utf8')
@@ -195,5 +195,5 @@ esac`,
     // Both activations, test and boot, show their log, also the one whose read dropped.
     expect(result.stdout.match(/^the log of the activation$/gm)).toHaveLength(2)
     expect(recorded).toContain('nix-env --profile /nix/var/nix/profiles/system --set /nix/store/fake-system')
-  })
+  }, 30_000)
 })

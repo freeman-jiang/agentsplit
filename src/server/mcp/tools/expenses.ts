@@ -4,8 +4,9 @@
 // services, which check membership, validate, record history and check
 // revisions. Multiple payers are new: `payers` beside the current single `paidBy`.
 import { Schema } from 'effect'
+import { nextOffset } from '../../../shared/api/core'
 import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, IdempotencyKey, Invalid, NewId, SearchText } from '../../../shared/api'
-import { PrivatePeople } from '../../../shared/api/feed'
+import { checkUngroupedReceipts, PrivatePeople } from '../../../shared/api/feed'
 import type { ExpenseDraft } from '../../../shared/expense-rules'
 import { LIMITS, mebibytes } from '../../../shared/limits'
 import { formatMinor, minorOf } from '../../../shared/minor'
@@ -205,7 +206,7 @@ export const listExpenses = defineTool({
     return {
       expenses: page.expenses.map((e) => expenseSummary(liveSource(e), { attribution: attributionOf({ events: e.attributionEvents ?? [], viewer: principal.userId }) })),
       hasMore: page.nextCursor !== null,
-      nextCursor: offset + limit,
+      nextCursor: nextOffset({ cursor: offset, limit }),
     }
   },
 })
@@ -365,7 +366,7 @@ export const createExpense = defineTool({
     const duplicate = (error: unknown) =>
       expenseId !== null && error instanceof Conflict && error.id === expenseId ? new Conflict({ ...error, message: DUPLICATE_ID }) : error
     if (input.groupId === undefined) {
-      if (input.uploads?.length || input.expense.documents?.length) throw new Invalid({ message: 'Save an ungrouped expense first, then attach its receipts.' })
+      checkUngroupedReceipts(input)
       const created = await createUngroupedExpense(db, { principal, baseUrl, expenseId, idempotencyKey, people: input.people ?? [], expense: draft }).catch((error: unknown) => {
         throw duplicate(error)
       })
