@@ -17,7 +17,7 @@ import { afterWrite } from '~/client/queries/keys'
 import { rpc } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 import type { ExpenseContext, ExpenseDetail, Reference } from '~/shared/api'
-import { expenseRead, InvitationLink, PrivateContextHeader } from '../-private-context'
+import { InvitationLink, PrivateContextHeader, useExpenseRead } from '../-private-context'
 import { deletedIds, labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/expenses/$expenseId/')({
@@ -36,7 +36,7 @@ type Context = typeof ExpenseContext.Type
 
 function ExpensePage() {
   const { expenseId } = Route.useParams()
-  const context = expenseRead(useQuery(expenseContextQuery(expenseId)))
+  const context = useExpenseRead(useQuery(expenseContextQuery(expenseId)))
   if (!context.data) return context.status
   return <Workspace key={expenseId} data={context.data} contextStatus={context.status} />
 }
@@ -47,8 +47,8 @@ const backTo = (data: Context) =>
 
 function Workspace({ data, contextStatus }: { data: Context; contextStatus: ReactNode }) {
   const { expense, group } = data
-  const detail = expenseRead(useQuery(expenseDetailQuery(group.id, expense.id)))
-  const reference = expenseRead(useQuery(referenceQuery))
+  const detail = useExpenseRead(useQuery(expenseDetailQuery(group.id, expense.id)))
+  const reference = useExpenseRead(useQuery(referenceQuery))
   return (
     <div className="space-y-6">
       <PrivateContextHeader data={data} repayment={expense.kind === 'payment'} />

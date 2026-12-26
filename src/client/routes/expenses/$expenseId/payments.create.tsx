@@ -7,7 +7,7 @@ import { expenseContextQuery } from '~/client/queries/feed'
 import { paymentPrefill, paymentSearch } from '~/client/search'
 import { randomId } from '~/shared/ids'
 import type { ExpenseContext } from '~/shared/api'
-import { expenseRead, PrivateContextHeader } from '../-private-context'
+import { PrivateContextHeader, useExpenseRead } from '../-private-context'
 
 export const Route = createFileRoute('/expenses/$expenseId/payments/create')({
   // "Record repayment" links prefill the suggested transfer.
@@ -18,7 +18,7 @@ export const Route = createFileRoute('/expenses/$expenseId/payments/create')({
 
 function RecordPayment() {
   const { expenseId } = Route.useParams()
-  const context = expenseRead(useQuery(expenseContextQuery(expenseId)))
+  const context = useExpenseRead(useQuery(expenseContextQuery(expenseId)))
   return (
     <>
       {context.status}

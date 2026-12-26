@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seedHousehold } from './fixtures'
+import { addExpense, draft, seedHousehold } from './fixtures'
 
 /** Opens the private expense form for the signed-in owner and one invited guest. */
 async function startPrivateExpense(page: Page) {
@@ -101,6 +101,36 @@ for (const { form, read } of [
     await expect(field).toHaveValue('Keep this draft')
   })
 }
+
+test('a missing expense stays closed through a failed refresh until a read succeeds', async ({ page, context, baseURL }) => {
+  const group = await seedHousehold(context, baseURL ?? '')
+  const id = `${group.groupId}-desk`
+  await addExpense(group, id, draft(group, { title: 'Desk', amount: '80.00', date: '2026-11-03' }))
+  await page.goto(`/expenses/${id}`)
+  const title = page.getByLabel('Description')
+  await expect(title).toHaveValue('Desk')
+
+  // Get the server's response for a missing entry. The next refresh loses its connection.
+  let offline = false
+  await page.route('**/api/rpc', async (route) => {
+    const body = route.request().postData()
+    if (!body?.includes('"expenses.context"')) return route.continue()
+    if (offline) return route.fulfill({ status: 503, body: 'offline' })
+    const response = await route.fetch({ postData: body.replaceAll(id, `${id}-missing`) })
+    await route.fulfill({ response })
+  })
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refresh()
+  await expect(page.getByRole('alert')).toContainText('Expense not found')
+  await expect(title).toHaveCount(0)
+  offline = true
+  await refresh()
+  await expect(page.getByRole('alert')).toContainText('The server did not answer.')
+  await expect(title).toHaveCount(0)
+  await page.unroute('**/api/rpc')
+  await refresh()
+  await expect(title).toHaveValue('Desk')
+})
 
 test('a private create whose response is lost opens the saved expense instead of failing (P-UNGROUP-19)', async ({ page, context, baseURL }) => {
   await seedHousehold(context, baseURL ?? '')

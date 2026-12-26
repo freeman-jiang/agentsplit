@@ -1,16 +1,21 @@
 // The parts of the /expenses pages that show where an expense lives.
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import { describeError } from '~/client/errors'
 import type { ExpenseContext } from '~/shared/api'
 import { Input } from '~/client/ui/input'
 import { groupRef } from '~/shared/groups'
 
-/** A failed background read must not unmount an open draft. A refusal still closes the editor. */
-export function expenseRead<T>({ data, error }: UseQueryResult<T>) {
+/** Keep an open draft through a failed refresh. Only a successful read can open it again after a refusal. */
+export function useExpenseRead<T extends object>({ data, error }: UseQueryResult<T>) {
   const failure = error && describeError(error)
+  // Query keeps the last result even after a refusal. A later network error must not restore it.
+  const [opened, setOpened] = useState(error ? undefined : data)
+  const current = !failure || (failure.kind === 'unknown' && opened === data) ? data : undefined
+  if (current !== opened) setOpened(current)
   const status = failure ? <p role="alert">{failure.message}</p> : data ? null : <p role="status">Loading expense…</p>
-  return { data: failure && failure.kind !== 'unknown' ? undefined : data, status }
+  return { data: current, status }
 }
 
 /**
