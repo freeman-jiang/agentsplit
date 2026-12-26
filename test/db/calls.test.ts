@@ -211,6 +211,21 @@ describe('request values outside the database range', () => {
   })
 })
 
+it('refuses reversed expense dates on the live list, history and feed', async () => {
+  const filter = { from: '2026-10-02', to: '2026-10-01' }
+  const calls = [
+    { tag: 'expenses.list', payload: { groupId: 'g1', filter, cursor: null, limit: 5 } },
+    { tag: 'history.expenses', payload: { groupId: 'g1', filter, asOf: new Date().toISOString(), limit: 5 } },
+    { tag: 'feed.list', payload: { filter, cursor: null, limit: 5 } },
+  ]
+  for (const call of calls) {
+    const { exit } = await webRpc(h, { cookie, ...call })
+    expect.soft(exit, call.tag).toMatchObject({ _tag: 'Failure', cause: [{ _tag: 'Fail', error: { _tag: 'Invalid', field: 'to' } }] })
+  }
+  const error = await h.mcp.failure({ name: 'list_expenses', args: { groupId: 'g1', ...filter }, headers: { 'x-api-key': await h.apiKey('alice') } })
+  expect(error.message).toContain('from must be on or before to')
+})
+
 describe('dates and times that do not exist', () => {
   // Bun's Date.parse rolls 2026-02-30 into March, but PostgreSQL refuses the cast.
   const day = '2026-02-30'
