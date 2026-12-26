@@ -13,7 +13,7 @@ import type { ActivityType, ExpenseKind } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
 import { activitySource, activityText, actorDeleted, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
-import { expenseColumns, passesFilter, toExpense, tombstonesJson, type ExpenseFilter, type ExpenseRow, type Tombstone } from './expense-read'
+import { checkExpenseRange, expenseColumns, passesFilter, toExpense, tombstonesJson, type ExpenseFilter, type ExpenseRow, type Tombstone } from './expense-read'
 import { deletedParticipantsJson } from './people'
 import { iso } from './sql'
 
@@ -344,6 +344,7 @@ export async function listSavedExpenses(
   db: Db,
   data: { principal: Principal; groupId: string; filter: ExpenseFilter; cursor?: number; limit: number } & Boundary,
 ) {
+  checkExpenseRange(data.filter)
   const ledger = await historicalLedger(db, data)
   const cursor = data.cursor ?? 0
   const { limit } = data
