@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { receipts } from '../../db/schema/app'
 import { getExpenseDetail } from '~/server/expenses'
-import { getSavedExpense, listActivities } from '~/server/history'
+import { getSavedExpense, listActivities, listSavedExpenses } from '~/server/history'
 import { createExpense, deleteExpense, updateExpense } from '~/server/ledger'
 import { receiptUsage } from '~/server/receipt-quota'
 import { RECEIPT_REFUSED, receiptKey, receiptUrl } from '~/server/receipts'
@@ -168,6 +168,8 @@ describe('permanent receipt deletion', () => {
     const tombstone = { by: 'BOB', at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) }
     const saved = await h.withDb((db) => getSavedExpense(db, { principal: alice, groupId: g, expenseId, revision: 1 }))
     expect(saved.expense.documents).toEqual([{ id: expect.any(String), url: uploaded.url, deleted: tombstone }])
+    const page = await h.withDb((db) => listSavedExpenses(db, { principal: alice, groupId: g, atActivityId: saved.history.activityId, filter: {}, limit: 10 }))
+    expect(page.expenses[0]?.documents).toEqual(saved.expense.documents)
     const log = await h.withDb((db) => listActivities(db, { principal: alice, groupId: g, expenseId, order: 'asc', limit: 10 }))
     const created = log.activities[0]?.snapshot
     expect(created?._tag === 'expense' ? created.expense.documents : null).toEqual([{ id: expect.any(String), url: uploaded.url, deleted: tombstone }])
