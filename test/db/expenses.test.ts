@@ -15,6 +15,7 @@ import { locateExpense, getExpenseDetail, listCategories } from '~/server/expens
 import { getSavedExpense } from '~/server/history'
 import { createExpense, deleteExpense, getGroup, listExpenses, updateExpense } from '~/server/ledger'
 import { listRecurring, materializeDue, processGroup } from '~/server/recurring'
+import { statsOverview } from '~/server/stats'
 import { testDatabase, type TestDatabase } from '../kit/database'
 import { draft } from '../kit/drafts'
 import { counter, id21 } from '../kit/ids'
@@ -326,6 +327,12 @@ describe('recurring expenses', () => {
     // A link saved before the date rule took effect.
     await tx((db) => db.insert(recurringLinks).values({ id: nextExpense(), groupId: h.groupId, currentFrameExpenseId: expenseId, nextExpenseDate: '2101-01-01', anchorDay: 31 }))
     expect(await h.run('2101-01-01')).toEqual([])
+    const scope = { principal: alice, groupId: h.groupId }
+    expect((await tx((db) => listRecurring(db, scope))).map((s) => s.nextDate)).toEqual([])
+    expect((await tx((db) => getExpenseDetail(db, { ...scope, expenseId }))).nextOccurrence).toBeNull()
+    expect((await tx((db) => statsOverview(db, scope))).recurring).toMatchObject({ count: 0, yearly: '0.00' })
+    const stored = await tx((db) => db.select().from(recurringLinks).where(eq(recurringLinks.currentFrameExpenseId, expenseId)))
+    expect(stored).toMatchObject([{ nextExpenseDate: '2101-01-01', nextExpenseCreatedAt: null }])
   })
 
   it('bounds a run even for a daily series from the first allowed day', async () => {

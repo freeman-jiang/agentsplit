@@ -7,16 +7,13 @@ import { expenseDocuments, groups, recurringLinks } from '../../db/schema/app'
 import { todayUtc } from '../shared/dates'
 import { inExpenseDateRange } from '../shared/expense-rules'
 import { idOfBytes, randomId } from '../shared/ids'
-import { LIMITS } from '../shared/limits'
 import type { Recurrence } from '../shared/vocabulary'
 import { requireMember, type Principal } from './core/access'
 import { recordExpenseEvent } from './activity'
 import { serializableAttempts, type Db } from './core/db'
-import { documentRows, EXPENSE_FIELDS, fieldColumn, isActiveSeries, loadExpenses, openLink } from './expense-read'
+import { documentRows, EXPENSE_FIELDS, fieldColumn, isActiveSeries, loadExpenses, openLink, recurringDateInRange } from './expense-read'
 import { displayNames } from './people'
 import { textList } from './sql'
-
-const daysIn = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 
 /**
  * The date after `from` in a series. A monthly series keeps its anchor day
@@ -24,11 +21,12 @@ const daysIn = (year: number, month: number) => new Date(Date.UTC(year, month + 
  * Feb 28 and then Mar 31 (P-RECUR-07).
  */
 export function nextDate(data: { from: string; rule: Exclude<Recurrence, 'none'>; anchorDay: number }): string {
-  const [year = 0, month = 1, day = 1] = data.from.split('-').map(Number)
-  const date =
-    data.rule === 'monthly'
-      ? new Date(Date.UTC(year, month, Math.min(data.anchorDay, daysIn(year, month))))
-      : new Date(Date.UTC(year, month - 1, day + (data.rule === 'daily' ? 1 : 7)))
+  // Parse the saved year literally. Date.UTC treats years 0 through 99 as 1900 through 1999.
+  const date = new Date(`${data.from}T00:00:00Z`)
+  if (data.rule === 'monthly') {
+    date.setUTCMonth(date.getUTCMonth() + 2, 0) // Last day of the next month.
+    date.setUTCDate(Math.min(data.anchorDay, date.getUTCDate()))
+  } else date.setUTCDate(date.getUTCDate() + (data.rule === 'daily' ? 1 : 7))
   return todayUtc(date)
 }
 
@@ -43,7 +41,6 @@ type Due = { nextExpenseDate: string; anchorDay: number }
 type SeriesChange = { kind: 'keep' } | { kind: 'stop'; id: string } | { kind: 'open'; due: Due } | { kind: 'move'; id: string; due: Due }
 
 function nextDue(data: { from: string; rule: Exclude<Recurrence, 'none'>; anchorDay: number }): Due | null {
-  if (!inExpenseDateRange(data.from)) return null
   const nextExpenseDate = nextDate(data)
   return inExpenseDateRange(nextExpenseDate) ? { nextExpenseDate, anchorDay: data.anchorDay } : null
 }
@@ -96,7 +93,7 @@ async function nextDueLink(tx: Db, data: { today: string; groupId?: string | und
     SELECT l.id, l.group_id, l.current_frame_expense_id, l.next_expense_date::text AS next_expense_date, l.anchor_day
     FROM recurring_links l
     WHERE l.next_expense_created_at IS NULL AND l.next_expense_date <= ${data.today}::date
-      AND l.next_expense_date BETWEEN ${LIMITS.expenseDateMin}::date AND ${LIMITS.expenseDateMax}::date
+      AND ${recurringDateInRange}
       AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = l.group_id)
       ${data.groupId ? sql`AND l.group_id = ${data.groupId}` : sql``}
       ${data.skip.size ? sql`AND l.id NOT IN (${textList([...data.skip])})` : sql``}
@@ -228,7 +225,7 @@ export async function listRecurring(db: Db, data: { principal: Principal; groupI
   const rows = await db.execute<{ id: string }>(sql`
     SELECT e.id
     FROM recurring_links l JOIN expenses e ON e.id = l.current_frame_expense_id
-    WHERE l.group_id = ${groupId} AND l.next_expense_created_at IS NULL AND e.deleted_at IS NULL
+    WHERE l.group_id = ${groupId} AND l.next_expense_created_at IS NULL AND ${recurringDateInRange} AND e.deleted_at IS NULL
     ORDER BY e.amount DESC, e.id
   `)
   const expenses = await loadExpenses(db, { ids: rows.rows.map((r) => r.id) })

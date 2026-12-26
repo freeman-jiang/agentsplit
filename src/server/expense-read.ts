@@ -7,6 +7,7 @@ import type { ExpenseFilter as Filter } from '../shared/api'
 import type { CurrencyCode } from '../shared/currencies'
 import { isCalendarDate, isUtcTime } from '../shared/dates'
 import type { SavedExpense } from '../shared/history'
+import { LIMITS } from '../shared/limits'
 import { formatMinor, minor } from '../shared/minor'
 import type { ExpenseKind, Recurrence, SplitMode } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
@@ -162,6 +163,9 @@ export const passesFilter = (expense: SavedExpense, filter: ExpenseFilter) =>
 /** What a read adds to the columns of an expense: payer and sharer names, the receipts, and the create and update events. */
 export type ExpenseParts = { readonly names?: boolean; readonly documents?: boolean; readonly attribution?: boolean }
 
+/** A link l can create an expense only on an allowed date. Keep completed links for history. */
+export const recurringDateInRange = sql`l.next_expense_date BETWEEN ${LIMITS.expenseDateMin}::date AND ${LIMITS.expenseDateMax}::date`
+
 /**
  * The columns of expense row `e`. `names` adds each payer's and sharer's
  * display name; `documents` adds the receipts with their states;
@@ -184,7 +188,8 @@ export const expenseColumns = (parts: ExpenseParts = {}) => {
   ${event(sql`a.expense_revision = 1`, actorName)} AS added,
   ${event(sql`a.expense_revision = e.revision AND e.revision > 1 AND a.type = 'update_expense'`, recordedActorName(sql`a`))} AS edited,
   (SELECT json_build_object('id', l.id, 'nextExpenseDate', l.next_expense_date::text, 'nextExpenseCreatedAt', ${iso(sql`l.next_expense_created_at`)})
-    FROM recurring_links l WHERE l.current_frame_expense_id = e.id) AS link,
+    FROM recurring_links l WHERE l.current_frame_expense_id = e.id
+      AND (l.next_expense_created_at IS NOT NULL OR ${recurringDateInRange})) AS link,
   ${parts.documents ? sql`coalesce(${documentStatesJson(sql`e`)}, '[]')` : sql`NULL::json`} AS documents,
   ${parts.attribution ? attributionEvents({ groupId: sql`e.group_id`, expenseId: sql`e.id` }) : sql`NULL::json`} AS events`
 }

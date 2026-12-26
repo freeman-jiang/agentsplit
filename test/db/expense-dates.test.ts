@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { recurringLinks } from '../../db/schema/app'
 import { deleteExpense, getExpense, updateExpense } from '~/server/ledger'
+import { listRecurring } from '~/server/recurring'
 import { statsOverview } from '~/server/stats'
 import { CLIENT_HEADERS } from '~/shared/clients'
 import { minorOf, sumMinor } from '~/shared/minor'
@@ -46,7 +48,7 @@ it('refuses an out-of-range date over MCP', async () => {
 })
 
 // Insert saved rows as the importer did. New expenses cannot use all these dates.
-async function stored(dates: string[]) {
+async function stored(dates: string[], recurrence: 'none' | 'monthly' = 'none') {
   const groupId = key()
   const payer = key()
   await h.group({ id: groupId, people: [payer], members: [[alice.userId, payer, 'admin']] })
@@ -54,14 +56,27 @@ async function stored(dates: string[]) {
   await h.tx(async (db) => {
     for (const [index, date] of dates.entries()) {
       const id = ids[index]
-      await db.execute(sql`INSERT INTO expenses (id, group_id, revision, kind, title, notes, category_id, expense_date, currency, amount, split_mode)
-        VALUES (${id}, ${groupId}, 0, 'expense', 'Lunch', '', 9, ${date}, 'USD', 1, 'evenly')`)
+      await db.execute(sql`INSERT INTO expenses (id, group_id, revision, kind, title, notes, category_id, expense_date, currency, amount, split_mode, recurrence)
+        VALUES (${id}, ${groupId}, 0, 'expense', 'Lunch', '', 9, ${date}, 'USD', 1, 'evenly', ${recurrence})`)
       await db.execute(sql`INSERT INTO expense_payers (expense_id, group_id, participant_id, amount, currency, live) VALUES (${id}, ${groupId}, ${payer}, 1, 'USD', true)`)
       await db.execute(sql`INSERT INTO expense_shares (expense_id, group_id, participant_id, amount, currency, live) VALUES (${id}, ${groupId}, ${payer}, 1, 'USD', true)`)
     }
   })
   return { groupId, payer, ids }
 }
+
+it.each([
+  { expenseDate: '1899-12-31', nextExpenseDate: '1900-01-31', expected: ['1900-01-01'] },
+  { expenseDate: '0001-12-31', nextExpenseDate: '0002-01-31', expected: [] },
+])('checks the next date when a saved monthly expense from $expenseDate changes to daily', async ({ expenseDate, nextExpenseDate, expected }) => {
+  const { groupId, payer, ids: [expenseId] } = await stored([expenseDate], 'monthly')
+  if (!expenseId) throw new Error('Missing expense')
+  const expense = draft({ title: 'Lunch', payer, people: [payer], amount: '0.01', categoryId: 9, expenseDate, recurrence: 'daily' })
+  await h.tx((db) => db.insert(recurringLinks).values({ id: key(), groupId, currentFrameExpenseId: expenseId, nextExpenseDate, anchorDay: 31 }))
+  await h.tx((db) => updateExpense(db, { principal: alice, groupId, expenseId, idempotencyKey: key(), expectedRevision: 0, expense }))
+  const series = await h.withDb((db) => listRecurring(db, { principal: alice, groupId }))
+  expect(series.map((s) => s.nextDate)).toEqual(expected)
+})
 
 it('allows an edit or deletion with an old date but refuses a change to another out-of-range date', async () => {
   const { groupId, payer, ids: [expenseId] } = await stored(['9999-12-31'])
