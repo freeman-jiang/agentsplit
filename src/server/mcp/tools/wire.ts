@@ -151,8 +151,7 @@ export const ExpenseDetail = Schema.Struct({
       url: Schema.String,
       downloadUrl: optional(
         Schema.String.annotate({
-          description:
-            'Authenticated receipt URL. GET with X-API-Key set to the same API key; do not send the key to the storage URL. Absent when the receipt was deleted for good.',
+          description: 'GET with X-API-Key or OAuth. Follow any redirect without credentials. Absent after permanent deletion.',
         }),
       ),
       /** The receipt's ID for list_receipts and delete_receipts; null for a legacy pointer without one. */
