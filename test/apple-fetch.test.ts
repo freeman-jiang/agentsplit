@@ -2,8 +2,8 @@
 // A mistake here is silent until a sign-in: the relay secret sent to another host, a redirect mode lost,
 // or an old relay still in effect after the settings change. test/db/apple.test.ts covers the calls
 // that Better Auth and the app make.
-import { expect, it } from 'vitest'
-import { APPLE_RELAY_SECRET_HEADER, appleFetch, installAppleFetch } from '~/server/auth/apple-fetch'
+import { expect, it, vi } from 'vitest'
+import { APPLE_KEYS_MS, APPLE_KEYS_RETRY_MS, APPLE_RELAY_SECRET_HEADER, appleFetch, installAppleFetch } from '~/server/auth/apple-fetch'
 
 const RELAY = { url: 'https://relay.example', secret: 'relay-secret-0123456789-0123456789' }
 
@@ -55,10 +55,96 @@ it('passes every other request through unchanged, without the secret', async () 
 it("keeps the caller's signal alongside the time limit, directly and through the relay", async () => {
   const { calls, base } = network()
   const caller = new AbortController()
-  for (const relay of [undefined, RELAY]) await appleFetch({ base, relay, timeoutMs: 60_000 })('https://appleid.apple.com/auth/keys', { signal: caller.signal })
+  for (const relay of [undefined, RELAY]) await appleFetch({ base, relay, timeoutMs: 60_000 })('https://appleid.apple.com/auth/token', { method: 'POST', signal: caller.signal })
   expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([false, false])
   caller.abort()
   expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([true, true])
+})
+
+const KEYS = 'https://appleid.apple.com/auth/keys'
+
+// The other checks wait for the same request.
+it("does not end the request for Apple's keys when one caller gives up", async () => {
+  const { calls, base } = network()
+  const caller = new AbortController()
+  await appleFetch({ base, relay: RELAY, timeoutMs: 60_000 })(KEYS, { signal: caller.signal })
+  caller.abort()
+  expect(calls.map((call) => call.init?.signal?.aborted)).toEqual([false])
+})
+
+/** Apple's keys behind the wrapper, with a clock that the test moves. `answer` is what Apple does next. */
+function keys() {
+  const state = { now: 0, asked: 0, answer: (): Promise<Response> => Promise.resolve(Response.json({ keys: ['first'] })) }
+  const base: typeof fetch = Object.assign(
+    async () => {
+      state.asked++
+      return state.answer()
+    },
+    { preconnect: () => {} },
+  )
+  const ask = appleFetch({ base, relay: RELAY, timeoutMs: 10_000, now: () => state.now })
+  return { state, check: () => ask(KEYS, { redirect: 'manual' }) }
+}
+
+// The number of checks must not set the number of requests, and a key that Apple adds must still arrive.
+it("asks for Apple's keys once for all checks of 30 seconds, and then sees a new key", async () => {
+  const { state, check } = keys()
+  const together = await Promise.all(Array.from({ length: 50 }, check))
+  expect(await Promise.all(together.map((response) => response.json()))).toEqual(together.map(() => ({ keys: ['first'] })))
+  state.answer = () => Promise.resolve(Response.json({ keys: ['first', 'second'] }))
+  state.now = APPLE_KEYS_MS - 1
+  expect(await (await check()).json()).toEqual({ keys: ['first'] })
+  expect(state.asked).toBe(1)
+  state.now = APPLE_KEYS_MS
+  expect(await (await check()).json()).toEqual({ keys: ['first', 'second'] })
+  expect(state.asked).toBe(2)
+})
+
+it.each([
+  ['an error status', 504, () => Promise.resolve(new Response('busy', { status: 504 }))],
+  ['a status without a body', 204, () => Promise.resolve(new Response(null, { status: 204 }))],
+  ['no answer', 'rejected', () => Promise.reject(new TypeError('refused'))],
+])('asks again soon after %s, but not for each check', async (_, seen, failure) => {
+  const { state, check } = keys()
+  const good = state.answer
+  state.answer = failure
+  const failed = await Promise.allSettled(Array.from({ length: 50 }, check))
+  expect(new Set(failed.map((result) => (result.status === 'fulfilled' ? result.value.status : result.status)))).toEqual(new Set([seen]))
+  state.answer = good
+  state.now = APPLE_KEYS_RETRY_MS - 1
+  await Promise.allSettled([check()])
+  expect(state.asked).toBe(1)
+  state.now = APPLE_KEYS_RETRY_MS
+  expect(await (await check()).json()).toEqual({ keys: ['first'] })
+})
+
+// Every Apple sign-in would wait behind a request that never ends.
+it('leaves a request that outlives its time limit behind', async () => {
+  const { state, check } = keys()
+  const good = state.answer
+  const late = Promise.withResolvers<Response>()
+  state.answer = () => late.promise
+  const waiting = check()
+  await vi.waitFor(() => expect(state.asked).toBe(1))
+  state.answer = good
+  state.now = 10_000
+  expect(await (await check()).json()).toEqual({ keys: ['first'] })
+  expect(state.asked).toBe(2)
+  // Its late answer reaches its own caller, and does not keep the newer answer for longer.
+  state.now = 20_000
+  late.resolve(Response.json({ keys: ['late'] }))
+  expect(await (await waiting).json()).toEqual({ keys: ['late'] })
+  expect(await (await check()).json()).toEqual({ keys: ['first'] })
+  state.now = 10_000 + APPLE_KEYS_MS
+  await check()
+  expect(state.asked).toBe(3)
+})
+
+it('sends each code exchange and each revocation, also when two are alike', async () => {
+  const { calls, base } = network()
+  const relayed = appleFetch({ base, relay: RELAY, timeoutMs: 1_000 })
+  for (const path of ['token', 'token', 'revoke', 'revoke']) await relayed(`https://appleid.apple.com/auth/${path}`, { method: 'POST', body: 'same=1' })
+  expect(calls).toHaveLength(4)
 })
 
 // A test spy or an instrumentation library may wrap the global fetch over an installed wrapper.
