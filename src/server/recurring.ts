@@ -5,7 +5,9 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { expenseDocuments, groups, recurringLinks } from '../../db/schema/app'
 import { todayUtc } from '../shared/dates'
+import { inExpenseDateRange } from '../shared/expense-rules'
 import { idOfBytes, randomId } from '../shared/ids'
+import { LIMITS } from '../shared/limits'
 import type { Recurrence } from '../shared/vocabulary'
 import { requireMember, type Principal } from './core/access'
 import { recordExpenseEvent } from './activity'
@@ -40,6 +42,12 @@ type SeriesEvent = { kind: 'delete' } | { kind: 'save'; previous: Frame | null; 
 type Due = { nextExpenseDate: string; anchorDay: number }
 type SeriesChange = { kind: 'keep' } | { kind: 'stop'; id: string } | { kind: 'open'; due: Due } | { kind: 'move'; id: string; due: Due }
 
+function nextDue(data: { from: string; rule: Exclude<Recurrence, 'none'>; anchorDay: number }): Due | null {
+  if (!inExpenseDateRange(data.from)) return null
+  const nextExpenseDate = nextDate(data)
+  return inExpenseDateRange(nextExpenseDate) ? { nextExpenseDate, anchorDay: data.anchorDay } : null
+}
+
 /** A historical occurrence can never restart or stop a series (P-RECUR-23). */
 function planSeries(link: LinkState | null, event: SeriesEvent): SeriesChange {
   if (link?.actedOn) return { kind: 'keep' }
@@ -47,8 +55,8 @@ function planSeries(link: LinkState | null, event: SeriesEvent): SeriesChange {
   const { previous, current } = event
   // Preserve the anchor through a short month unless the date or rule changed (P-RECUR-20).
   if (link && (!previous || (previous.recurrence === current.recurrence && previous.expenseDate === current.expenseDate))) return { kind: 'keep' }
-  const anchorDay = dayOf(current.expenseDate)
-  const due = { anchorDay, nextExpenseDate: nextDate({ from: current.expenseDate, rule: event.current.recurrence, anchorDay }) }
+  const due = nextDue({ from: current.expenseDate, rule: event.current.recurrence, anchorDay: dayOf(current.expenseDate) })
+  if (!due) return link ? { kind: 'stop', id: link.id } : { kind: 'keep' }
   return link ? { kind: 'move', id: link.id, due } : { kind: 'open', due }
 }
 
@@ -88,6 +96,7 @@ async function nextDueLink(tx: Db, data: { today: string; groupId?: string | und
     SELECT l.id, l.group_id, l.current_frame_expense_id, l.next_expense_date::text AS next_expense_date, l.anchor_day
     FROM recurring_links l
     WHERE l.next_expense_created_at IS NULL AND l.next_expense_date <= ${data.today}::date
+      AND l.next_expense_date BETWEEN ${LIMITS.expenseDateMin}::date AND ${LIMITS.expenseDateMax}::date
       AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = l.group_id)
       ${data.groupId ? sql`AND l.group_id = ${data.groupId}` : sql``}
       ${data.skip.size ? sql`AND l.id NOT IN (${textList([...data.skip])})` : sql``}
@@ -132,13 +141,8 @@ async function materialize(tx: Db, data: { link: DueLink; principal: Principal |
   const documents = frame.documents ?? []
   if (documents.length) await tx.insert(expenseDocuments).values(documentRows({ expenseId: id, documents, keep: new Set() }))
   await tx.update(recurringLinks).set({ nextExpenseCreatedAt: new Date() }).where(eq(recurringLinks.id, link.id))
-  await tx.insert(recurringLinks).values({
-    id: randomId(),
-    groupId: link.group_id,
-    currentFrameExpenseId: id,
-    nextExpenseDate: nextDate({ from: date, rule: frame.recurrence, anchorDay: link.anchor_day }),
-    anchorDay: link.anchor_day,
-  })
+  const due = nextDue({ from: date, rule: frame.recurrence, anchorDay: link.anchor_day })
+  if (due) await tx.insert(recurringLinks).values({ id: randomId(), groupId: link.group_id, currentFrameExpenseId: id, ...due })
   const [stored] = await loadExpenses(tx, { ids: [id], parts: { documents: true } })
   const [group] = await tx.select().from(groups).where(eq(groups.id, link.group_id))
   if (!stored || !group) throw new Error(`Recurring occurrence ${id} was not stored`)

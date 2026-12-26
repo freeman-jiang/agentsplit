@@ -59,7 +59,7 @@ struct PaymentEditor: View {
 
     /// The checked payment: its payload, or its problem and the amount field's problem as typed.
     private var checked: Bridge.Calls.Payment.Output {
-        let saved = opened.map { Bridge.Calls.Payment.Input.Saved(title: $0.expense.title, vendor: $0.expense.vendor, categoryId: $0.expense.categoryId, recurrence: $0.expense.recurrence) }
+        let saved = opened.map { Bridge.Calls.Payment.Input.Saved(title: $0.expense.title, vendor: $0.expense.vendor, categoryId: $0.expense.categoryId, recurrence: $0.expense.recurrence, expenseDate: $0.expense.expenseDate) }
         // The form has no receipt controls, so a receipt deleted for good drops out here; the server refuses to keep it.
         let documents = opened?.documents.filter { $0.deleted == nil }.map(\.form) ?? []
         return Ledger.must(Bridge.Calls.Payment.self, .init(

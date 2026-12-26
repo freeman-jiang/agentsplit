@@ -19,6 +19,7 @@ export type FormState = {
   readonly notes: string
   readonly categoryId: number
   readonly expenseDate: string
+  readonly savedExpenseDate: string | null
   readonly currency: CurrencyCode
   readonly amount: string
   /** One payer, or several with an amount each. */
@@ -242,7 +243,7 @@ export function check(state: FormState, order: readonly string[], separator: str
   const fields = entryIssues(state, order, separator)
   const draft = toDraft(state, order)
   const participantIds = new Set(order)
-  const result = validateExpense({ draft, participantIds })
+  const result = validateExpense({ draft, participantIds, savedExpenseDate: state.savedExpenseDate })
   const issues = [...fields, ...(result.ok ? [] : result.issues.filter((i) => !covered(i, fields)))]
   if (fields.length) return { draft, resolved: null, issues, preview: null }
   const resolved = result.ok ? result.value : null
@@ -384,6 +385,7 @@ export function stateFromExpense(data: { expense: SavedExpense; documents: reado
     notes: expense.notes,
     categoryId: expense.categoryId,
     expenseDate: expense.expenseDate,
+    savedExpenseDate: expense.expenseDate,
     currency: expense.currency,
     amount: expense.amount,
     payerMode: expense.payers.length === 1 ? 'one' : 'several',
@@ -422,6 +424,7 @@ export function newExpenseState(data: { groupId: string | null; participants: re
     categoryId: prefill.categoryId ?? CATEGORY.general,
     // Today where the viewer is, as the payment form and the list's headings count it.
     expenseDate: prefill.date ?? localDate(),
+    savedExpenseDate: null,
     currency: prefill.currencyCode ?? data.defaultCurrency,
     amount: prefill.amount ?? '',
     payerMode: 'one',

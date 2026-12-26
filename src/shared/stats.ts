@@ -5,6 +5,7 @@
 // (docs/history/v2/DECISIONS.md, P-STATS-36). No Effect import: the client uses regroupMonthly.
 import type { CurrencyCode } from './currencies'
 import { titleWithVendor, type Category } from './history'
+import { LIMITS } from './limits'
 import { formatMinor, minor, minorOrNull, sumMinor, type DecimalString, type Minor } from './minor'
 import { RECURRING_PERIODS, type ExpenseKind, type Recurrence, type RecurringPeriod } from './vocabulary'
 
@@ -108,10 +109,8 @@ export function byCategory(expenses: readonly StatsExpense[]) {
 // ---------- months ----------
 
 const monthOf = (date: string) => date.slice(0, 7)
-const nextMonth = (key: string) => {
-  const [y = 0, m = 1] = key.split('-').map(Number)
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
-}
+const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5)) - 1
+const monthKey = (index: number) => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`
 
 /**
  * The months both charts show: from the From date (else the first expense
@@ -126,9 +125,11 @@ export function statsMonths(data: { expenses: readonly StatsExpense[]; range: Da
   const start = data.range.from ? monthOf(data.range.from) : first
   const current = monthOf(data.today)
   const end = data.range.to ? monthOf(data.range.to) : last > current ? last : current
-  const months: string[] = []
-  for (let key = start; key <= end; key = nextMonth(key)) months.push(key)
-  return months
+  const firstIndex = monthIndex(start)
+  const length = monthIndex(end) - firstIndex + 1
+  // A filter or an old expense can span centuries. Keep every expense, but skip the empty months.
+  if (length > LIMITS.statsMonths) return [...new Set(keys)]
+  return Array.from({ length }, (_, i) => monthKey(firstIndex + i))
 }
 
 export function overTime(data: { expenses: readonly StatsExpense[]; months: readonly string[] }) {

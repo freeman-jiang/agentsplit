@@ -62,6 +62,8 @@ type MoneyCheck = { readonly ok: true; readonly value: ResolvedMoney } | { reado
 /** The problem of a category that does not exist; the server also gives it for an ID that no category has. */
 export const UNKNOWN_CATEGORY = 'Unknown category'
 
+export const inExpenseDateRange = (date: string) => date >= LIMITS.expenseDateMin && date <= LIMITS.expenseDateMax
+
 /**
  * Checks a draft against the rules and the group's participants, and resolves
  * every amount into minor units. Returns every issue it finds, not only the first.
@@ -69,6 +71,8 @@ export const UNKNOWN_CATEGORY = 'Unknown category'
 export function validateExpense(data: {
   draft: ExpenseDraft
   participantIds: ReadonlySet<string>
+  /** An edit may keep a date saved before the date limits applied. Null for a create. */
+  savedExpenseDate: string | null
 }): ExpenseCheck {
   const { draft } = data
   const issues: ExpenseIssue[] = []
@@ -83,6 +87,8 @@ export function validateExpense(data: {
   if (draft.notes.length > LIMITS.notesMax) issue('notes', `Enter at most ${numberText(LIMITS.notesMax)} characters.`)
   if (!Number.isInteger(draft.categoryId) || draft.categoryId < 0) issue('categoryId', UNKNOWN_CATEGORY)
   if (!isCalendarDate(draft.expenseDate)) issue('expenseDate', 'Use a real calendar date, YYYY-MM-DD')
+  else if (draft.expenseDate !== data.savedExpenseDate && !inExpenseDateRange(draft.expenseDate))
+    issue('expenseDate', `Use a date from ${LIMITS.expenseDateMin} to ${LIMITS.expenseDateMax}.`)
 
   const money = checkMoney({ money: draft, participantIds: data.participantIds })
   if (!money.ok || issues.length) return { ok: false, issues: [...issues, ...(money.ok ? [] : money.issues)] }

@@ -3343,6 +3343,7 @@ enum Limits {
     static let receiptPage = 20
     static let directoryPage = 100
     static let historyPageMax = 200
+    static let statsMonths = 1200
     static let agentExpensePage = 10
     static let agentActivityPage = 5
     static let agentReceiptPage = 50
@@ -3595,6 +3596,7 @@ enum Bridge {
         var notes: String
         var categoryId: Double
         var expenseDate: String
+        var savedExpenseDate: String? = nil
         var currency: Api.CurrencyCode
         var amount: String
         var payerMode: Bridge.FormState.PayerMode
@@ -3607,7 +3609,7 @@ enum Bridge {
         var recurrence: Api.Recurrence
         var documents: [Bridge.FormDocument]
         var saveDefault: Bool
-        private enum CodingKeys: String, CodingKey { case kind = "kind"; case title = "title"; case vendor = "vendor"; case notes = "notes"; case categoryId = "categoryId"; case expenseDate = "expenseDate"; case currency = "currency"; case amount = "amount"; case payerMode = "payerMode"; case payer = "payer"; case payerAmounts = "payerAmounts"; case splitMode = "splitMode"; case selected = "selected"; case weights = "weights"; case edits = "edits"; case recurrence = "recurrence"; case documents = "documents"; case saveDefault = "saveDefault" }
+        private enum CodingKeys: String, CodingKey { case kind = "kind"; case title = "title"; case vendor = "vendor"; case notes = "notes"; case categoryId = "categoryId"; case expenseDate = "expenseDate"; case savedExpenseDate = "savedExpenseDate"; case currency = "currency"; case amount = "amount"; case payerMode = "payerMode"; case payer = "payer"; case payerAmounts = "payerAmounts"; case splitMode = "splitMode"; case selected = "selected"; case weights = "weights"; case edits = "edits"; case recurrence = "recurrence"; case documents = "documents"; case saveDefault = "saveDefault" }
         func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(kind, forKey: .kind)
@@ -3616,6 +3618,7 @@ enum Bridge {
             try container.encode(notes, forKey: .notes)
             try container.encode(categoryId, forKey: .categoryId)
             try container.encode(expenseDate, forKey: .expenseDate)
+            try container.encode(savedExpenseDate, forKey: .savedExpenseDate)
             try container.encode(currency, forKey: .currency)
             try container.encode(amount, forKey: .amount)
             try container.encode(payerMode, forKey: .payerMode)
@@ -4042,13 +4045,15 @@ enum Bridge {
                     var vendor: String? = nil
                     var categoryId: Double
                     var recurrence: Api.Recurrence
-                    private enum CodingKeys: String, CodingKey { case title = "title"; case vendor = "vendor"; case categoryId = "categoryId"; case recurrence = "recurrence" }
+                    var expenseDate: String
+                    private enum CodingKeys: String, CodingKey { case title = "title"; case vendor = "vendor"; case categoryId = "categoryId"; case recurrence = "recurrence"; case expenseDate = "expenseDate" }
                     func encode(to encoder: any Encoder) throws {
                         var container = encoder.container(keyedBy: CodingKeys.self)
                         try container.encode(title, forKey: .title)
                         try container.encode(vendor, forKey: .vendor)
                         try container.encode(categoryId, forKey: .categoryId)
                         try container.encode(recurrence, forKey: .recurrence)
+                        try container.encode(expenseDate, forKey: .expenseDate)
                     }
                 }
             }

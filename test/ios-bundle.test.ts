@@ -7,6 +7,7 @@ import { expect, it } from 'vitest'
 import { APPLE_MANUAL_REVOKE } from '../src/shared/account'
 import { formatDay, formatMoment, formatMonth } from '../src/client/dates'
 import { UPDATE_RECOMMENDED, UPDATE_REQUIRED } from '../src/shared/clients'
+import { draft } from './kit/drafts'
 
 async function bundle() {
   const context: { localStorage: object; AgentSplit?: { call: (name: string, argument: string) => string } } = {
@@ -64,6 +65,19 @@ it('opens only a payment with one sender and one recipient in the payment form',
   expect(call('simplePayment', { kind: 'payment', payers: one, shares: one })).toBe(true)
   expect(call('simplePayment', { kind: 'payment', payers: one, shares: two })).toBe(false)
   expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
+})
+
+it('keeps a saved date outside the entry range only while the date has not changed', async () => {
+  const call = await bundle()
+  const common = { people, documents: [], separator: '.' }
+  const expense = draft({ payer: 'a', people: ['b'], expenseDate: '9999-12-31' })
+  const state = call('fromExpense', { expense, people, documents: [] })
+  const changed = call('edit', { state, people, edit: { type: 'fields', fields: { expenseDate: '9999-12-30' } } })
+  expect(call('evaluate', { ...common, state, viewer: 'a' })).toMatchObject({ issues: [], input: { expenseDate: expense.expenseDate } })
+  expect(call('evaluate', { ...common, state: changed, viewer: 'a' })).toMatchObject({ issues: [{ field: 'expenseDate' }], input: null })
+  const fields = { from: 'a', to: 'b', amount: '10', currency: 'USD', date: expense.expenseDate, note: '' }
+  expect(call('payment', { ...common, fields, saved: expense })).toMatchObject({ input: { expenseDate: expense.expenseDate } })
+  expect(call('payment', { ...common, fields, saved: null })).toMatchObject({ input: null, message: expect.stringContaining('1900-01-01 to 2100-12-31') })
 })
 
 it('keeps the settings revision and the texts that the web uses', async () => {

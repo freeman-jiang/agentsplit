@@ -8,8 +8,8 @@ import { checkEntry } from './number-entry'
 /** What the payment form asks for. */
 export type PaymentFields = { readonly from: string; readonly to: string; readonly amount: string; readonly currency: CurrencyCode; readonly date: string; readonly note: string }
 
-/** The saved fields that the form does not show, which an edit keeps. */
-export type SavedPayment = { readonly title: string; readonly vendor: string | null; readonly categoryId: number; readonly recurrence: Recurrence }
+/** The fields that an edit keeps, and the original date for validation. */
+export type SavedPayment = { readonly title: string; readonly vendor: string | null; readonly categoryId: number; readonly recurrence: Recurrence; readonly expenseDate: string }
 
 /** A payment the form can edit: one sender and one recipient (P-BAL-89). Any other entry opens in the expense form. */
 export const isSimplePayment = (expense: { readonly kind: ExpenseKind; readonly payers: readonly object[]; readonly shares: readonly object[] }) =>
@@ -51,7 +51,7 @@ export function paymentDraft(data: {
     shares: [{ participantId: to, weight: '1' }],
     recurrence: data.saved?.recurrence ?? 'none',
   }
-  const checked = validateExpense({ draft, participantIds: data.participantIds })
+  const checked = validateExpense({ draft, participantIds: data.participantIds, savedExpenseDate: data.saved?.expenseDate ?? null })
   if (!checked.ok) return { ok: false, message: checked.issues.map((i) => i.message).join(' '), amount: null }
   return { ok: true, draft, resolved: checked.value }
 }

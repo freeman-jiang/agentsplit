@@ -40,6 +40,9 @@ export const LIMITS = {
   titleMax: 200,
   vendorMax: 100,
   notesMax: 5_000,
+  /** Inclusive dates for new expenses, payments and changes of date. */
+  expenseDateMin: '1900-01-01',
+  expenseDateMax: '2100-12-31',
   /** The largest absolute amount, in major units of any currency. */
   amountMax: 10_000_000,
   /** The longest decimal text of an amount or a share. */
@@ -86,6 +89,8 @@ export const LIMITS = {
   directoryPage: 100,
   /** The most saved expenses that one historical list request reads. */
   historyPageMax: 200,
+  /** Longer chart ranges show only months with spending. */
+  statsMonths: 1_200,
   // The current app's MCP page sizes, when an agent gives no limit.
   agentExpensePage: 10,
   agentActivityPage: 5,

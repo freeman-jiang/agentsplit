@@ -314,6 +314,28 @@ describe('payments and balances', () => {
 })
 
 describe('recurring expenses', () => {
+  it('creates the last allowed day and never schedules or copies a later one', async () => {
+    const h = await household()
+    const expense = h.expense({ expenseDate: '2100-12-30', recurrence: 'daily' })
+    await h.create({ expenseId: nextExpense(), expense })
+    expect(await h.run('2101-01-01')).toHaveLength(1)
+    expect((await h.search('Groceries')).map((e) => e.expenseDate)).toEqual(['2100-12-31', '2100-12-30'])
+    const expenseId = nextExpense()
+    await h.create({ expenseId, expense: { ...expense, expenseDate: '2100-12-31' } })
+    expect(await tx((db) => listRecurring(db, { principal: alice, groupId: h.groupId }))).toEqual([])
+    // A link saved before the date rule took effect.
+    await tx((db) => db.insert(recurringLinks).values({ id: nextExpense(), groupId: h.groupId, currentFrameExpenseId: expenseId, nextExpenseDate: '2101-01-01', anchorDay: 31 }))
+    expect(await h.run('2101-01-01')).toEqual([])
+  })
+
+  it('bounds a run even for a daily series from the first allowed day', async () => {
+    const h = await household()
+    await h.create({ expenseId: nextExpense(), expense: h.expense({ expenseDate: '1900-01-01', recurrence: 'daily' }) })
+    expect(await h.run('2026-05-01')).toHaveLength(50)
+    const series = await tx((db) => listRecurring(db, { principal: alice, groupId: h.groupId }))
+    expect(series.map((s) => s.nextDate)).toEqual(['1900-02-21'])
+  })
+
   it('matches the month-end model across edits, stale stops, reruns and deletion', async () => {
     const h = await household()
     const january = nextExpense()

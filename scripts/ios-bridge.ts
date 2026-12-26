@@ -34,6 +34,7 @@ export const FormState = Schema.Struct({
   notes: Schema.String,
   categoryId: Schema.Number,
   expenseDate: Schema.String,
+  savedExpenseDate: Schema.NullOr(Schema.String),
   currency: CurrencyCodeSchema,
   amount: Schema.String,
   payerMode: Schema.Literals(['one', 'several']),
@@ -138,7 +139,7 @@ export const BRIDGE = {
   payment: call(
     Schema.Struct({
       fields: Schema.Struct({ from: Schema.String, to: Schema.String, amount: Schema.String, currency: CurrencyCodeSchema, date: Schema.String, note: Schema.String }),
-      saved: Schema.NullOr(Schema.Struct({ title: Schema.String, vendor: Schema.NullOr(Schema.String), categoryId: Schema.Number, recurrence: Recurrence })),
+      saved: Schema.NullOr(Schema.Struct({ title: Schema.String, vendor: Schema.NullOr(Schema.String), categoryId: Schema.Number, recurrence: Recurrence, expenseDate: Schema.String })),
       people: People,
       documents: Schema.Array(FormDocument),
       separator: Separator,

@@ -136,8 +136,11 @@ export async function getExpense(db: Db, data: { principal: Principal; groupId: 
 
 // ---------- writes ----------
 
-function resolve(draft: ExpenseDraft, people: readonly { id: string }[]): ResolvedExpense {
-  const result = validateExpense({ draft, participantIds: new Set(people.map((p) => p.id)) })
+type ExpenseCheckInput = { people: WriteContext['people']; draft: ExpenseDraft; saved: ReadExpense | null }
+
+function resolve(data: ExpenseCheckInput): ResolvedExpense {
+  const participantIds = new Set(allowedPeople(data).map((p) => p.id))
+  const result = validateExpense({ draft: data.draft, participantIds, savedExpenseDate: data.saved?.expenseDate ?? null })
   if (!result.ok) {
     const [first] = result.issues
     throw new Invalid({ message: fieldProblemsText(result.issues), ...(first ? { field: first.field } : {}) })
@@ -151,7 +154,7 @@ function resolve(draft: ExpenseDraft, people: readonly { id: string }[]): Resolv
  * expense whose saved version (`saved`) already names them. A draft that
  * names any other deleted person is refused with their name.
  */
-function allowedPeople(data: { people: WriteContext['people']; draft: ExpenseDraft; saved: ReadExpense | null }): WriteContext['people'] {
+function allowedPeople(data: ExpenseCheckInput): WriteContext['people'] {
   if (data.draft.kind === 'payment') return data.people
   const kept = new Set([...(data.saved?.payers ?? []), ...(data.saved?.shares ?? [])].map((p) => p.participantId))
   const named = new Set([...data.draft.payers, ...data.draft.shares].map((p) => p.participantId))
@@ -475,7 +478,7 @@ function planExpense(context: WriteContext, event: Save | Remove): SavePlan | De
   const expenseId = event.expenseId ?? randomId()
   const before = event.op === 'create' ? null : currentExpense(context, event.expectedRevision)
   assertPrivateWrite(privateContext, { expenseId, op: event.op, draft: event.expense })
-  const expense = resolve(event.expense, allowedPeople({ people, draft: event.expense, saved: before }))
+  const expense = resolve({ people, draft: event.expense, saved: before })
   requireCategory(context, expense.categoryId)
   if (!before) return { kind: 'create_expense', before, expenseId, expense, revision: 1 }
   if (unchanged({ before, after: expense, documentsBefore: documentsOf(before), documentsAfter: event.documents ?? undefined }))
