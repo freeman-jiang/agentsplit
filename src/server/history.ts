@@ -147,7 +147,8 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   const current = agent && !historical
     ? sql`(SELECT json_agg(x) FROM (
         SELECT ${expenseColumns()} FROM expenses e
-        WHERE e.group_id = g.id AND e.deleted_at IS NULL AND e.id IN (SELECT expense_id FROM page)
+        WHERE e.group_id = g.id AND e.deleted_at IS NULL
+          AND e.id IN (SELECT expense_id FROM page ORDER BY sequence ${order} LIMIT ${limit})
       ) x)`
     : sql`NULL::json`
   const result = await db.execute<Head & { activities: ActivityRow[]; current_expenses: ExpenseRow[] | null; tombstones: Tombstones }>(sql`
