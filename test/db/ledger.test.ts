@@ -98,21 +98,21 @@ describe('ledger', () => {
     expect(await ids({ from: '2026-10-15' })).toEqual([newer])
   })
 
-  it('pages past an expense ID with characters outside Latin-1 in either order', async () => {
+  it.each(['date', 'updated'] as const)('pages past a deleted expense with an ID outside Latin-1 in %s order', async (sort) => {
     const h = await household()
     const groupId = h.groupId
-    const ids = [`${groupId}-b-食🧾`, `${groupId}-a`]
+    const ids = [`${groupId}-b-食🧾`, `${groupId}-a`] as const
     // One transaction gives both rows the same timestamps. Only the ID separates them.
     await tx(async (db) => {
       for (const expenseId of ids) await createExpense(db, { principal: alice, groupId, expenseId, idempotencyKey: key(), expense: h.expense() })
     })
-    for (const sort of ['date', 'updated'] as const) {
-      const page = (cursor: string | null) => tx((db) => listExpenses(db, { principal: alice, groupId, filter: { sort }, cursor, limit: 1 }))
-      const first = await page(null)
-      const last = await page(first.nextCursor)
-      expect([...first.expenses, ...last.expenses].map((e) => e.id)).toEqual(ids)
-      expect(last.nextCursor).toBeNull()
-    }
+    const page = (cursor: string | null) => tx((db) => listExpenses(db, { principal: alice, groupId, filter: { sort }, cursor, limit: 1 }))
+    const first = await page(null)
+    expect(first.nextCursor).not.toBeNull()
+    await tx((db) => deleteExpense(db, { principal: alice, groupId, expenseId: ids[0], expectedRevision: 1, idempotencyKey: key() }))
+    const last = await page(first.nextCursor)
+    expect([...first.expenses, ...last.expenses].map((e) => e.id)).toEqual(ids)
+    expect(last.nextCursor).toBeNull()
   })
 
   it('deletes by tombstone and keeps balances consistent', async () => {
