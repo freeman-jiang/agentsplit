@@ -49,15 +49,15 @@ function checkBoundary(selection: Boundary & { revision?: number | undefined }) 
  * else the latest activity recorded at or before `asOf`, else the latest one.
  */
 const boundaryCte = (selection: Boundary) => sql`b AS (
-  SELECT a.id, a.sequence, a.time FROM activities a, g
-  WHERE a.group_id = g.id ${
+  SELECT a.id, a.sequence, a.time FROM activities a
+  WHERE a.group_id = (SELECT id FROM g WHERE active) ${
     selection.atActivityId !== undefined
       ? sql`AND a.id = ${selection.atActivityId}`
       : selection.asOf !== undefined
         ? sql`AND ${ms(sql`a.time`)} <= ${selection.asOf}::timestamptz`
         : sql``
   }
-  ORDER BY a.sequence DESC LIMIT 1
+  ORDER BY a.sequence DESC NULLS LAST LIMIT 1
 )`
 /** Events inside the boundary: at or before its sequence, and at or before `asOf` when given. */
 const withinBoundary = (selection: Boundary, alias: SQL) =>
@@ -134,8 +134,9 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   const cursor = data.cursor ?? 0
   const { limit } = data
   const historical = data.asOf !== undefined || data.atActivityId !== undefined
-  const order = data.order === 'asc' ? sql`ASC` : sql`DESC`
-  const where: SQL[] = [sql`a.group_id = g.id`, withinBoundary(data, sql`a`)]
+  // Match the group and sequence index in both directions, as for the boundary.
+  const order = data.order === 'asc' ? sql`ASC NULLS FIRST` : sql`DESC NULLS LAST`
+  const where: SQL[] = [sql`a.group_id = (SELECT id FROM g WHERE active)`, withinBoundary(data, sql`a`)]
   if (data.expenseId !== undefined) where.push(sql`a.expense_id = ${data.expenseId}`)
   if (data.type !== undefined) where.push(sql`a.type = ${data.type}`)
   if (data.from) where.push(sql`a.time >= (${data.from}::date)::timestamp AT TIME ZONE 'UTC'`)
@@ -154,7 +155,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   const result = await db.execute<Head & { activities: ActivityRow[]; current_expenses: ExpenseRow[] | null; tombstones: Tombstones }>(sql`
     WITH ${memberCte(data)}, ${boundaryCte(data)},
     page AS (
-      SELECT a.* FROM activities a, g WHERE ${sql.join(where, sql` AND `)}
+      SELECT a.* FROM activities a WHERE ${sql.join(where, sql` AND `)}
       ORDER BY a.sequence ${order} OFFSET ${cursor} LIMIT ${limit + 1}
     )
     SELECT g.active, g.id AS group_id,
@@ -163,14 +164,14 @@ export async function listActivities(db: Db, data: { principal: Principal; group
         SELECT json_agg(json_build_object(
           'id', p.id, 'time', ${iso(sql`p.time`)}, 'type', p.type, 'participantId', p.participant_id,
           'expenseId', p.expense_id, 'expenseRevision', p.expense_revision, 'data', p.data, 'saved', ${savedTitle(sql`p`)}, 'source', ${activitySource(sql`p`)},
-          'actorName', coalesce(${recordedActorName(sql`p`)}, who.name), 'actorDeleted', ${actorDeleted(sql`p`)}, 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
+          'actorName', coalesce(${recordedActorName(sql`p`)}, (SELECT name FROM participants WHERE id = p.participant_id AND group_id = p.group_id)),
+          'actorDeleted', ${actorDeleted(sql`p`)}, 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
           'agent', p.agent_key_id IS NOT NULL OR ${activitySource(sql`p`)} = 'agent',
           'snapshot', p.snapshot, 'previous', prev.snapshot,
           'live', ${historical || agent ? sql`NULL` : sql`(SELECT json_build_object('kind', e.kind) FROM expenses e WHERE e.id = p.expense_id AND e.group_id = p.group_id AND e.deleted_at IS NULL)`}
         ) ORDER BY p.sequence ${order})
         FROM page p
         LEFT JOIN activities prev ON prev.group_id = p.group_id AND prev.expense_id = p.expense_id AND prev.expense_revision = p.expense_revision - 1
-        LEFT JOIN participants who ON who.id = p.participant_id AND who.group_id = p.group_id
       ), '[]') AS activities,
       ${current} AS current_expenses,
       ${tombstonesJson(sql`g.id`)} AS tombstones,
