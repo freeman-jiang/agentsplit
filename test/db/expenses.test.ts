@@ -196,6 +196,11 @@ describe('expense writes', () => {
     expect(await conversion()).toBe('CAD')
     await home.update({ expenseId, expectedRevision: 1, expense: home.expense({ title: 'Renamed', vendor: null, amount: '60.00' }) })
     expect(await conversion()).toBeNull()
+    const saved = async (revision: number) => (await tx((db) => getSavedExpense(db, { principal: alice, groupId, expenseId, revision }))).expense
+    const original = { originalAmount: '120.00', originalCurrency: 'CAD', conversionRate: '0.75' }
+    expect(await saved(0)).toMatchObject(original)
+    expect(await saved(1)).toMatchObject(original)
+    expect(await saved(2)).toMatchObject({ originalAmount: null, originalCurrency: null, conversionRate: null })
   })
 
   it('names who added and who last edited an expense', async () => {
