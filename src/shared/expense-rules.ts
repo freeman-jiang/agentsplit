@@ -41,7 +41,9 @@ function sumMessage(data: { what: 'amounts' | 'payments'; sum: Minor; amount: Mi
   const { sum, amount, currency } = data
   const difference = minor(sum > amount ? sum - amount : amount - sum)
   const text = (value: Minor) => formatMinor({ amount: value, currency })
-  return `The ${data.what} add up to ${text(sum)}, ${text(difference)} ${sum > amount ? 'more' : 'less'} than the expense amount (${text(amount)}).`
+  // A refund's size grows as its signed amount falls, so "more" and "less" would contradict the form's hint.
+  const relation = amount < 0n ? (sum > amount ? 'short of' : 'over') : sum > amount ? 'more than' : 'less than'
+  return `The ${data.what} add up to ${text(sum)}, ${text(difference)} ${relation} the expense amount (${text(amount)}).`
 }
 
 function percentMessage(total: { units: bigint; scale: number }) {

@@ -30,7 +30,7 @@ function Information() {
         <CardDescription className="mr-12">Notes for everyone in the group.</CardDescription>
       </CardHeader>
       <CardContent className="prose prose-sm max-w-full whitespace-break-spaces sm:prose-base">
-        {g.information ? <p className="text-foreground">{g.information}</p> : <p className="text-sm text-muted-foreground">No information yet.</p>}
+        {g.information ? <p className="break-words text-foreground">{g.information}</p> : <p className="text-sm text-muted-foreground">No information yet.</p>}
       </CardContent>
     </Card>
   )

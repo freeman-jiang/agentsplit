@@ -8,8 +8,8 @@ import { attributionLine, expenseRowFigures } from '../src/client/components/exp
 import { isZero, magnitude, netLabel, netTone, totalBalanceNotes } from '../src/client/components/balance/net'
 import { amountInput, autoAmounts, check, editForm, isIncome, keypads, newExpenseState, payerRemainderText, saveSplitDefaults, signControls, stateFromExpense, toInput, type FormState } from '../src/client/components/expense-form-state'
 import { money } from '../src/client/components/money'
-import { checkEntry, entryText, keypad } from '../src/client/components/number-entry'
-import { isSimplePayment, paymentDraft } from '../src/client/components/payment-draft'
+import { entryText, keypad } from '../src/client/components/number-entry'
+import { isSimplePayment, paymentAmount, paymentDraft } from '../src/client/components/payment-draft'
 import { deleteConsequences, personLabel, selectable } from '../src/client/components/people'
 import { alreadySavedText, describeError, UNCONFIRMED } from '../src/client/errors'
 import { afterPeopleSaved, reopensAfterSave } from '../src/client/routes/$group/-settings-revision'
@@ -74,7 +74,7 @@ const calls: BridgeCalls = {
   payment: (data) => {
     const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)), separator: data.separator })
     const { currency } = data.fields
-    const entry = checkEntry({ text: data.fields.amount, kind: 'payment', currency, separator: data.separator })
+    const entry = paymentAmount(data)
     const shared = { keypad: keypad({ kind: 'payment', currency }), amountText: entry.ok ? entry.text : null }
     return checked.ok
       ? { input: toInput({ draft: checked.draft, resolved: checked.resolved, documents: data.documents }), message: null, amount: null, ...shared }

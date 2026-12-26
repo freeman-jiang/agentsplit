@@ -139,7 +139,7 @@ export const BRIDGE = {
   payment: call(
     Schema.Struct({
       fields: Schema.Struct({ from: Schema.String, to: Schema.String, amount: Schema.String, currency: CurrencyCodeSchema, date: Schema.String, note: Schema.String }),
-      saved: Schema.NullOr(Schema.Struct({ title: Schema.String, vendor: Schema.NullOr(Schema.String), categoryId: Schema.Number, recurrence: Recurrence, expenseDate: Schema.String })),
+      saved: Schema.NullOr(Schema.Struct({ title: Schema.String, vendor: Schema.NullOr(Schema.String), categoryId: Schema.Number, recurrence: Recurrence, expenseDate: Schema.String, amount: Schema.String })),
       people: People,
       documents: Schema.Array(FormDocument),
       separator: Separator,

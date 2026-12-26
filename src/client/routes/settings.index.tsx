@@ -63,7 +63,7 @@ function Settings() {
 function Profile(props: { name: string; email: string }) {
   return (
     <section className="space-y-3">
-      {props.name.trim() && <h2 className="text-lg font-medium">{props.name}</h2>}
+      {props.name.trim() && <h2 className="text-lg font-medium break-words">{props.name}</h2>}
       <p className="break-words text-muted-foreground">{props.email} · Verified</p>
       <NameForm name={props.name} inputId="account-display-name" />
       <Button variant="outline" onClick={() => void signOut().catch((cause: unknown) => toast.error(describeError(cause).message))}>

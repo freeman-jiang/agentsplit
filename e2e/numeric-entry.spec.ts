@@ -1,5 +1,26 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { seedHousehold } from './fixtures'
+import { addExpense, draft, seedHousehold } from './fixtures'
+
+test('editing the note on a saved negative payment keeps its signed amount', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  const id = `${h.groupId}-payment`
+  await addExpense(h, id, {
+    ...draft(h, { title: 'Payment', amount: '-12.34', date: '2026-11-02' }),
+    kind: 'payment',
+    shares: [{ participantId: h.people[1]!.id, weight: '1' }],
+  })
+  const edit = `/${h.slug}/payments/${id}/edit`
+  await page.goto(edit)
+  await page.locator('#note').fill('Returned deposit')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(page).toHaveURL(new RegExp(`/${h.slug}/payments$`))
+  await page.goto(edit)
+  await expect(page.locator('#note')).toHaveValue('Returned deposit')
+  await expect(page.locator('#amount')).toHaveValue('-12.34')
+  await expect(page.locator('form')).toContainText('pays Bob Example −$12.34')
+})
 
 test('starting with the sign button keeps the refund negative when the amount gains focus', async ({ page, context, baseURL }) => {
   const h = await seedHousehold(context, baseURL ?? '')
@@ -106,6 +127,10 @@ test.describe('comma decimal keypad', () => {
     await expect(page.getByTestId('share-preview')).toHaveText(['−$4.10', '−$4.10', '−$4.10'])
     await page.getByRole('button', { name: 'Several people paid' }).click()
     const payers = page.locator('input[id^="payer-"]')
+    await payers.nth(0).fill('-11,30')
+    await expect(page.getByText('Left to assign: $1.00')).toBeVisible()
+    await payers.nth(0).fill('-13,30')
+    await expect(page.getByText('Assigned $1.00 more than the amount')).toBeVisible()
     await payers.nth(0).fill('-10,00')
     await invalid({ field: payers.nth(1), value: '2,30' })
     await payers.nth(1).fill('-2,30')
