@@ -2,7 +2,7 @@
 // and the SQL that reads who did what. Activities are append-only, so the
 // readers also understand every format the current app and earlier v2 wrote.
 import { sql, type SQL } from 'drizzle-orm'
-import { activities } from '../../db/schema/app'
+import type { activities } from '../../db/schema/app'
 import type { CurrencyCode } from '../shared/currencies'
 import { DELETED_PERSON } from '../shared/account'
 import { participantNameOf } from '../shared/groups'
@@ -11,7 +11,7 @@ import type { V2ExpenseSnapshot, V2GroupSnapshot } from '../shared/snapshots'
 import type { ActivityType, ExpenseKind, Recurrence, Role, SplitMode } from '../shared/vocabulary'
 import { randomId } from '../shared/ids'
 import type { Principal } from './core/access'
-import type { Db } from './core/db'
+import { ADVISORY_LOCKS, BusyAdvisoryLock, type Db } from './core/db'
 import { accountName } from './people'
 import { iso } from './sql'
 
@@ -377,6 +377,32 @@ export function groupSnapshot(data: {
 
 // ---------- writers ----------
 
+type ActivityInput = Omit<typeof activities.$inferInsert, 'sequence' | 'time' | 'id'> & ReturnType<typeof actorColumns>
+
+/**
+ * Lock the group before PostgreSQL assigns sequence and time. A late commit
+ * cannot then change balances at an activity that a reader has already seen.
+ * Retry instead of waiting with locks on rows another writer may still need,
+ * for example when it creates several recurring expenses in one transaction.
+ */
+async function appendActivity(tx: Db, row: ActivityInput) {
+  const key = sql`${ADVISORY_LOCKS.groupActivity}, hashtext(${row.groupId})`
+  const result = await tx.execute<{ acquired: boolean }>(sql`
+    WITH gate AS (
+      SELECT pg_try_advisory_xact_lock(${key}) AS acquired
+    ), recorded AS (
+      INSERT INTO activities (id, group_id, type, expense_id, expense_revision, participant_id, group_revision,
+        data, snapshot, source, actor_name, actor_user_id, agent_key_id)
+      SELECT ${randomId()}, ${row.groupId}, ${row.type}, ${row.expenseId ?? null}, ${row.expenseRevision ?? null},
+        ${row.participantId ?? null}, ${row.groupRevision ?? null}, ${row.data ?? null}, ${row.snapshot == null ? null : JSON.stringify(row.snapshot)}::jsonb,
+        ${row.source}, ${row.actorName}, ${row.actorUserId}, ${row.agentKeyId}
+      FROM gate WHERE acquired
+      ${row.expenseRevision === 0 ? sql`ON CONFLICT DO NOTHING` : sql``}
+    )
+    SELECT acquired FROM gate`)
+  if (!result.rows[0]?.acquired) throw new BusyAdvisoryLock(key)
+}
+
 /**
  * Records one expense event in the write's transaction: its text, and for a
  * create or update the snapshot of the revision. `principal` null is the
@@ -393,8 +419,7 @@ export async function recordExpenseEvent(
     snapshot: { group: SnapshotGroup; names: ReadonlyMap<string, string> } | null
   },
 ) {
-  const insert = tx.insert(activities).values({
-    id: randomId(),
+  await appendActivity(tx, {
     groupId: data.expense.groupId,
     type: data.type,
     expenseId: data.expense.id,
@@ -404,7 +429,6 @@ export async function recordExpenseEvent(
     snapshot: data.snapshot ? expenseSnapshot({ group: data.snapshot.group, expense: data.expense, names: data.snapshot.names }) : null,
     ...actorColumns(data.principal),
   })
-  await (data.revision === 0 ? insert.onConflictDoNothing() : insert)
 }
 
 /** Records one group event: a create, a settings change with its snapshot, or an access change with its text. */
@@ -420,8 +444,7 @@ export async function recordGroupEvent(
     snapshot?: ReturnType<typeof groupSnapshot>
   },
 ) {
-  await tx.insert(activities).values({
-    id: randomId(),
+  await appendActivity(tx, {
     groupId: data.groupId,
     type: data.type,
     data: data.data ?? null,
