@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { seedHousehold } from './fixtures'
+import { addExpense, draft, seedHousehold } from './fixtures'
 
 /** Opens the private expense form for the signed-in owner and one invited guest. */
 async function startPrivateExpense(page: Page) {
@@ -67,6 +67,69 @@ test('an ungrouped expense uses the full expense form with the private options, 
   await page.getByRole('button', { name: 'Record payment' }).click()
   await expect(page).toHaveURL(editUrl)
   await expect(page.getByRole('region', { name: 'Payments for this expense' })).toContainText('Settled in USD.')
+})
+
+for (const { form, read } of [
+  { form: 'expense', read: 'expenses.context' },
+  { form: 'expense', read: 'expenses.detail' },
+  { form: 'repayment', read: 'expenses.context' },
+]) {
+  test(`a private ${form} keeps its draft when a refresh of ${read} fails`, async ({ page, context, baseURL }) => {
+    await seedHousehold(context, baseURL ?? '')
+    await startPrivateExpense(page)
+    await page.getByRole('button', { name: 'Add expense' }).click()
+    await page.getByRole('link', { name: 'View expense' }).click()
+    await expect(page.getByLabel('Description')).toHaveValue('Concert tickets')
+    if (form === 'repayment') await page.locator('a[href*="amount="]', { hasText: 'Record payment' }).click()
+    const field = page.getByLabel(form === 'repayment' ? 'Note (optional)' : 'Description')
+    await field.fill('Keep this draft')
+
+    await page.route('**/api/rpc', (route) =>
+      route.request().postData()?.includes(`"${read}"`) ? route.fulfill({ status: 503, body: 'offline' }) : route.continue(),
+    )
+    // A focus event during the initial read shares its response. Wait for a new read.
+    await expect.poll(async () => {
+      const failed = page.waitForResponse((r) => r.status() === 503 && !!r.request().postData()?.includes(`"${read}"`), { timeout: 500 })
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+      return failed.then(() => true, () => false)
+    }).toBe(true)
+    await expect(page.getByRole('alert').first()).toContainText('The server did not answer.')
+    await expect(field).toHaveValue('Keep this draft')
+    await page.unroute('**/api/rpc')
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(field).toHaveValue('Keep this draft')
+  })
+}
+
+test('a missing expense stays closed through a failed refresh until a read succeeds', async ({ page, context, baseURL }) => {
+  const group = await seedHousehold(context, baseURL ?? '')
+  const id = `${group.groupId}-desk`
+  await addExpense(group, id, draft(group, { title: 'Desk', amount: '80.00', date: '2026-11-03' }))
+  await page.goto(`/expenses/${id}`)
+  const title = page.getByLabel('Description')
+  await expect(title).toHaveValue('Desk')
+
+  // Get the server's response for a missing entry. The next refresh loses its connection.
+  let offline = false
+  await page.route('**/api/rpc', async (route) => {
+    const body = route.request().postData()
+    if (!body?.includes('"expenses.context"')) return route.continue()
+    if (offline) return route.fulfill({ status: 503, body: 'offline' })
+    const response = await route.fetch({ postData: body.replaceAll(id, `${id}-missing`) })
+    await route.fulfill({ response })
+  })
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await refresh()
+  await expect(page.getByRole('alert')).toContainText('Expense not found')
+  await expect(title).toHaveCount(0)
+  offline = true
+  await refresh()
+  await expect(page.getByRole('alert')).toContainText('The server did not answer.')
+  await expect(title).toHaveCount(0)
+  await page.unroute('**/api/rpc')
+  await refresh()
+  await expect(title).toHaveValue('Desk')
 })
 
 test('a private create whose response is lost opens the saved expense instead of failing (P-UNGROUP-19)', async ({ page, context, baseURL }) => {

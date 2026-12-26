@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { RepaymentSettlements } from '~/client/components/balance/settlements'
 import { useOpenedEntry, usePageTarget } from '~/client/components/entry-write'
@@ -17,7 +17,7 @@ import { afterWrite } from '~/client/queries/keys'
 import { rpc } from '~/client/rpc'
 import { Button } from '~/client/ui/button'
 import type { ExpenseContext, ExpenseDetail, Reference } from '~/shared/api'
-import { InvitationLink, PrivateContextHeader } from '../-private-context'
+import { InvitationLink, PrivateContextHeader, useExpenseRead } from '../-private-context'
 import { deletedIds, labelsOf } from '~/client/components/people'
 
 export const Route = createFileRoute('/expenses/$expenseId/')({
@@ -36,31 +36,24 @@ type Context = typeof ExpenseContext.Type
 
 function ExpensePage() {
   const { expenseId } = Route.useParams()
-  const context = useQuery(expenseContextQuery(expenseId))
-  if (context.error) return <p role="alert">{describeError(context.error).message}</p>
-  if (!context.data) return <p role="status">Loading expense…</p>
-  return <Workspace key={expenseId} data={context.data} />
+  const context = useExpenseRead(useQuery(expenseContextQuery(expenseId)))
+  if (!context.data) return context.status
+  return <Workspace key={expenseId} data={context.data} contextStatus={context.status} />
 }
 
 /** Where a saved or cancelled form returns: the original private expense, or the dashboard. */
 const backTo = (data: Context) =>
   data.context && data.context.expenseId !== data.expense.id ? ({ to: '/expenses/$expenseId', params: { expenseId: data.context.expenseId } } as const) : ({ to: '/' } as const)
 
-function Workspace({ data }: { data: Context }) {
+function Workspace({ data, contextStatus }: { data: Context; contextStatus: ReactNode }) {
   const { expense, group } = data
-  const detail = useQuery(expenseDetailQuery(group.id, expense.id))
-  const reference = useQuery(referenceQuery)
-  const failure = detail.error ?? reference.error
+  const detail = useExpenseRead(useQuery(expenseDetailQuery(group.id, expense.id)))
+  const reference = useExpenseRead(useQuery(referenceQuery))
   return (
     <div className="space-y-6">
       <PrivateContextHeader data={data} repayment={expense.kind === 'payment'} />
-      {failure ? (
-        <p role="alert">{describeError(failure).message}</p>
-      ) : !detail.data || !reference.data ? (
-        <p role="status">Loading expense…</p>
-      ) : (
-        <Editor data={data} saved={detail.data} reference={reference.data} />
-      )}
+      {detail.status ?? reference.status ?? contextStatus}
+      {detail.data && reference.data && <Editor data={data} saved={detail.data} reference={reference.data} />}
       {/* The collapsed expense log under the editor, as in the current app (P-HIST-80). */}
       <ExpenseLog groupId={group.id} expenseId={expense.id} deletedPeople={deletedIds(data.participants)} />
       {data.context && expense.id === data.context.expenseId && <PrivateRepayments data={data} />}
