@@ -14,7 +14,7 @@ import { randomId } from '../shared/ids'
 import { actorName, attributionEvents, recordedActorName, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
 import { accountName, displayName } from './people'
-import { escapeLike, iso, isoMicro, textList } from './sql'
+import { escapeLike, exactLike, iso, isoMicro, textList } from './sql'
 
 /** The expense row's own fields: what a write sets, an unchanged edit compares and a recurring occurrence copies. */
 export const EXPENSE_FIELDS = ['kind', 'title', 'vendor', 'notes', 'categoryId', 'expenseDate', 'currency', 'amount', 'splitMode', 'recurrence'] as const
@@ -123,7 +123,7 @@ const FILTERS: { readonly [K in FilterKey]-?: FilterRule<NonNullable<ExpenseFilt
     saved: (e, v) => !lower(v) || [e.title, e.vendor ?? '', e.notes].some((t) => t.toLocaleLowerCase().includes(lower(v))),
   },
   vendor: {
-    live: (v) => (v.trim() ? sql`lower(e.vendor) = lower(${v.trim()})` : null),
+    live: (v) => (v.trim() ? sql`e.vendor ILIKE ${exactLike(v.trim())}` : null),
     saved: (e, v) => !lower(v) || e.vendor?.toLocaleLowerCase() === lower(v),
   },
   currency: { live: (v) => sql`e.currency = ${v}`, saved: (e, v) => e.currency === v },
