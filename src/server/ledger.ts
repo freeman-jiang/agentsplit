@@ -447,7 +447,7 @@ function update(tx: Db, data: Omit<UpdateInput, 'idempotencyKey'> & { context: W
 }
 
 /** What a create's `onCreate` found out, stored with the expense, so that a replay says it again. Never a secret. */
-type CreateNotes = { readonly uploadError: string | null }
+type CreateNotes = { readonly uploadError: string | null; readonly uploadRequestHash: string | null }
 /** Runs once inside the idempotent write, after the expense is stored, and never on an idempotent replay. */
 type OnCreate = (expense: ReadExpense) => Promise<CreateNotes>
 type CreatedExpense = ReadExpense & Partial<CreateNotes>

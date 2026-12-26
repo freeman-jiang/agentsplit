@@ -11,6 +11,7 @@ import { LIMITS, mebibytes } from '../../../shared/limits'
 import { formatMinor, minorOf } from '../../../shared/minor'
 import { CATEGORY, RECEIPT_CONTENT_TYPES, RECURRENCE_BY_NAME, RECURRENCE_LIST, RECURRENCE_NAMES, SPLIT_MODE_BY_NAME, SPLIT_MODE_NAMES } from '../../../shared/vocabulary'
 import { attributionOf } from '../../activity'
+import { sha256Hex } from '../../core/ids'
 import type { ExpenseFilter } from '../../expense-read'
 import * as history from '../../history'
 import { requestKey } from '../../idempotency'
@@ -383,7 +384,9 @@ export const createExpense = defineTool({
         ...notice,
       }
     }
-    // The URLs are secrets, so a replay has none; uploadError is stored with the expense.
+    // A caller's key or ID also identifies the requested targets. The automatic
+    // repeat check still compares purchases, even if the retry omits uploads.
+    const uploadRequestHash = (input.idempotencyKey || expenseId) && input.uploads?.length ? sha256Hex(JSON.stringify(input.uploads)) : null
     let uploads: PreparedUploadTarget[] = []
     const saved = await ledger
       .createExpense(db, {
@@ -396,12 +399,20 @@ export const createExpense = defineTool({
         onCreate: async (created) => {
           const targets = await prepareUploads(db, { principal, groupId: created.groupId, expenseId: created.id, requests: input.uploads, baseUrl })
           uploads = targets.uploads
-          return { uploadError: targets.uploadError }
+          return { uploadError: targets.uploadError, uploadRequestHash }
         },
       })
       .catch((error: unknown) => {
         throw duplicate(error)
       })
+    // Old results have no hash. Preserve their retries without storing filenames or URLs.
+    if (saved.uploadRequestHash !== undefined && saved.uploadRequestHash !== uploadRequestHash) {
+      throw new Invalid({
+        message: `Expense ${saved.id} was created with different uploads. Read it with get_expense and request new targets with update_expense.`,
+        field: 'uploads',
+        reason: input.idempotencyKey === undefined ? 'state' : undefined,
+      })
+    }
     return {
       groupId: saved.groupId,
       expenseId: saved.id,
