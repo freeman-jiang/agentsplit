@@ -1,11 +1,13 @@
 // Bounds for JSON/CSV exports and receipt ZIP downloads: paginated export queries
 // (no single giant json_agg row), export and archive size caps, concurrency caps,
 // and per-user rate limits across HTTP exports, MCP export_group and receipt ZIPs.
+import type { QueryConfig } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { receipts } from '../../db/schema/app'
+import { makeDb } from '~/server/core/db'
 import { createDownloadLimiter } from '~/server/download-limits'
-import { exportCsv, exportJson } from '~/server/export'
-import { createExpense } from '~/server/ledger'
+import { exportCsv, exportJson, EXPORTS } from '~/server/export'
+import { createExpense, patchExpense } from '~/server/ledger'
 import { downloadReceiptArchive } from '~/server/receipt-routes'
 import { receiptUrl } from '~/server/receipts'
 import { receiptArchive } from '~/server/storage'
@@ -62,6 +64,37 @@ beforeAll(async () => {
 afterAll(() => h.close())
 
 describe('export pagination and size bounds', () => {
+  it.each(['csv', 'json'] as const)('exports one snapshot to %s when an edit moves a row past the page cursor', async (format) => {
+    const groupId = `g-move-${format}`
+    const payer = `payer-${format}`
+    const expenseId = `expense-${format}`
+    const scope = { principal: principal('alice'), groupId }
+    await h.group({ id: groupId, people: [payer], members: [['alice', payer, 'admin']] })
+    const expense = draft({ payer, people: [payer], expenseDate: '2026-04-01' })
+    await h.tx((db) => createExpense(db, { ...scope, expenseId, idempotencyKey: key(), expense }))
+    const before = await h.withDb((db) => EXPORTS[format](db, scope))
+
+    // Commit the edit on a second connection after the first page has been read.
+    const client = await h.pool.connect()
+    const query = client.query.bind(client)
+    let moved = false
+    client.query = (async (config: QueryConfig, values: string[]) => {
+      const result = await query(config, values)
+      if (!moved && result.fields.some((f) => f.name === 'cursor_date')) {
+        await h.tx((db) => patchExpense(db, { ...scope, expenseId, expectedRevision: 1, patch: { expenseDate: '2026-04-02' } }))
+        moved = true
+      }
+      return result
+    }) as typeof client.query
+    try {
+      const file = await EXPORTS[format](makeDb(client), { ...scope, batchSize: 1 })
+      expect(moved).toBe(true)
+      expect(file.content).toBe(before.content)
+    } finally {
+      client.release(true)
+    }
+  })
+
   it('produces identical JSON and CSV across small paginated batches as in one batch', async () => {
     const p = principal('alice', { name: 'Alice' })
     const jsonWhole = await h.withDb((db) => exportJson(db, { principal: p, groupId: 'g-exp', batchSize: 500 }))
