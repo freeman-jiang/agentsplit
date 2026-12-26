@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ExpenseDraft } from '~/shared/expense-rules'
 import { listBalances } from '~/server/balances'
 import { createExpense, deleteExpense, getGroup, listExpenses, updateExpense } from '~/server/ledger'
+import { instrumentPool, withPerfCounters } from '~/server/perf'
 import { testDatabase, type TestDatabase } from '../kit/database'
 import { draft } from '../kit/drafts'
 import { counter } from '../kit/ids'
@@ -31,6 +32,7 @@ let shared: Awaited<ReturnType<typeof household>>
 
 beforeAll(async () => {
   database = await testDatabase()
+  instrumentPool(database.pool)
   shared = await household()
 })
 afterAll(async () => {
@@ -125,6 +127,23 @@ describe('ledger', () => {
     expect(live.expenses.map((e) => e.id)).toEqual([kept])
     // Only the live expense counts, and the balances sum to zero.
     expect(await h.nets()).toEqual([[h.pa, '66.66'], [h.pb, '-33.33'], [h.pc, '-33.33']])
+  })
+
+  it('reads an offset page with its membership check in one statement, even past the last row', async () => {
+    const h = await household()
+    const ids = [`${h.groupId}-a`, `${h.groupId}-b`]
+    await tx(async (db) => {
+      for (const expenseId of ids) await createExpense(db, { principal: alice, groupId: h.groupId, expenseId, idempotencyKey: key(), expense: h.expense() })
+    })
+    for (const offset of [1, 2]) {
+      const counters = { queries: 0, dbMs: 0 }
+      const page = await withPerfCounters(counters, () => database.withDb((db) =>
+        listExpenses(db, { principal: alice, groupId: h.slug, filter: {}, cursor: null, offset, limit: 1, parts: { names: true, attribution: true } }),
+      ))
+      expect(page.expenses.map((e) => e.id)).toEqual(offset === 1 ? [ids[0]] : [])
+      expect(page.nextCursor).toBeNull()
+      expect(counters.queries).toBe(1)
+    }
   })
 
   it('refuses non-members', async () => {
