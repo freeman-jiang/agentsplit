@@ -95,7 +95,7 @@ function CreateGroup() {
             <CardDescription>Add a name for each person.</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="mb-4 text-sm" data-testid="creator-identity">
+            <p className="mb-4 text-sm break-words" data-testid="creator-identity">
               You ({me?.name || 'your account'}) are in the group. Add the other people here. Add an email to invite a person now, or invite them later from
               the group’s Settings tab.
             </p>
@@ -185,7 +185,7 @@ function CreatedInvitations(props: { group: typeof GroupCreated.Type; name: stri
     <main className="mx-auto w-full max-w-4xl px-3 py-6 sm:px-8">
       <Card>
         <CardHeader>
-          <CardTitle>{props.name} is ready</CardTitle>
+          <CardTitle className="break-words">{props.name} is ready</CardTitle>
           <CardDescription>
             Send each person their invitation link. You see the links only on this page. To get a new link later, revoke the invitation in the group’s Settings
             tab and invite again.

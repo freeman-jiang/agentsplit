@@ -102,7 +102,7 @@ export function PaymentForm(
   return (
     <form
       noValidate
-      className="space-y-4 rounded-2xl border bg-card p-4 sm:p-6"
+      className="space-y-4 rounded-2xl border bg-card p-4 break-words sm:p-6"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()

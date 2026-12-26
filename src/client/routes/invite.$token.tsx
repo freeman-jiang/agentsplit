@@ -29,7 +29,7 @@ function InvitationPage() {
   const invitedEmail = invitation.status === 'other-account' ? invitation.invitedEmail : null
   const personal = valid?.kind === 'private'
   return (
-    <main className="mx-auto w-full max-w-lg space-y-6 px-4 py-16">
+    <main className="mx-auto w-full max-w-lg space-y-6 px-4 py-16 break-words">
       <h1 className="font-display text-4xl">{personal ? 'View a private expense' : 'Accept invitation'}</h1>
       <p>This invitation is for one email address. Make sure you are signed in with the account that has it.</p>
       <p className="text-sm text-muted-foreground">Signed in as {me?.email}</p>

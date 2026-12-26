@@ -150,7 +150,7 @@ function LogItem({ group, groupId, activity, deletedPeople, showDate }: { group:
         </time>
       </div>
       {/* From sm up, the edit labels sit in one column of their own, so they line up. On a phone they take a line under the summary. */}
-      <div className="min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_11rem] sm:gap-x-4">
+      <div className="min-w-0 flex-1 break-words sm:grid sm:grid-cols-[minmax(0,1fr)_11rem] sm:gap-x-4">
         {/* The connecting words are muted; names and titles stay in ink. */}
         <div className="leading-5 text-muted-foreground sm:col-start-1 sm:row-start-1">
           <Summary activity={activity} />

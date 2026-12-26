@@ -162,7 +162,7 @@ export function ExpenseForm(props: ExpenseFormProps) {
         e.preventDefault()
         void submit()
       }}
-      className="space-y-4"
+      className="space-y-4 wrap-anywhere"
     >
       {props.heading ? props.heading({ state, locked: busy || write.unconfirmed || uploading || state.documents.length > 0 }) : (
         <h2 className="text-xl font-semibold tracking-tight">

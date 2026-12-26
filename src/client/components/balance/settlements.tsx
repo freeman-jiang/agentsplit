@@ -34,7 +34,7 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
             <ul className="divide-y">
               {c.settlements.map((s) => (
                 <li key={`${s.from}-${s.to}`} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm" data-testid="suggestion">
-                  <span>
+                  <span className="wrap-anywhere">
                     <span className="font-medium">{nameOf(s.from, props)}</span> {s.from === props.viewer ? 'owe' : 'owes'}{' '}
                     <span className="font-medium">{nameOf(s.to, props)}</span>
                   </span>
