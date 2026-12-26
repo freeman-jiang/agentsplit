@@ -13,7 +13,7 @@ import type { ActivityType, ExpenseKind } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
 import { activitySource, activityText, actorDeleted, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
-import { expenseColumns, passesFilter, toExpense, tombstonesJson, type ExpenseFilter, type ExpenseRow, type Tombstone } from './expense-read'
+import { checkExpenseRange, expenseColumns, passesFilter, toExpense, tombstonesJson, type ExpenseFilter, type ExpenseRow, type Tombstone } from './expense-read'
 import { deletedParticipantsJson } from './people'
 import { iso } from './sql'
 
@@ -91,7 +91,7 @@ type Tombstones = Record<string, Tombstone> | null
 
 /** The saved expense with each receipt that was deleted for good since marked by its tombstone. */
 const withTombstones = (expense: SavedExpense, tombstones: Tombstones): SavedExpense =>
-  tombstones === null ? expense : { ...expense, documents: expense.documents.map((d) => ({ ...d, deleted: tombstones[d.url] ?? null })) }
+  tombstones === null || expense.documents.length === 0 ? expense : { ...expense, documents: expense.documents.map((d) => ({ ...d, deleted: tombstones[d.url] ?? null })) }
 
 const marked = (state: SavedState | null, tombstones: Tombstones): SavedState | null =>
   state?._tag === 'expense' ? { _tag: 'expense', expense: withTombstones(state.expense, tombstones) } : state
@@ -272,7 +272,7 @@ export async function getSavedExpense(
 
 // ---------- the ledger at a boundary ----------
 
-type LedgerHead = Head & { before_group: boolean; saved: { id: string; expenseId: string; type: ActivityType; snapshot: unknown }[]; missing: string[] }
+type LedgerHead = Head & { before_group: boolean; saved: { id: string; expenseId: string; type: ActivityType; snapshot: unknown }[]; missing: string[]; tombstones: Tombstones }
 
 /**
  * The ledger as recorded at a boundary: the last saved state of every expense,
@@ -302,6 +302,7 @@ export async function historicalLedger(db: Db, data: { principal: Principal; gro
           -- An expense whose real creation is recorded was created after the boundary.
           AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.group_id = g.id AND a.expense_id = e.id AND a.type = 'create_expense' AND a.expense_revision = 1 AND ${notBaseline(sql`a`)})
       ), '[]') AS missing,
+      ${tombstonesJson(sql`g.id`)} AS tombstones,
       ${categoriesColumn},
       ${deletedPeopleColumn}
     FROM g
@@ -319,7 +320,7 @@ export async function historicalLedger(db: Db, data: { principal: Principal; gro
       continue
     }
     const state = readSaved({ raw: row.snapshot, categories, head })
-    if (state._tag === 'expense') expenses.push(state.expense)
+    if (state._tag === 'expense') expenses.push(withTombstones(state.expense, head.tombstones))
   }
   const unavailable = [...head.missing, ...unreadable].sort(compareIds)
   return {
@@ -343,6 +344,7 @@ export async function listSavedExpenses(
   db: Db,
   data: { principal: Principal; groupId: string; filter: ExpenseFilter; cursor?: number; limit: number } & Boundary,
 ) {
+  checkExpenseRange(data.filter)
   const ledger = await historicalLedger(db, data)
   const cursor = data.cursor ?? 0
   const { limit } = data

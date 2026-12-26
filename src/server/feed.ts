@@ -4,7 +4,7 @@
 // a row the caller cannot see is never read. The account-wide balance is in
 // balances.ts.
 import { sql, type SQL } from 'drizzle-orm'
-import { Invalid, NotFound, type FeedCursor as FeedCursorSchema, type FeedFilter as FeedFilterSchema } from '../shared/api'
+import { NotFound, type FeedCursor as FeedCursorSchema, type FeedFilter as FeedFilterSchema } from '../shared/api'
 import type { GroupKind, Role } from '../shared/vocabulary'
 import { groupIdOfInput, myMemberships, type Principal } from './core/access'
 import { attributionOf } from './activity'
@@ -37,7 +37,6 @@ type FeedRow = ExpenseRow & OrderedRow & {
  */
 export async function listFeed(db: Db, data: { principal: Principal; filter: FeedFilter; cursor: FeedCursor | null; limit: number }) {
   const f = data.filter
-  if (f.from && f.to && f.from > f.to) throw new Invalid({ message: 'The start date must be on or before the end date.', field: 'to' })
   const { limit } = data
   const group: SQL[] = [sql`g.id = m.group_id`]
   if (f.scope === 'grouped') group.push(sql`g.kind = 'named'`)
@@ -75,7 +74,7 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
       m.participant_id AS viewer_participant_id,
       ${order.keys},
       coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', ${participantName}, 'deletedAt', ${iso(sql`p.deleted_at`)}) ORDER BY p.id) FROM participants p
-        WHERE p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
+        WHERE p.group_id = e.group_id AND p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
           UNION SELECT participant_id FROM expense_shares WHERE expense_id = e.id)), '[]') AS people
     FROM ${myMemberships(data.principal.userId)} m
     JOIN groups g ON ${sql.join(group, sql` AND `)}

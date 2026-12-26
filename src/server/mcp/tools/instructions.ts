@@ -2,6 +2,12 @@
 // (src/lib/mcp/server.ts) with the v2 rules for recording an expense and a
 // payment (docs/history/v2/PLAN.md, "New features"; docs/history/v2/DECISIONS.md, P-BAL-93) and
 // multiple payers added.
+import { LIMITS } from '../../../shared/limits'
+import { IDEMPOTENCY_KEY_DAYS } from '../../idempotency'
+
+/** The three retry rules for create_expense and create_group. */
+export const createRetryRules = (id: 'expenseId' | 'groupId') =>
+  `Retry with the same credential while you have access. For ${IDEMPOTENCY_KEY_DAYS} days, idempotencyKey replays and ${id} alone replays if unchanged, else CONFLICT. With neither, replay with notice for ${LIMITS.repeatMinutes} min if unchanged.`
 
 /** How an agent records one expense. The create and update field descriptions repeat it. */
 export const RECORDING_RULES =
@@ -23,7 +29,7 @@ export const INSTRUCTIONS = [
   RECORDING_RULES,
   'One person usually pays: set paidBy. When several people paid parts of one bill, set payers instead, with each payer’s exact amount; the amounts add up to amount.',
   PAYMENT_RULES,
-  'For edits/deletion use the current expectedRevision; conflicts require a fresh read. Pass idempotencyKey on creates so retries never duplicate.',
+  `Edit/delete with current expectedRevision. Reread on conflict. Retry creates with the same credential, access and idempotencyKey for ${IDEMPOTENCY_KEY_DAYS} days.`,
   'Optional upload targets are not attachments: PUT the bytes once to the target url with its headers, then finalize uploadIds through update_expense.',
   'For evolution, list_activity supports chronological order and precise recorded-time filters. Historical expense/list/balance reads accept asOf or atActivityId; these refer to recorded changes, not expense dates. Reuse the returned activity boundary when paging, check history coverage, and never use an old revision as the current version for a write.',
   'Reads have no write side effects; recurrence processing is explicit.',

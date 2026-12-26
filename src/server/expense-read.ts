@@ -3,7 +3,7 @@
 // builds each row's parts as JSON, so the server parses one value per row
 // instead of several result sets. Minor units travel as text, never as JSON numbers.
 import { sql, type SQL } from 'drizzle-orm'
-import type { ExpenseFilter as Filter } from '../shared/api'
+import { Invalid, type ExpenseFilter as Filter } from '../shared/api'
 import type { CurrencyCode } from '../shared/currencies'
 import { isCalendarDate, isUtcTime } from '../shared/dates'
 import type { SavedExpense } from '../shared/history'
@@ -147,12 +147,21 @@ const FILTER_KEYS = Object.keys(FILTERS) as FilterKey[]
 // TypeScript cannot relate FILTERS[key] to filter[key] for a union key; each entry's own type is checked above.
 const rule = (key: FilterKey) => FILTERS[key] as FilterRule<NonNullable<ExpenseFilter[FilterKey]>>
 
+type FilterInput = { readonly [K in keyof ExpenseFilter]?: ExpenseFilter[K] | undefined }
+
+/** Check the dates once, even when no expense matches. */
+export function checkExpenseRange({ from, to }: FilterInput) {
+  if (from && to && from > to) throw new Invalid({ message: 'The start date must be on or before the end date.', field: 'to' })
+}
+
 /** The SQL conditions of a filter on expense row `e`. */
-export const filterConditions = (filter: { readonly [K in keyof ExpenseFilter]?: ExpenseFilter[K] | undefined }): SQL[] =>
-  FILTER_KEYS.flatMap((key) => {
+export function filterConditions(filter: FilterInput): SQL[] {
+  checkExpenseRange(filter)
+  return FILTER_KEYS.flatMap((key) => {
     const value = filter[key]
     return value === undefined ? [] : (rule(key).live(value) ?? [])
   })
+}
 
 /** Whether a saved revision passes a filter. */
 export const passesFilter = (expense: SavedExpense, filter: ExpenseFilter) =>
