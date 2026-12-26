@@ -39,11 +39,12 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
   const f = data.filter
   if (f.from && f.to && f.from > f.to) throw new Invalid({ message: 'The start date must be on or before the end date.', field: 'to' })
   const { limit } = data
-  const where: SQL[] = [sql`e.deleted_at IS NULL`]
-  if (f.scope === 'grouped') where.push(sql`g.kind = 'named'`)
-  if (f.scope === 'ungrouped') where.push(sql`g.kind = 'private'`)
+  const group: SQL[] = [sql`g.id = m.group_id`]
+  if (f.scope === 'grouped') group.push(sql`g.kind = 'named'`)
+  if (f.scope === 'ungrouped') group.push(sql`g.kind = 'private'`)
   // Any group or context the caller belongs to, private ones included (docs/history/v2/DECISIONS.md, P-FEED-18).
-  if (f.groupId) where.push(sql`g.id = ${groupIdOfInput(f.groupId)}`)
+  if (f.groupId) group.push(sql`g.id = ${groupIdOfInput(f.groupId)}`)
+  const where: SQL[] = [sql`e.deleted_at IS NULL`]
   const search = f.search?.trim()
   if (search) {
     const term = escapeLike(search)
@@ -53,15 +54,20 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
   where.push(...filterConditions({ currency, categoryId, kind, from, to }))
   // One default for the UI and for agents (docs/history/v2/DECISIONS.md, P-FEED-19).
   if (f.involvingMe ?? true) where.push(sql`m.participant_id IS NOT NULL AND ${involves(sql`m.participant_id`)}`)
-  if (f.personUserId)
-    where.push(sql`EXISTS (SELECT 1 FROM memberships pm WHERE pm.user_id = ${f.personUserId} AND pm.group_id = e.group_id
-      AND pm.participant_id IS NOT NULL AND ${involves(sql`pm.participant_id`)})`)
-  if (f.payerUserId)
-    where.push(sql`EXISTS (SELECT 1 FROM expense_payers pp JOIN memberships pm ON pm.group_id = pp.group_id AND pm.participant_id = pp.participant_id
-      WHERE pp.expense_id = e.id AND pm.user_id = ${f.payerUserId})`)
+  // Resolve each selected account once per group, before looking for its expenses.
+  const people: SQL[] = []
+  if (f.personUserId) {
+    people.push(sql`JOIN memberships person ON person.group_id = m.group_id AND person.user_id = ${f.personUserId} AND person.participant_id IS NOT NULL`)
+    where.push(involves(sql`person.participant_id`))
+  }
+  if (f.payerUserId) {
+    people.push(sql`JOIN memberships payer ON payer.group_id = m.group_id AND payer.user_id = ${f.payerUserId} AND payer.participant_id IS NOT NULL`)
+    where.push(sql`EXISTS (SELECT 1 FROM expense_payers pp WHERE pp.expense_id = e.id AND pp.participant_id = payer.participant_id)`)
+  }
   const order = EXPENSE_ORDERS.date
   if (data.cursor) where.push(order.after({ a: data.cursor.date, b: data.cursor.createdAt, id: data.cursor.id }))
 
+  // Each group can contribute at most one page and the lookahead. Use its date index before merging the groups.
   const result = await db.execute<FeedRow>(sql`
     SELECT ${expenseColumns({ attribution: true })},
       g.kind AS group_kind, g.name AS group_name, g.slug AS group_slug,
@@ -71,12 +77,17 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
       coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', ${participantName}, 'deletedAt', ${iso(sql`p.deleted_at`)}) ORDER BY p.id) FROM participants p
         WHERE p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
           UNION SELECT participant_id FROM expense_shares WHERE expense_id = e.id)), '[]') AS people
-    FROM expenses e
-    JOIN ${myMemberships(data.principal.userId)} m ON m.group_id = e.group_id
-    JOIN groups g ON g.id = e.group_id
+    FROM ${myMemberships(data.principal.userId)} m
+    JOIN groups g ON ${sql.join(group, sql` AND `)}
+    ${sql.join(people, sql` `)}
+    CROSS JOIN LATERAL (
+      SELECT e.* FROM expenses e
+      WHERE e.group_id = g.id AND ${sql.join(where, sql` AND `)}
+      ORDER BY ${order.by}
+      LIMIT ${limit + 1}
+    ) e
     LEFT JOIN private_contexts pc ON pc.group_id = g.id
     LEFT JOIN expenses ce ON ce.id = pc.expense_id
-    WHERE ${sql.join(where, sql` AND `)}
     ORDER BY ${order.by}
     LIMIT ${limit + 1}
   `)
