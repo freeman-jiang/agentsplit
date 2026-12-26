@@ -160,8 +160,9 @@ describe('protocol', () => {
 
 describe('tool advertisement', () => {
   type AdvertisedAnnotations = { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
-  type Advertised = { name: string; title?: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
+  type Advertised = { name: string; title?: string; description: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
   type JsonNode = {
+    description?: string
     type?: string | string[]
     properties?: Record<string, JsonNode>
     required?: string[]
@@ -263,6 +264,17 @@ describe('tool advertisement', () => {
           if (b.items) outputs(a.items, b.items, `${path}[]`)
         })
       outputs(now.outputSchema, before.outputSchema, now.name)
+    }
+  })
+
+  it('describes receipt downloads for both API key and OAuth clients', async () => {
+    const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
+    const tools = (r.body as { result: { tools: Advertised[] } }).result.tools
+    const detail = tools.find((t) => t.name === 'get_expense')
+    const url = detail?.outputSchema.properties?.['expense']?.properties?.['documents']?.items?.properties?.['downloadUrl']
+    for (const text of [detail?.description, url?.description]) {
+      expect(text).toContain('X-API-Key')
+      expect(text).toContain('OAuth')
     }
   })
 
@@ -521,6 +533,22 @@ describe('expense writes and reads', () => {
     expect(((await checked('list_activity', { groupId: 'lists', limit: 1 }, headers))['activities'] as { groupId: string }[])[0]?.groupId).toBe(groupId)
     const reimbursement = (await checked('list_expenses', { groupId, filter: 'Payback' }, headers))['expenses'] as Record<string, unknown>[]
     expect(reimbursement[0]).toMatchObject({ isReimbursement: true, paidBy: { id: b, name: `Name ${b}` }, paidFor: [{ participant: { id: a, name: 'Lena' }, shares: '1' }], category: { id: 1 } })
+  })
+
+  it('matches Unicode text and literal wildcards in live and saved expense searches', async () => {
+    const { groupId, headers, expense: draft } = await household('unicode')
+    const expenseId = newExpenseId()
+    await checked('create_expense', { groupId, expenseId, expense: draft({ title: 'Über', vendor: 'Café_50%', notes: 'Ёлка' }) }, headers)
+    const log = await checked('list_activity', { groupId }, headers)
+    for (const query of [{ vendor: ' CAFÉ_50% ' }, { filter: 'über' }, { filter: 'CAFÉ' }, { filter: 'ёлка' }]) {
+      for (const boundary of [{}, { atActivityId: log['atActivityId'] }]) {
+        const page = await checked('list_expenses', { groupId, ...query, ...boundary }, headers)
+        expect.soft(page['expenses']).toMatchObject([{ id: expenseId }])
+      }
+    }
+    const feed = await checked('list_all_expenses', { groupId, filter: 'cAFÉ_' }, headers)
+    expect.soft(feed['expenses']).toMatchObject([{ id: expenseId }])
+    expect((await checked('list_expenses', { groupId, vendor: 'Café_5%' }, headers))['expenses']).toEqual([])
   })
 
   it('refuses bad list bounds and history selections before reading', async () => {

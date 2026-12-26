@@ -92,6 +92,20 @@ const snapshotUrls = async (expenseId: string, revision: number) =>
   (await tx((db) => getSavedExpense(db, { principal: alice, groupId: home.groupId, expenseId, revision }))).expense.documents.map((d) => d.url)
 
 describe('expense writes', () => {
+  it('returns the recorded authors on create, edit and replay', async () => {
+    const target = { groupId: home.groupId, expenseId: nextExpense() }
+    const create = { ...target, principal: alice, idempotencyKey: key(), expense: home.expense() }
+    const editor = { ...bob, name: ' \tBob\t ' }
+    const edit = { ...target, principal: editor, idempotencyKey: key(), expectedRevision: 1, expense: home.expense({ title: 'Updated' }) }
+    const first = await tx((db) => createExpense(db, create))
+    const second = await tx((db) => updateExpense(db, edit))
+    expect.soft(first).toMatchObject({ addedBy: 'Alice', editedBy: null })
+    const detail = await tx((db) => getExpenseDetail(db, { ...target, principal: alice }))
+    expect.soft(second).toMatchObject({ addedBy: 'Alice', editedBy: detail.expense.editedBy })
+    await expect(tx((db) => createExpense(db, create))).resolves.toEqual(first)
+    await expect(tx((db) => updateExpense(db, edit))).resolves.toEqual(second)
+  })
+
   it.each(['replay', 'delete'] as const)('rechecks a stale snapshot on a concurrent %s', async (operation) => {
     const h = await household()
     const expenseId = nextExpense()

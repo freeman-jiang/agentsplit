@@ -12,6 +12,7 @@ import { LIMITS, mebibytes } from '../../../shared/limits'
 import { formatMinor, minorOf } from '../../../shared/minor'
 import { CATEGORY, RECEIPT_CONTENT_TYPES, RECURRENCE_BY_NAME, RECURRENCE_LIST, RECURRENCE_NAMES, SPLIT_MODE_BY_NAME, SPLIT_MODE_NAMES } from '../../../shared/vocabulary'
 import { attributionOf } from '../../activity'
+import { sha256Hex } from '../../core/ids'
 import type { ExpenseFilter } from '../../expense-read'
 import * as history from '../../history'
 import { requestKey } from '../../idempotency'
@@ -216,7 +217,7 @@ export const getExpense = defineTool({
   title: 'Get expense',
   kind: 'read',
   description:
-    'Read an expense, current revision, payer, attribution.createdBy and updatedBy (authenticated authors, separate from payer), splits and attached receipt pointers and downloadUrl values. Fetch downloadUrl with X-API-Key set to your API key and follow its redirect; storage pointers are private and are kept unchanged in edits. Requires groupId and expenseId. Money and share values are exact decimal strings. A receipt deleted for good has deleted { by, at } and no downloadUrl; documents[].receiptId names a receipt for delete_receipts. paidBy is the payer who paid the most; payers lists every payer. Optional revision, asOf timestamp, or atActivityId selects historical state (choose one). history includes the authoritative saved snapshot, recordedAt and deleted marker. A deletion revision retains the prior snapshot; expense.revision identifies the deletion event. Historical recurrence scheduling links are unavailable; use the saved recurrenceRule. Historical revisions are not current write versions.',
+    'Read an expense, current revision, payer, attribution.createdBy and updatedBy (authenticated authors, separate from payer), splits and attached receipt pointers and downloadUrl values. GET downloadUrl with X-API-Key or the OAuth Authorization header. Follow any redirect without credentials. Keep private storage pointers unchanged in edits. Requires groupId and expenseId. Money and share values are exact decimal strings. A receipt deleted for good has deleted { by, at } and no downloadUrl; documents[].receiptId names a receipt for delete_receipts. paidBy is the payer who paid the most; payers lists every payer. Optional revision, asOf timestamp, or atActivityId selects historical state (choose one). history includes the authoritative saved snapshot, recordedAt and deleted marker. A deletion revision retains the prior snapshot; expense.revision identifies the deletion event. Historical recurrence scheduling links are unavailable; use the saved recurrenceRule. Historical revisions are not current write versions.',
   input: Schema.Struct({
     groupId: IdInput,
     expenseId: IdInput,
@@ -384,7 +385,9 @@ export const createExpense = defineTool({
         ...notice,
       }
     }
-    // The URLs are secrets, so a replay has none; uploadError is stored with the expense.
+    // A caller's key or ID also identifies the requested targets. The automatic
+    // repeat check still compares purchases, even if the retry omits uploads.
+    const uploadRequestHash = (input.idempotencyKey || expenseId) && input.uploads?.length ? sha256Hex(JSON.stringify(input.uploads)) : null
     let uploads: PreparedUploadTarget[] = []
     const saved = await ledger
       .createExpense(db, {
@@ -397,12 +400,20 @@ export const createExpense = defineTool({
         onCreate: async (created) => {
           const targets = await prepareUploads(db, { principal, groupId: created.groupId, expenseId: created.id, requests: input.uploads, baseUrl })
           uploads = targets.uploads
-          return { uploadError: targets.uploadError }
+          return { uploadError: targets.uploadError, uploadRequestHash }
         },
       })
       .catch((error: unknown) => {
         throw duplicate(error)
       })
+    // Old results have no hash. Preserve their retries without storing filenames or URLs.
+    if (saved.uploadRequestHash !== undefined && saved.uploadRequestHash !== uploadRequestHash) {
+      throw new Invalid({
+        message: `Expense ${saved.id} was created with different uploads. Read it with get_expense and request new targets with update_expense.`,
+        field: 'uploads',
+        reason: input.idempotencyKey === undefined ? 'state' : undefined,
+      })
+    }
     return {
       groupId: saved.groupId,
       expenseId: saved.id,

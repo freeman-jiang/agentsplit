@@ -42,7 +42,7 @@ export const actorDeleted = (alias: SQL) => sql`(EXISTS (SELECT 1 FROM deleted_a
  * that account was deleted since (actorDeleted). Rows are append-only, so the
  * readers replace the name; every read of `actor_name` goes through here.
  */
-export const recordedActorName = (alias: SQL) => sql`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
+export const recordedActorName = (alias: SQL) => sql<string | null>`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
 
 /** The name to show for the author of activity row `a`, as recorded. */
 export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
@@ -387,7 +387,7 @@ type ActivityInput = Omit<typeof activities.$inferInsert, 'sequence' | 'time' | 
  */
 async function appendActivity(tx: Db, row: ActivityInput) {
   const key = sql`${ADVISORY_LOCKS.groupActivity}, hashtext(${row.groupId})`
-  const result = await tx.execute<{ acquired: boolean }>(sql`
+  const result = await tx.execute<{ acquired: boolean; by: string | null }>(sql`
     WITH gate AS (
       SELECT pg_try_advisory_xact_lock(${key}) AS acquired
     ), recorded AS (
@@ -398,15 +398,18 @@ async function appendActivity(tx: Db, row: ActivityInput) {
         ${row.source}, ${row.actorName}, ${row.actorUserId}, ${row.agentKeyId}
       FROM gate WHERE acquired
       ${row.expenseRevision === 0 ? sql`ON CONFLICT DO NOTHING` : sql``}
+      RETURNING ${recordedActorName(sql`activities`)} AS "by"
     )
-    SELECT acquired FROM gate`)
+    SELECT acquired, (SELECT "by" FROM recorded) AS "by" FROM gate`)
   if (!result.rows[0]?.acquired) throw new BusyAdvisoryLock(key)
+  return result.rows[0].by
 }
 
 /**
  * Records one expense event in the write's transaction: its text, and for a
  * create or update the snapshot of the revision. `principal` null is the
  * system. A baseline (revision 0) is written once; a second one is skipped.
+ * Returns the recorded author name for the write response.
  */
 export async function recordExpenseEvent(
   tx: Db,
@@ -419,7 +422,7 @@ export async function recordExpenseEvent(
     snapshot: { group: SnapshotGroup; names: ReadonlyMap<string, string> } | null
   },
 ) {
-  await appendActivity(tx, {
+  return appendActivity(tx, {
     groupId: data.expense.groupId,
     type: data.type,
     expenseId: data.expense.id,
