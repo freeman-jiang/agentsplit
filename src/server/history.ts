@@ -4,7 +4,7 @@
 // expense state to a historical answer. Stored snapshots are read as stored,
 // in either format (src/shared/snapshots.ts).
 import { sql, type SQL } from 'drizzle-orm'
-import { Invalid, NotFound, type ActivityQuery as ActivityQuerySchema, type Boundary as BoundarySchema } from '../shared/api'
+import { Invalid, nextOffset, NotFound, type ActivityQuery as ActivityQuerySchema, type Boundary as BoundarySchema } from '../shared/api'
 import { DELETED_PERSON } from '../shared/account'
 import { withDeletedPeople, type Category, type SavedExpense, type SavedState } from '../shared/history'
 import { compareIds } from '../shared/ids'
@@ -196,7 +196,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
       ...(data.withActors ? { actor: { userId: a.actorUserId, agentKeyId: a.agentKeyId } } : {}),
     })),
     hasMore: rows.length > limit,
-    nextCursor: cursor + limit,
+    nextCursor: nextOffset({ cursor, limit }),
   }
 }
 
@@ -335,5 +335,6 @@ export async function listSavedExpenses(
   const cursor = data.cursor ?? 0
   const { limit } = data
   const list = filterSaved(ledger.expenses, data.filter)
-  return { history: ledger.history, expenses: list.slice(cursor, cursor + limit), hasMore: list.length > cursor + limit, nextCursor: cursor + limit }
+  const nextCursor = nextOffset({ cursor, limit })
+  return { history: ledger.history, expenses: list.slice(cursor, nextCursor), hasMore: list.length > nextCursor, nextCursor }
 }

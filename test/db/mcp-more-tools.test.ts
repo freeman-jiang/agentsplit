@@ -484,6 +484,18 @@ describe('balances', () => {
 })
 
 describe('history', () => {
+  it.each([
+    { name: 'list_groups', args: {} },
+    { name: 'list_expenses', args: { groupId: 'g1' } },
+    { name: 'list_expenses', args: { groupId: 'g1' }, saved: true },
+    { name: 'list_activity', args: { groupId: 'g1' } },
+  ])('returns a valid last offset at the integer limit for $name (case %#)', async ({ name, args, saved }) => {
+    const cursor = Number.MAX_SAFE_INTEGER
+    const boundary = saved ? { atActivityId: (await checked('list_activity', args))['atActivityId'] } : {}
+    const page = await checked(name, { ...args, ...boundary, cursor, limit: 100 })
+    expect(page).toMatchObject({ hasMore: false, nextCursor: cursor })
+  })
+
   it('shows agent writes with their actor, and the key ID only to its owner', async () => {
     const hh = await household('actor')
     const { groupId, pa } = hh
