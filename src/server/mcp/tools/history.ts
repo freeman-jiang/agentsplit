@@ -7,7 +7,6 @@ import { Schema } from 'effect'
 import { FileExportFormatSchema, Id as IdInput } from '../../../shared/api'
 import { LIMITS } from '../../../shared/limits'
 import { ACTIVITY_TYPE_BY_NAME, ACTIVITY_TYPE_NAMES, RECURRENCE_NAMES, RECURRING_PERIODS } from '../../../shared/vocabulary'
-import { loadExpenses } from '../../expense-read'
 import * as exports from '../../export'
 import * as history from '../../history'
 import * as stats from '../../stats'
@@ -186,19 +185,14 @@ export const listActivity = defineTool({
     const { activityType, ...query } = input
     const page = await history.listActivities(db, {
       principal,
-      withActors: true,
+      view: 'agent',
       ...query,
       limit: query.limit ?? LIMITS.agentActivityPage,
       ...(activityType ? { type: ACTIVITY_TYPE_BY_NAME[activityType] } : {}),
     })
     const { groupId } = page
-    const historical = input.asOf !== undefined || input.atActivityId !== undefined
-    // The current app's convenience field: the live expense beside a current entry. listActivities has checked access to the group.
-    const ids = historical ? [] : [...new Set(page.activities.flatMap((a) => (a.expense && a.expenseId ? [a.expenseId] : [])))]
     const live = new Map(
-      (await loadExpenses(db, { ids, groupId }))
-        .filter((e) => !e.deleted)
-        .map((e) => [e.id, expenseRow(liveSource(e), { groupId: e.groupId, revision: e.revision, linkId: e.link?.id ?? null, deletedAt: null })]),
+      page.currentExpenses?.map((e) => [e.id, expenseRow(liveSource(e), { groupId: e.groupId, revision: e.revision, linkId: e.link?.id ?? null, deletedAt: null })]),
     )
     return {
       atActivityId: page.atActivityId,

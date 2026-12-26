@@ -220,6 +220,35 @@ describe('MCP create_expense idempotency', () => {
     expect((await storedIdempotencyResponses()).join('\n')).not.toContain(secret)
   })
 
+  it.each(['idempotencyKey', 'expenseId'] as const)('refuses different upload requests with the same %s', async (field) => {
+    const file = { filename: 'lunch-scan.png', contentType: 'image/png', bytes: 1024 }
+    const args = { groupId: 'g1', [field]: newId(), expense: groupedExpense('Receipt lunch') }
+    const first = await checked('create_expense', { ...args, uploads: [file] })
+    for (const uploads of [[], [{ ...file, bytes: 2048 }], [{ ...file, contentType: 'image/jpeg' }], [{ ...file, filename: 'other.png' }]]) {
+      const failed = await h.mcp.failure({ name: 'create_expense', headers: alice, args: { ...args, uploads } })
+      expect(failed).toMatchObject({ code: field === 'idempotencyKey' ? 'BAD_REQUEST' : 'CONFLICT', outcomeUnknown: false, message: expect.stringContaining('update_expense') })
+    }
+    const replay = await checked('create_expense', { ...args, uploads: [{ bytes: file.bytes, filename: file.filename, contentType: file.contentType }] })
+    expect(replay).toEqual({ ...first, uploads: [] })
+    expect((await storedIdempotencyResponses()).join('\n')).not.toContain(file.filename)
+  })
+
+  it('distinguishes adding an upload from retrying a create with no files', async () => {
+    const args = { groupId: 'g1', idempotencyKey: newId(), expense: groupedExpense('No file') }
+    const first = await checked('create_expense', args)
+    expect(await checked('create_expense', { ...args, uploads: [] })).toEqual(first)
+    const uploads = [{ filename: 'later.png', contentType: 'image/png', bytes: 32 }]
+    const failed = await h.mcp.failure({ name: 'create_expense', headers: alice, args: { ...args, uploads } })
+    expect(failed).toMatchObject({ code: 'BAD_REQUEST', recovery: 'correct_arguments', outcomeUnknown: false })
+  })
+
+  it('replays an older result that predates upload request hashes', async () => {
+    const args = { groupId: 'g1', idempotencyKey: newId(), expense: groupedExpense('Older receipt'), uploads: [{ filename: 'receipt.jpg', contentType: 'image/jpeg', bytes: 64 }] }
+    const first = await checked('create_expense', args)
+    await h.withDb((db) => db.execute(sql`UPDATE idempotency_keys SET response = response - 'uploadRequestHash' WHERE key = ${args.idempotencyKey}`))
+    expect(await checked('create_expense', args)).toEqual({ ...first, uploads: [] })
+  })
+
   it('saves equal expenses as distinct ones when each has a fresh key', async () => {
     const a = await checked('create_expense', { groupId: 'g1', expense: groupedExpense('Distinct coffee') })
     const b = await checked('create_expense', { groupId: 'g1', idempotencyKey: 'mcp-exp-fresh-01', expense: groupedExpense('Distinct coffee') })
