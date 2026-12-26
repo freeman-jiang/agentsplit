@@ -515,6 +515,22 @@ describe('expense writes and reads', () => {
     expect(reimbursement[0]).toMatchObject({ isReimbursement: true, paidBy: { id: b, name: `Name ${b}` }, paidFor: [{ participant: { id: a, name: 'Lena' }, shares: '1' }], category: { id: 1 } })
   })
 
+  it('matches Unicode text and literal wildcards in live and saved expense searches', async () => {
+    const { groupId, headers, expense: draft } = await household('unicode')
+    const expenseId = newExpenseId()
+    await checked('create_expense', { groupId, expenseId, expense: draft({ title: 'Über', vendor: 'Café_50%', notes: 'Ёлка' }) }, headers)
+    const log = await checked('list_activity', { groupId }, headers)
+    for (const query of [{ vendor: ' CAFÉ_50% ' }, { filter: 'über' }, { filter: 'CAFÉ' }, { filter: 'ёлка' }]) {
+      for (const boundary of [{}, { atActivityId: log['atActivityId'] }]) {
+        const page = await checked('list_expenses', { groupId, ...query, ...boundary }, headers)
+        expect.soft(page['expenses']).toMatchObject([{ id: expenseId }])
+      }
+    }
+    const feed = await checked('list_all_expenses', { groupId, filter: 'cAFÉ_' }, headers)
+    expect.soft(feed['expenses']).toMatchObject([{ id: expenseId }])
+    expect((await checked('list_expenses', { groupId, vendor: 'Café_5%' }, headers))['expenses']).toEqual([])
+  })
+
   it('refuses bad list bounds and history selections before reading', async () => {
     for (const args of [{ limit: 0 }, { from: '2026-09-31' }, { from: '2026-02-29' }, { to: '2026-11-01T00:00:00Z' }, { from: '2026-11-02', to: '2026-11-01' }]) {
       const refused = await h.mcp.failure({ name: 'list_expenses', args: { groupId: 'g1', ...args }, headers: alice })
