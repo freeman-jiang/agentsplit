@@ -303,6 +303,9 @@ export type RevisionExpense = {
   readonly expenseDate: string
   readonly currency: CurrencyCode
   readonly amount: string
+  readonly originalAmount: string | null
+  readonly originalCurrency: CurrencyCode | null
+  readonly conversionRate: string | null
   readonly splitMode: SplitMode
   readonly payers: readonly { readonly participantId: string; readonly amount: string }[]
   readonly shares: readonly { readonly participantId: string; readonly amount: string; readonly weight: string }[]
@@ -338,6 +341,7 @@ export function expenseSnapshot(data: { group: SnapshotGroup; expense: RevisionE
       expenseDate: e.expenseDate,
       currency: e.currency,
       amount: e.amount,
+      ...(e.originalAmount === null ? {} : { originalAmount: e.originalAmount, originalCurrency: e.originalCurrency, conversionRate: e.conversionRate }),
       splitMode: e.splitMode,
       payers: e.payers.map((p) => ({ participantId: p.participantId, amount: p.amount, name: name(p.participantId) })),
       shares: e.shares.map((s) => ({ participantId: s.participantId, amount: s.amount, weight: s.weight, name: name(s.participantId) })),
