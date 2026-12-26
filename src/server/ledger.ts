@@ -75,7 +75,8 @@ export async function getGroup(db: Db, data: { principal: Principal; groupId: st
 }
 
 type Cursor = { readonly k: string; readonly c: string; readonly i: string }
-const encodeCursor = (c: Cursor) => btoa(JSON.stringify(c))
+// btoa takes bytes. Escape only the code units it cannot encode, so old and new cursors use the same JSON reader.
+const encodeCursor = (c: Cursor) => btoa(JSON.stringify(c).replace(/[\u0100-\uffff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`))
 /** The keys of a cursor that encodeCursor wrote for `order`. */
 const decodeCursor = (data: { text: string; order: (typeof EXPENSE_ORDERS)[keyof typeof EXPENSE_ORDERS] }) => {
   try {
