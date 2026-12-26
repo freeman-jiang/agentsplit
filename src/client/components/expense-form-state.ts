@@ -290,8 +290,10 @@ export function payerRemainder(state: FormState, order: readonly string[]): Mino
  * what is left to assign, or how much too much is assigned; null when it adds up or does not parse.
  */
 export function payerRemainderParts(state: FormState, order: readonly string[]): { before: string; amount: string; after: string } | null {
-  const remainder = payerRemainder(state, order)
-  if (remainder === null || remainder === 0n) return null
+  const signed = payerRemainder(state, order)
+  if (signed === null || signed === 0n) return null
+  // For a refund, a negative remainder means there is still money to assign.
+  const remainder = isIncome(state.amount) ? minor(-signed) : signed
   const amount = (units: Minor) => money(formatMinor({ amount: units, currency: state.currency }), state.currency)
   return remainder < 0n ? { before: 'Assigned ', amount: amount(minor(-remainder)), after: ' more than the amount' } : { before: 'Left to assign: ', amount: amount(remainder), after: '' }
 }

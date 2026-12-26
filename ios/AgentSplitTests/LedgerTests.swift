@@ -529,7 +529,7 @@ final class RecordedServer: URLProtocol {
         XCTAssertTrue(try evaluate(state).income)
         state = try edit(state, .payerMode(.init(payerMode: .several)))
         state = try edit(state, .payerAmount(.init(participantId: "a", amount: "-2.00")))
-        XCTAssertEqual(try evaluate(state).remainder, "Left to assign: $2.00")
+        XCTAssertEqual(try evaluate(state).remainder, "Assigned $2.00 more than the amount")
         XCTAssertFalse(try evaluate(state).issues.isEmpty)
         state = try edit(state, .payerAmount(.init(participantId: "c", amount: "-4.00")))
         let result = try evaluate(state)
