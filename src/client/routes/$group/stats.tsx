@@ -196,12 +196,10 @@ function SummaryCard({ data }: { data: Overview | undefined }) {
       ) : s.count === 0 ? (
         <Empty>No expenses.</Empty>
       ) : (
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 xl:grid-cols-2">
+        <div className="-mx-3 flex flex-wrap gap-y-6 max-sm:*:last:basis-full xl:*:last:basis-full">
           <Metric label="Expenses" figure={s.count} />
           <Metric label="Average expense" figure={money(s.average, c)} />
-          <div className="col-span-2 sm:col-span-1 xl:col-span-2">
-            <Metric label="Largest expense" figure={s.largest ? money(s.largest.amount, c) : '—'} detail={s.largest?.title} />
-          </div>
+          <Metric label="Largest expense" figure={s.largest ? money(s.largest.amount, c) : '—'} detail={s.largest?.title} />
         </div>
       )}
     </StatsCard>
@@ -215,10 +213,10 @@ const activeSpan = (s: Overview['summary']) =>
 /** A label over a large figure, and an optional line under it that may wrap. */
 function Metric({ label, figure, detail, className }: { label: string; figure: string | number; detail?: string | undefined; className?: string }) {
   return (
-    <div className="min-w-0">
+    <div className="basis-1/2 px-3 sm:basis-1/3 xl:basis-1/2">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className={cn('mt-1 text-2xl font-medium num', className)}>{figure}</div>
-      {detail && <div className="mt-0.5 text-xs leading-snug text-muted-foreground">{detail}</div>}
+      {detail && <div className="mt-0.5 text-xs leading-snug text-muted-foreground [contain:inline-size]">{detail}</div>}
     </div>
   )
 }
@@ -230,7 +228,7 @@ function Totals({ data, currency }: { data: Overview; currency: CurrencyCode }) 
     return <Metric label={label} className={NET_CLASS[tone]} figure={money(magnitude(amount), currency)} />
   }
   return (
-    <div className="grid grid-cols-1 gap-6 sm:grid-cols-3 xl:grid-cols-2">
+    <div className="-mx-3 flex flex-wrap gap-y-6 max-sm:*:basis-full">
       <Metric label={!isZero(data.total) && isNegative(data.total) ? 'Group income' : 'Group spending'} figure={money(magnitude(data.total), currency)} />
       {data.yourPaid !== null && personal(!isZero(data.yourPaid) && isNegative(data.yourPaid) ? 'You received' : 'You paid', data.yourPaid)}
       {data.yourShare !== null && personal('Your share', data.yourShare)}
@@ -475,13 +473,13 @@ const hover = (data: { month: MonthlyMonth; category: MonthlyCategory; share: nu
 
 function StackedBars({ view, visible, colors, currency, round, includeYear }: ChartProps) {
   return (
-    <div className="flex max-h-[32rem] flex-col gap-0.5 overflow-y-auto">
+    <div className={cn('grid max-h-[32rem] grid-cols-[4.5rem_minmax(0,1fr)_minmax(4.5rem,max-content)] gap-x-3 gap-y-0.5 overflow-y-auto', BAR_COLUMNS)}>
       {view.months.map((month) => {
         const share = ratio(month.expense, view.maxExpense, currency)
         const units = unitsOf(month.expense, currency) > 0n ? Math.max(share, 0.03) : 0
         return (
-          // The same grammar as "Spending over time": label, a bar on a full-width track, then the amount in a fixed column.
-          <div key={month.key} className={cn('grid grid-cols-[4.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-3 py-1.5 text-sm', BAR_COLUMNS)}>
+          // All bars share one scale, even when a wide amount leaves less space for the tracks.
+          <div key={month.key} className="col-span-full grid grid-cols-subgrid items-center py-1.5 text-sm">
             <div>{formatMonth(month.key, includeYear ? 'shortYear' : 'short')}</div>
             <div className="h-2 min-w-0 overflow-hidden rounded-full bg-muted">
               <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${units * 100}%` }}>

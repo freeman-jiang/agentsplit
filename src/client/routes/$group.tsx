@@ -192,8 +192,8 @@ function BalanceRail({ groupId, group, hideOnMobile, summaryOnly }: { groupId: s
           {data.currencies.map((entry) => {
             const ownTotal = participantId === null ? null : (entry.balances.find((b) => b.participantId === participantId)?.net ?? '0')
             const summary = (
-              <div className="min-w-0 max-md:flex max-md:items-baseline max-md:gap-2">
-                <div className="text-xs text-muted-foreground">
+              <div className="min-w-0 max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-2">
+                <div className="text-xs text-muted-foreground max-md:grow max-md:basis-[min-content]">
                   {ownTotal === null ? 'Group balances' : netLabel(ownTotal, 'you')} · {entry.currency}
                 </div>
                 {ownTotal !== null && (

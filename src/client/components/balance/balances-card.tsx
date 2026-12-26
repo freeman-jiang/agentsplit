@@ -58,19 +58,20 @@ export function BalancesCard(props: { currencies: Currencies; names: Names }) {
                             </span>
                           ) : (
                             <>
-                              <span className="relative flex h-8 items-center justify-end px-2">
+                              {/* Auto margins keep short amounts beside zero and let wide ones use the empty half of the chart. */}
+                              <span className="relative flex h-8 items-center pr-2">
                                 {tone === 'owe' && (
                                   <>
                                     <span aria-hidden="true" className="absolute inset-y-1 right-0 rounded-s-md bg-owe/15 dark:bg-owe/20" style={{ width }} />
-                                    <span className={cn('relative num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
+                                    <span className={cn('relative ml-auto num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
                                   </>
                                 )}
                               </span>
-                              <span className="relative flex h-8 items-center px-2">
+                              <span className="relative flex h-8 flex-row-reverse items-center pl-2">
                                 {tone === 'owed' && (
                                   <>
                                     <span aria-hidden="true" className="absolute inset-y-1 left-0 rounded-e-md bg-owed/15 dark:bg-owed/20" style={{ width }} />
-                                    <span className={cn('relative num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
+                                    <span className={cn('relative mr-auto num', NET_CLASS[tone])}>{money(b.net, c.currency)}</span>
                                   </>
                                 )}
                               </span>

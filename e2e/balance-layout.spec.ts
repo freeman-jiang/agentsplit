@@ -80,6 +80,43 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }
 }
 
+test('large figures fit the stats, balances and payment suggestions at 320 px', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  await addExpense(h, `${h.groupId}-large`, draft(h, { title: 'House', amount: '10000000.00', date: '2026-11-02' }))
+  await page.setViewportSize(SIZES[0])
+  await page.goto(`/${h.slug}/stats`)
+  const figures = page.locator('div.num').filter({ hasText: /^\$10,000,000(\.00)?$/ })
+  await expect(figures.first()).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  // Include the rounded monthly bar as well as the summary and totals.
+  expect(await figures.count()).toBeGreaterThanOrEqual(5)
+  for (const figure of await figures.all()) {
+    expect.soft(await figure.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await expectNoSideScroll(page)
+
+  for (const tab of ['balances', 'payments']) {
+    await page.goto(`/${h.slug}/${tab}`)
+    const suggestion = page.getByTestId('suggestion').first()
+    await expect(suggestion).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const link = suggestion.getByRole('link', { name: 'Record payment' })
+    expect.soft(await link.evaluate((el) => el.getBoundingClientRect().right - el.closest('li')!.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
+    if (tab === 'balances') {
+      await expect(page.getByTestId('balance-row')).toHaveCount(3)
+      for (const row of await page.getByTestId('balance-row').all()) {
+        const fits = await row.evaluate((el) => {
+          const amount = el.querySelector('.num')!.getBoundingClientRect()
+          const name = el.firstElementChild!.getBoundingClientRect()
+          return amount.right <= el.getBoundingClientRect().right + 1 && (amount.left >= name.right || amount.top >= name.bottom)
+        })
+        expect.soft(fits).toBe(true)
+      }
+    }
+    await expectNoSideScroll(page)
+  }
+})
+
 // Two expenses at the largest amount that one expense allows, in a three-character symbol, at the
 // narrowest phone: the amount may wrap, but it stays inside the card's padding and the page does not scroll sideways.
 test('a very large total stays inside the card at 320 px', async ({ page, context, baseURL }) => {
