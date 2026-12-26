@@ -634,6 +634,14 @@ describe('invitations', () => {
     await expect(access(bob, { action: 'join', shareUrl: invite.invitation!.url! })).rejects.toMatchObject({ message: 'Invitation already used' })
   })
 
+  it.each(['still a member', 'removed', 'left'] as const)('shows a used invitation only to a current member: %s', async (now) => {
+    const { group, invite } = await groupWithBob()
+    if (now === 'removed') await access(alice, { action: 'remove_member', groupId: group.id, userId: bob.userId })
+    if (now === 'left') await access(bob, { action: 'leave', groupId: group.id })
+    const preview = await database.tx((db) => previewInvitation(db, { principal: bob, token: invite.invitation!.url!.split('/invite/')[1]! }))
+    expect(preview).toEqual(now === 'still a member' ? { status: 'valid', kind: 'named', groupName: 'Shared', participantName: 'Bob placeholder' } : { status: 'unavailable' })
+  })
+
   it('returns the invitation without its URL to a retried request', async () => {
     const g = await create(alice, { participants: [{ name: 'Kim' }] })
     const kim = (await details(alice, g.id)).people[1]!

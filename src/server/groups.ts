@@ -804,8 +804,10 @@ export async function previewInvitation(db: Db, data: { principal: Principal; to
       SELECT g.kind, g.name FROM groups g
       WHERE g.id = ${invitation.groupId}
         AND NOT EXISTS (SELECT 1 FROM deleted_groups dg WHERE dg.group_id = g.id)
+        AND (${invitation.acceptedAt === null} OR EXISTS (SELECT 1 FROM ${myMemberships(data.principal.userId)} me WHERE me.group_id = g.id))
     `)
     .then((r) => r.rows)
+  // No such group, or an accepted invitation of a person who is no longer in it.
   if (!group) return { status: 'unavailable' as const }
   return { status: 'valid' as const, kind: group.kind, groupName: group.name, participantName: invitation.participantName ?? '' }
 }
