@@ -117,6 +117,27 @@ test('large figures fit the stats, balances and payment suggestions at 320 px', 
   }
 })
 
+// The link shrinks to its least width before it goes below the amount: three-digit amounts fit beside it.
+test('an ordinary payment suggestion stays on one line at 320 px', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  await addExpense(h, `${h.groupId}-cabin`, draft(h, { title: 'Cabin', amount: '300.00', date: '2026-11-02' }))
+  await page.setViewportSize(SIZES[0])
+  for (const tab of ['balances', 'payments']) {
+    await page.goto(`/${h.slug}/${tab}`)
+    const suggestions = page.getByTestId('suggestion')
+    await expect(suggestions).toHaveCount(2)
+    await page.evaluate(() => document.fonts.ready)
+    for (const suggestion of await suggestions.all()) {
+      const amount = await suggestion.getByText('$100.00').boundingBox()
+      const link = await suggestion.getByRole('link', { name: 'Record payment' }).boundingBox()
+      if (!amount || !link) throw new Error('a suggestion lacks its amount or its link')
+      expect.soft(link.x).toBeGreaterThanOrEqual(amount.x + amount.width)
+      expect.soft(link.y).toBeLessThan(amount.y + amount.height)
+    }
+    await expectNoSideScroll(page)
+  }
+})
+
 // Two expenses at the largest amount that one expense allows, in a three-character symbol, at the
 // narrowest phone: the amount may wrap, but it stays inside the card's padding and the page does not scroll sideways.
 test('a very large total stays inside the card at 320 px', async ({ page, context, baseURL }) => {
