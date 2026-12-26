@@ -69,7 +69,7 @@ it('saves the shares the bundled form shows, through the web RPC, and settles th
     // Several payers start from the one payer with the whole amount, as the web form does.
     edit({ type: 'payerMode', payerMode: 'several' })
     edit({ type: 'payerAmount', participantId: 'a', amount: '-2.00' })
-    expect(call('evaluate', { state, people, viewer: 'c', documents: [], separator: '.' }).remainder).toBe('Left to assign: $2.00')
+    expect(call('evaluate', { state, people, viewer: 'c', documents: [], separator: '.' }).remainder).toBe('Assigned $2.00 more than the amount')
     edit({ type: 'payerAmount', participantId: 'c', amount: '-4.00' })
     edit({ type: 'selectAll', selected: false })
     edit({ type: 'select', participantId: 'b', selected: true })
