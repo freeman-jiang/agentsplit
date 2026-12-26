@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { GROUP_DENIED } from '~/shared/errors'
 import { activities, expensePayers, expenses, expenseShares, groups, memberships, participants } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
+import { recordGroupEvent } from '~/server/activity'
 import { savedBalances } from '~/server/balances'
 import { getSavedExpense, historicalLedger, listActivities, listSavedExpenses } from '~/server/history'
 import { createExpense, deleteExpense, getExpense, updateExpense } from '~/server/ledger'
@@ -144,6 +145,39 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await database.close()
+})
+
+it('keeps balances at a visible activity fixed when an overlapping expense commits', async () => {
+  const group = await newGroup()
+  const scope = { principal: alice, groupId: group.id }
+  const request = { ...scope, expenseId: next(), idempotencyKey: key(), expense: dinner({ group }) }
+  const written = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const first = tx(async (db) => {
+    await createExpense(db, request)
+    written.resolve()
+    await release.promise
+  })
+  await Promise.race([written.promise, first])
+  let done = false
+  const second = tx((db) => recordGroupEvent(db, { ...scope, type: 'update_group', data: 'Updated' })).finally(() => { done = true })
+  const read = (atActivityId: string) => database.withDb((db) => savedBalances(db, { ...scope, atActivityId }))
+  const waiting = sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+  let boundary: Event
+  try {
+    // Observe the last committed event once the other writer has either finished or started waiting.
+    await waitFor(async () => done || (await database.withDb((db) => db.execute(waiting))).rows.length > 0, { what: 'the second activity to commit or wait' })
+    const [event] = (await database.withDb((db) => listActivities(db, { ...scope, limit: 1 }))).activities
+    if (!event) throw new Error('Missing group creation')
+    boundary = event
+    expect((await read(boundary.id)).balances).toEqual([])
+  } finally {
+    release.resolve()
+    await Promise.all([first, second])
+  }
+  expect((await read(boundary.id)).balances).toEqual([])
+  expect((await database.withDb((db) => savedBalances(db, { ...scope, asOf: boundary.time }))).balances).toEqual([])
+  expect((await read((await latestEvent(group.id)).id)).balances).toHaveLength(2)
 })
 
 describe('saved revisions (P-HIST-44 to P-HIST-49)', () => {
