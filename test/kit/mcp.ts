@@ -31,8 +31,8 @@ export function mcpClient(data: { baseUrl: string; send: (request: Request) => P
       }),
     )
     const text = await response.text()
-    // Legacy exchanges may answer as one SSE event.
-    const json = text.match(/^data: (.*)$/m)?.[1] ?? text
+    // Only CR and LF end an SSE line. Unicode separators are valid JSON string content.
+    const json = text.match(/(?:^|[\r\n])data: ([^\r\n]*)/)?.[1] ?? text
     return { status: response.status, headers: response.headers, body: json ? (JSON.parse(json) as unknown) : null }
   }
 

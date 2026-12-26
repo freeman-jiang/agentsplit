@@ -359,6 +359,14 @@ describe('list_groups and get_group', () => {
 })
 
 describe('expense writes and reads', () => {
+  it('keeps Unicode line and paragraph separators inside one MCP event', async () => {
+    const { groupId, headers, expense } = await household('separators')
+    const notes = 'First\u2028second\u2029third'
+    const created = await checked('create_expense', { groupId, expense: expense({ notes }) }, headers)
+    const read = await checked('get_expense', { groupId, expenseId: created['expenseId'] }, headers)
+    expect(read['expense']).toMatchObject({ notes })
+  })
+
   it('creates with a stable ID, and a reused ID is a Conflict in any group', async () => {
     const id = newExpenseId()
     const created = await checked('create_expense', { groupId: 'g1', expenseId: id, expense: expense({ vendor: 'Nopa', notes: '3 x 10 = 30' }) })
