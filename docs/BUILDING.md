@@ -28,11 +28,12 @@ Run every command inside the dev shell, from the repository root: `direnv exec .
 | --- | --- |
 | Install the dependencies | `bun install --frozen-lockfile` |
 | Production build (client, server bundle, migrations) | `bun run build` |
+| The server of production, compiled ahead of time (after the build) | `bun run compile` |
 | Bundle budget and no Effect in the client (after the build) | `bun scripts/check-bundle.ts` |
 | The iPhone app's `Ledger.js`, `Contract.swift` and `LICENSE.txt` are current | `bun scripts/build-ios.ts --check` |
 | Type check with `bun check` (after the build, which generates the route tree) | `bun run check-types` |
 | Unit and database tests | `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5437/agentsplit_test_<area> bun run test` |
-| End-to-end tests, built server | `./scripts/e2e.sh` |
+| End-to-end tests, compiled server | `./scripts/e2e.sh` |
 | Apply migrations locally | `DATABASE_URL=postgresql://postgres@127.0.0.1:5437/<db> bun db/migrate.ts` |
 | Check the running balances against a recount of the payers and shares (read-only) | `DATABASE_URL=<url> bun scripts/check-balances.ts [<group-id>]` |
 | New SQL migration | `bunx drizzle-kit generate --name <name>`, or `--custom` for triggers. Declare every table and CHECK in `db/schema/`, so `drizzle-kit generate` reports no changes afterwards (CI checks it). |

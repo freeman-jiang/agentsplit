@@ -22,10 +22,12 @@
 //   --dumps-per-month     the target and the assumptions of the report
 //   --idle-settle, --idle-seconds
 //                         the wait after the warm-up and the idle time measured (default 30, 60)
-//   --skip-build          reuse dist/ from an earlier `bun run build`
+//   --skip-build          reuse dist/ from an earlier `bun run build` and `bun run compile`
+//   --bundle              run the bundle (dist/server/server.js) instead of the compiled
+//                         server of production, to compare the two
 //   --cpu-prof DIR        write the server's CPU profile (Bun's --cpu-prof, with its
-//                         Markdown summary) to DIR; the sampler costs CPU, so its
-//                         numbers are not the capacity
+//                         Markdown summary) to DIR; it runs the bundle, and the sampler
+//                         costs CPU, so its numbers are not the capacity
 // It creates the database agentsplit_capacity in its own PostgreSQL instance in a
 // temporary directory, and removes the instance, the server and the directory
 // at the end, also when it fails.
@@ -107,6 +109,7 @@ const parsed = parseArgs({
     profile: { type: 'string', default: 'heavy' },
     calibrate: { type: 'boolean', default: false },
     'skip-build': { type: 'boolean', default: false },
+    bundle: { type: 'boolean', default: false },
     'cpu-prof': { type: 'string' },
     help: { type: 'boolean', default: false },
   },
@@ -116,7 +119,7 @@ const parsed = parseArgs({
 if (parsed.values.help) {
   console.log(
     [
-      'bun scripts/capacity.ts [--calibrate] [--skip-build] [--profile heavy|typical] [--cpu-prof <dir>]',
+      'bun scripts/capacity.ts [--calibrate] [--skip-build] [--bundle] [--profile heavy|typical] [--cpu-prof <dir>]',
       ...Object.keys(USAGE).map((name) => `  --${name} <number>  (heavy ${PROFILES.heavy[name as Usage]}, typical ${PROFILES.typical[name as Usage]})`),
       ...Object.entries(FLAGS).map(([name, f]) => `  --${name} <number>  (default ${f.default})`),
     ].join('\n'),
@@ -338,8 +341,9 @@ try {
   log('Reading the production host settings from the flake')
   const host = hostConfig()
   if (!parsed.values['skip-build']) {
-    log('Building (bun run build)')
+    log('Building (bun run build, bun run compile)')
     run({ cmd: ['bun', 'run', 'build'] })
+    run({ cmd: ['bun', 'run', 'compile'] })
   }
 
   const work = mkdtempSync(join(tmpdir(), 'agentsplit-capacity-'))
@@ -375,12 +379,13 @@ try {
   const edge: Edge = await startEdge({ clientDir: resolve('dist/client'), target: { host: '127.0.0.1', port: serverPort }, port: edgePort })
   cleanups.push(() => edge.close())
 
-  log('Starting the server (bun --no-install dist/server/server.js)')
-  serverLog = join(work, 'server.log')
-  const out = openSync(serverLog, 'w')
   const cpuProfDir = parsed.values['cpu-prof']
   const profiler = cpuProfDir ? ['--cpu-prof', '--cpu-prof-md', `--cpu-prof-dir=${resolve(cpuProfDir)}`] : []
-  const server = Bun.spawn(['bun', '--no-install', ...profiler, 'dist/server/server.js'], {
+  const program = parsed.values.bundle || cpuProfDir ? ['--no-install', ...profiler, 'dist/server/server.js'] : ['--aot-program-file', 'dist/server/server.aot']
+  log(`Starting the server (bun ${program.join(' ')})`)
+  serverLog = join(work, 'server.log')
+  const out = openSync(serverLog, 'w')
+  const server = Bun.spawn(['bun', ...program], {
     env: {
       PATH: process.env['PATH'],
       ...host.serverEnvironment,

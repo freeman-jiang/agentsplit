@@ -1,7 +1,7 @@
 // The platform: a long-running Bun HTTP server around the app in app.ts, with
 // a PostgreSQL pool, the receipts bucket on an S3 API, the client build, and
 // the hourly job. The NixOS host runs it as agentsplit.service (nix/module.nix).
-//   bun dist/server/server.js   (after bun run build)
+//   bun --aot-program-file dist/server/server.aot   (after bun run build and bun run compile)
 import pg from 'pg'
 import { runMigrations } from '../../../db/migrate'
 import { createApp } from './app'
