@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runRead, runWrite, type AfterCommit } from '~/server/calls'
 import { Forbidden } from '~/shared/api'
 import { BUSY, ERROR_ANSWERS, GROUP_DENIED, UNAVAILABLE } from '~/shared/errors'
-import { draft } from '../kit/drafts'
+import { draft, mcpExpense } from '../kit/drafts'
 import { counter, id21Counter } from '../kit/ids'
 import { principal } from '../kit/people'
 import { BASE, startHarness, webRpc, type Harness } from './harness'
@@ -176,6 +176,38 @@ describe('group references', () => {
     expect(JSON.stringify(exit)).toContain(GROUP_DENIED)
     const download = await h.fetch(new Request(`${BASE}/groups/g1%00x/expenses/export/json`, { headers: { cookie } }))
     expect(download.status).toBe(403)
+  })
+})
+
+describe('request values outside the database range', () => {
+  const groupId = 'g1'
+  const categoryId = 2 ** 31
+  const recordedFrom = '2026-01-01T00:00:00+20:00'
+  const notes = 'First\0second'
+
+  it('answers Invalid on RPC for a number, time zone or text the database cannot store', async () => {
+    const calls = [
+      { tag: 'expenses.list', payload: { groupId, filter: { categoryId }, cursor: null, limit: 5 } },
+      { tag: 'history.activities', payload: { groupId, recordedFrom, limit: 5 } },
+      { tag: 'expenses.create', payload: { groupId, expenseId: 'nul-notes', idempotencyKey: 'nul-notes', expense: draft({ payer: 'pa', people: ['pa'], notes }) } },
+    ]
+    for (const call of calls) {
+      const { exit } = await webRpc(h, { cookie, ...call })
+      expect.soft(exit, call.tag).toMatchObject({ _tag: 'Failure', cause: [{ _tag: 'Fail', error: { _tag: 'Invalid' } }] })
+    }
+  })
+
+  it('tells an agent what to correct and that the write did not commit', async () => {
+    const headers = { 'x-api-key': await h.apiKey('alice') }
+    const calls = [
+      { name: 'list_expenses', args: { groupId, categoryId }, problem: /number/i },
+      { name: 'list_activity', args: { groupId, recordedFrom }, problem: /time zone/i },
+      { name: 'create_expense', args: { groupId, expense: mcpExpense({ paidBy: 'pa', people: ['pa'], notes }) }, problem: /NUL/ },
+    ]
+    for (const { name, args, problem } of calls) {
+      const error = await h.mcp.failure({ name, args, headers })
+      expect.soft(error, name).toEqual({ code: 'BAD_REQUEST', message: expect.stringMatching(problem), outcomeUnknown: false, recovery: 'correct_arguments' })
+    }
   })
 })
 
