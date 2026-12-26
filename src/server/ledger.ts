@@ -103,22 +103,24 @@ export async function listExpenses(
 ) {
   const f = data.filter
   const { limit } = data
-  // The membership check is part of the statement: rows come only from a group the caller belongs to.
-  const member = sql`WITH ${memberCte(data)}`
-  const where: SQL[] = [sql`e.group_id = (SELECT id FROM g WHERE active)`, sql`e.deleted_at IS NULL`, ...filterConditions(f)]
+  const where: SQL[] = [sql`g.active AND e.group_id = g.id`, sql`e.deleted_at IS NULL`, ...filterConditions(f)]
   const order = EXPENSE_ORDERS[f.sort ?? 'date']
   if (data.cursor) where.push(order.after(decodeCursor({ text: data.cursor, order })))
-  const result = await db.execute<ExpenseRow & OrderedRow>(sql`
-    ${member}
-    SELECT ${expenseColumns(data.parts)}, ${order.keys}
-    FROM expenses e
-    WHERE ${sql.join(where, sql` AND `)}
+  // Select the page before looking up names, shares and attribution. An empty page still returns the membership.
+  type Row = { active: boolean } & ((ExpenseRow & OrderedRow) | { id: null })
+  const result = await db.execute<Row>(sql`
+    WITH ${memberCte(data)}
+    SELECT g.active, ${expenseColumns(data.parts)}, ${order.keys}
+    FROM g LEFT JOIN LATERAL (
+      SELECT e.* FROM expenses e
+      WHERE ${sql.join(where, sql` AND `)}
+      ORDER BY ${order.by}
+      LIMIT ${limit + 1} OFFSET ${data.offset ?? 0}
+    ) e ON true
     ORDER BY ${order.by}
-    LIMIT ${limit + 1} OFFSET ${data.offset ?? 0}
   `)
-  const rows = result.rows
-  // No rows: an empty page, or not a member. Only then is the separate check needed.
-  if (rows.length === 0) await requireMember(db, data)
+  requireActive(result.rows[0])
+  const rows = result.rows.filter((row) => row.id !== null)
   const page = rows.slice(0, limit)
   const last = page.at(-1)
   return {
