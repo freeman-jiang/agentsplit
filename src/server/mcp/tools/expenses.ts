@@ -4,6 +4,7 @@
 // services, which check membership, validate, record history and check
 // revisions. Multiple payers are new: `payers` beside the current single `paidBy`.
 import { Schema } from 'effect'
+import { nextOffset } from '../../../shared/api/core'
 import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, IdempotencyKey, Invalid, NewId, SearchText } from '../../../shared/api'
 import { checkUngroupedReceipts, PrivatePeople } from '../../../shared/api/feed'
 import type { ExpenseDraft } from '../../../shared/expense-rules'
@@ -205,7 +206,7 @@ export const listExpenses = defineTool({
     return {
       expenses: page.expenses.map((e) => expenseSummary(liveSource(e), { attribution: attributionOf({ events: e.attributionEvents ?? [], viewer: principal.userId }) })),
       hasMore: page.nextCursor !== null,
-      nextCursor: offset + limit,
+      nextCursor: nextOffset({ cursor: offset, limit }),
     }
   },
 })

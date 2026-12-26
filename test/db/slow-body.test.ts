@@ -153,6 +153,22 @@ it('holds no database connection during slow receipt upload body or slow storage
   expect(tracked.active()).toBe(0)
 })
 
+it.each([
+  ['{', 'JSON'],
+  ['', 'JSON'],
+  ['null', '_tag'],
+  ['[{"_tag":"Ping"},null]', '_tag'],
+  ['{}', '_tag'],
+  ['{"_tag":"Request","id":"1","tag":"session.me","payload":null}', 'headers'],
+  ['[{"_tag":"Request","id":"1","tag":"session.me","payload":null,"headers":[7]}]', 'headers'],
+])('explains a malformed RPC body before taking a connection (case %#)', async (body, field) => {
+  const { app, total } = trackedApp()
+  const response = await app.fetch(new Request(`${BASE}/api/rpc`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body }))
+  expect(response.status).toBe(400)
+  expect(await response.json()).toEqual({ error: expect.stringContaining(field) })
+  expect(total()).toBe(0)
+})
+
 it('refuses oversized RPC and MCP batches, and batched subscriptions/listen', async () => {
   const { app, total } = trackedApp()
   const bigRpcBatch = Array.from({ length: 33 }, (_, i) => ({ _tag: 'Request', id: String(i), tag: 'session.me', payload: null, headers: [] }))

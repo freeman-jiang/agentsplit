@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { addExpense, draft, seedHousehold } from './fixtures'
+import { refocusUntil } from './refocus'
 
 /** Opens the private expense form for the signed-in owner and one invited guest. */
 async function startPrivateExpense(page: Page) {
@@ -88,11 +89,7 @@ for (const { form, read } of [
       route.request().postData()?.includes(`"${read}"`) ? route.fulfill({ status: 503, body: 'offline' }) : route.continue(),
     )
     // A focus event during the initial read shares its response. Wait for a new read.
-    await expect.poll(async () => {
-      const failed = page.waitForResponse((r) => r.status() === 503 && !!r.request().postData()?.includes(`"${read}"`), { timeout: 500 })
-      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-      return failed.then(() => true, () => false)
-    }).toBe(true)
+    await refocusUntil(page, (r) => r.status() === 503 && !!r.request().postData()?.includes(`"${read}"`))
     await expect(page.getByRole('alert').first()).toContainText('The server did not answer.')
     await expect(field).toHaveValue('Keep this draft')
     await page.unroute('**/api/rpc')

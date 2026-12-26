@@ -70,17 +70,18 @@ type ExpenseOrder = {
 /**
  * The orders of expense lists on row `e`, newest first. `keys` selects
  * `key_a` and `key_b` with microseconds, so rows created in the same
- * millisecond are never skipped.
+ * millisecond are never skipped. Live rows all have a null deleted_at.
+ * Keep it and the null ordering in `by` to match the group's indexes.
  */
 export const EXPENSE_ORDERS: { readonly date: ExpenseOrder; readonly updated: ExpenseOrder } = {
   date: {
-    by: sql`e.expense_date DESC, e.created_at DESC, e.id DESC`,
+    by: sql`e.deleted_at, e.expense_date DESC NULLS LAST, e.created_at DESC NULLS LAST, e.id DESC NULLS LAST`,
     keys: sql`e.expense_date::text AS key_a, ${isoMicro(sql`e.created_at`)} AS key_b`,
     after: (k) => sql`(e.expense_date, e.created_at, e.id) < (${k.a}::date, ${k.b}::timestamptz, ${k.id})`,
     valid: (k) => isCalendarDate(k.a) && isUtcTime(k.b),
   },
   updated: {
-    by: sql`e.updated_at DESC, e.id DESC`,
+    by: sql`e.deleted_at, e.updated_at DESC NULLS LAST, e.id DESC NULLS LAST`,
     keys: sql`${isoMicro(sql`e.updated_at`)} AS key_a, '' AS key_b`,
     after: (k) => sql`(e.updated_at, e.id) < (${k.a}::timestamptz, ${k.id})`,
     valid: (k) => isUtcTime(k.a) && k.b === '',

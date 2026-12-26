@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { addExpense, draft, editExpense, seedHousehold } from './fixtures'
+import { refocusUntil } from './refocus'
 
 test('an expense opens from the list without a page load and shows its log', async ({ page, context, baseURL }) => {
   const h = await seedHousehold(context, baseURL ?? '')
@@ -21,16 +22,7 @@ test('a refetch keeps an open draft, and its save after another change shows the
   await page.getByLabel('Description').fill('Standing desk')
   await editExpense(h, id, 1, draft(h, { title: 'Desk (changed elsewhere)', amount: '80.00', date: '2026-11-03' }))
   // The window gets focus again until the editor's data is read again; a suspense query stays fresh for one second.
-  await expect
-    .poll(async () => {
-      const read = page.waitForResponse((r) => r.url().endsWith('/api/rpc') && (r.request().postData() ?? '').includes('expenses.detail'), { timeout: 500 })
-      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
-      return read.then(
-        () => true,
-        () => false,
-      )
-    })
-    .toBe(true)
+  await refocusUntil(page, (r) => r.url().endsWith('/api/rpc') && (r.request().postData() ?? '').includes('expenses.detail'))
   await expect(page.getByLabel('Description')).toHaveValue('Standing desk')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Someone changed this after you opened it.')).toBeVisible()

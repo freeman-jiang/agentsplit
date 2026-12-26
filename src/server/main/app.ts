@@ -2,7 +2,7 @@
 // server, the connection pool, the bucket client and the static files) is in
 // server.ts beside it; this module reaches it only through `Platform`. The
 // plain HTTP routes are in the *-routes.ts modules beside this one.
-import { Context, Layer } from 'effect'
+import { Context, Layer, Predicate, Schema } from 'effect'
 import { HttpRouter } from 'effect/http'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
 import type pg from 'pg'
@@ -67,6 +67,25 @@ const RPC_BODY_BYTES = 1024 * 1024
 const AUTH_BODY_BYTES = 16 * 1024
 /** Maximum Effect RPC calls in one HTTP batch. The web client batches calls within 5 ms (at most ~10 per screen). */
 const MAX_RPC_BATCH = 32
+const isRpcHeaders = Schema.is(Schema.Array(Schema.Tuple([Schema.String, Schema.String])))
+
+/** Check the fields that the transport reads before it can decode a procedure or return an Exit. */
+function rpcBodyProblem(bytes: Uint8Array) {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    return 'Send the RPC request as valid JSON.'
+  }
+  const messages = Array.isArray(parsed) ? parsed : [parsed]
+  if (messages.length > MAX_RPC_BATCH) return `Too many RPC calls in one request (max ${MAX_RPC_BATCH})`
+  for (const message of messages) {
+    if (!Predicate.isObject(message) || typeof message['_tag'] !== 'string') return 'Each RPC message must be an object with a string _tag.'
+    if (message['_tag'] === 'Request' && !isRpcHeaders(message['headers'])) return 'Send RPC headers as an array of string pairs. Use [] for no headers.'
+  }
+  return null
+}
+
 /** Client-side bound on the readiness SELECT 1 so a frozen database fails readiness cleanly. */
 const HEALTH_QUERY_MS = 5_000
 /** Public auth discovery and key endpoints with no per-user data that can be cached briefly at the edge. */
@@ -250,14 +269,9 @@ export function createApp(platform: Platform) {
       url.pathname = RPC_PATH
       const requestId = crypto.randomUUID()
       return withBufferedBody(request, { maxBytes: RPC_BODY_BYTES }, async (whole, bytes) => {
-        if (whole.method === 'POST' && bytes.byteLength > 0) {
-          try {
-            const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes))
-            if (Array.isArray(parsed) && parsed.length > MAX_RPC_BATCH)
-              return jsonError({ status: 400, message: `Too many RPC calls in one request (max ${MAX_RPC_BATCH})` })
-          } catch {
-            // Let Effect RPC answer malformed JSON with its own error.
-          }
+        if (whole.method === 'POST') {
+          const problem = rpcBodyProblem(bytes)
+          if (problem) return jsonError({ status: 400, message: problem })
         }
         const rpcRequest = whole.url === url.href ? whole : new Request(url, whole)
         const deferred: { work: (withDb: WithDb) => Promise<unknown>; call: CallName }[] = []

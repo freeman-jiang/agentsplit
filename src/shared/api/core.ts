@@ -57,6 +57,8 @@ export const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(
 export const NewId = Schema.String.check(Schema.isPattern(GROUP_ID))
 /** The offset of a page: the number of rows before it. */
 export const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+/** Even past the last row, the returned cursor must still be a valid offset. */
+export const nextOffset = ({ cursor, limit }: { cursor: number; limit: number }) => Math.min(cursor + limit, Number.MAX_SAFE_INTEGER)
 /** The rows of one page. */
 export const PageLimit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: LIMITS.pageMax }))
 /** The length of a client-chosen idempotency key. The server's own keys (requestKey) are longer, so the two never meet. */
