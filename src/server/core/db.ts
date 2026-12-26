@@ -1,4 +1,4 @@
-import { createTableRelationsHelpers, extractTablesRelationalConfig, type ExtractTablesWithRelations, type RelationalSchemaConfig } from 'drizzle-orm'
+import { createTableRelationsHelpers, extractTablesRelationalConfig, sql, type ExtractTablesWithRelations, type RelationalSchemaConfig, type SQL } from 'drizzle-orm'
 import { NodePgDatabase, NodePgSession } from 'drizzle-orm/node-postgres'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { Duration, Effect, Random, Result, Schedule } from 'effect'
@@ -31,6 +31,11 @@ export const makeDb = (client: pg.Client | pg.PoolClient | pg.Pool): Db => new N
 /** The app's advisory lock keys (the owner bootstrap takes one key, a quota decision two), one per kind of decision; no two may be equal. */
 export const ADVISORY_LOCKS = { ownerBootstrap: 170031011, receiptQuota: 170031012, groupActivity: 170031013 } as const
 
+/** Roll back before waiting for this advisory lock, then retry the whole write. */
+export class BusyAdvisoryLock {
+  constructor(readonly key: SQL) {}
+}
+
 /** Writes that conflict with a concurrent write (serialization failure or deadlock) are retried. */
 const RETRYABLE = new Set(['40001', '40P01'])
 /** The SQLSTATE of a failed statement, or undefined for anything else. */
@@ -41,7 +46,7 @@ export const sqlState = (error: unknown): string | undefined => {
   return typeof code === 'string' ? code : sqlState(cause)
 }
 /** True for a write conflict with a concurrent write. The transaction rolled back, so nothing changed. */
-export const retryable = (cause: unknown) => RETRYABLE.has(sqlState(cause) ?? '')
+export const retryable = (cause: unknown) => cause instanceof BusyAdvisoryLock || RETRYABLE.has(sqlState(cause) ?? '')
 
 /** The attempts of one SERIALIZABLE transaction. */
 const ATTEMPTS = 10
@@ -71,7 +76,16 @@ export function serializable<A>(db: Db, work: (tx: Db) => Promise<A>): Promise<A
 /** Start a fresh attempt before acquiring a connection. Even BEGIN can fail. */
 export async function serializableAttempts<A>(db: Db, begin: () => (tx: Db) => Promise<A>): Promise<A> {
   const attempt = Effect.tryPromise({
-    try: () => db.transaction(begin(), { isolationLevel: 'serializable' }),
+    try: async () => {
+      try {
+        return await db.transaction(begin(), { isolationLevel: 'serializable' })
+      } catch (cause) {
+        // The rollback released all row locks. Wait in a separate statement so a long
+        // batch cannot use up the retries, then take a fresh snapshot on the next attempt.
+        if (cause instanceof BusyAdvisoryLock) await db.execute(sql`SELECT pg_advisory_xact_lock(${cause.key})`)
+        throw cause
+      }
+    },
     catch: (cause) => cause,
   })
   // Keep the original driver or domain error at the Promise boundary.
