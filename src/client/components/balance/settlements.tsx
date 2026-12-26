@@ -38,9 +38,10 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
                     <span className="font-medium">{nameOf(s.from, props)}</span> {s.from === props.viewer ? 'owe' : 'owes'}{' '}
                     <span className="font-medium">{nameOf(s.to, props)}</span>
                   </span>
-                  <span className="flex w-full items-center justify-between gap-3 sm:w-auto">
+                  {/* On a phone the link shrinks to its least width first, and goes below the amount only when that is not enough. */}
+                  <span className="flex w-full items-center justify-between gap-3 max-sm:flex-wrap sm:w-auto">
                     <span className={cn('text-lg font-semibold num', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
-                    <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36" asChild>
+                    <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36 max-sm:max-w-max max-sm:grow max-sm:basis-36" asChild>
                       <Link to="/$group/payments/create" params={{ group: props.group }} search={{ from: s.from, to: s.to, amount: s.amount, currencyCode: c.currency }}>
                         <Plus className="h-4 w-4" aria-hidden="true" />
                         Record payment
