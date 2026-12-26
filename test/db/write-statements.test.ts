@@ -50,6 +50,14 @@ beforeAll(async () => {
 })
 afterAll(() => h.close())
 
+it('reads current expenses in the same statement as the activity page', async () => {
+  const page = (id: string) => ({ name: 'list_activity', args: { groupId: 'g1', expenseId: id }, headers: alice })
+  const empty = await mcpCall(page('missing'))
+  const live = await h.mcp.callTool(page(expenseId(0)))
+  expect(live.result?.structuredContent?.['activities']).toMatchObject([{ expense: { id: expenseId(0), revision: 1 } }])
+  expect(statements(live)).toBe(empty)
+})
+
 describe('statements per expense write', () => {
   it('MCP create_expense', async () => {
     expect(await mcpCall({ name: 'create_expense', args: { groupId: 'g1', expenseId: expenseId(1), expense } })).toBeLessThanOrEqual(CEILING.mcpCreate)

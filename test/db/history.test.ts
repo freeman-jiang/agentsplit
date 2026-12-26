@@ -302,6 +302,19 @@ describe('the ledger at a boundary (P-HIST-50 to P-HIST-58)', () => {
 })
 
 describe('the Log (P-HIST-28 to P-HIST-39)', () => {
+  it('loads current expenses only for the events shown on the agent page', async () => {
+    const group = await newGroup()
+    const first = next()
+    const second = next()
+    await create({ group, expenseId: first })
+    await create({ group, expenseId: second })
+    for (const order of ['asc', 'desc'] as const) {
+      const page = await tx((db) => listActivities(db, { principal: alice, groupId: group.id, view: 'agent', type: 'create_expense', limit: 1, order }))
+      expect(page.hasMore).toBe(true)
+      expect(page.currentExpenses?.map((e) => e.id)).toEqual([order === 'asc' ? first : second])
+    }
+  })
+
   it('keeps pages fixed at the returned boundary while events are added', async () => {
     const g = await newGroup()
     const expenseId = next()
