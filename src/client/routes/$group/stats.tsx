@@ -218,7 +218,7 @@ function Metric({ label, figure, detail, className }: { label: string; figure: s
     <div className="min-w-0">
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className={cn('mt-1 text-2xl font-medium num', className)}>{figure}</div>
-      {detail && <div className="mt-0.5 text-xs leading-snug text-muted-foreground">{detail}</div>}
+      {detail && <div className="mt-0.5 text-xs leading-snug break-words text-muted-foreground">{detail}</div>}
     </div>
   )
 }

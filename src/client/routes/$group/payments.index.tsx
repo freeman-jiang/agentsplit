@@ -49,7 +49,7 @@ function PaymentsTab() {
                     <div className="truncate">
                       {namesOf({ ids: p.payers.map((x) => x.participantId), names, viewer: null })} → {namesOf({ ids: p.shares.map((x) => x.participantId), names, viewer: null })}
                     </div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs break-words text-muted-foreground">
                       {p.expenseDate} · {attributionLine(p)}
                     </div>
                   </div>
