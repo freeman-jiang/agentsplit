@@ -81,12 +81,12 @@ const encodeCursor = (c: Cursor) => btoa(JSON.stringify(c).replace(/[\u0100-\uff
 const decodeCursor = (data: { text: string; order: (typeof EXPENSE_ORDERS)[keyof typeof EXPENSE_ORDERS] }) => {
   try {
     const value = JSON.parse(atob(data.text)) as Cursor
-    if (typeof value.k === 'string' && typeof value.c === 'string' && typeof value.i === 'string') {
+    if (typeof value.k === 'string' && typeof value.c === 'string' && typeof value.i === 'string' && value.i !== '') {
       const keys = { a: value.k, b: value.c, id: value.i }
       if (data.order.valid(keys)) return keys
     }
   } catch {}
-  throw new Invalid({ message: 'Invalid cursor', field: 'cursor' })
+  throw new Invalid({ message: 'Use the previous page’s nextCursor or null for the first page.', field: 'cursor' })
 }
 
 export async function listExpenses(
@@ -106,7 +106,7 @@ export async function listExpenses(
   const { limit } = data
   const where: SQL[] = [sql`g.active AND e.group_id = g.id`, sql`e.deleted_at IS NULL`, ...filterConditions(f)]
   const order = EXPENSE_ORDERS[f.sort ?? 'date']
-  if (data.cursor) where.push(order.after(decodeCursor({ text: data.cursor, order })))
+  if (data.cursor !== null) where.push(order.after(decodeCursor({ text: data.cursor, order })))
   // Select the page before looking up names, shares and attribution. An empty page still returns the membership.
   type Row = { active: boolean } & ((ExpenseRow & OrderedRow) | { id: null })
   const result = await db.execute<Row>(sql`

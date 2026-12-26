@@ -77,6 +77,13 @@ describe('ledger', () => {
     expect(e.payers).toEqual(payers)
   })
 
+  it.each([
+    { reason: 'an empty cursor', cursor: '' },
+    { reason: 'a cursor with an empty expense ID', cursor: btoa(JSON.stringify({ k: '2026-10-01', c: '2026-10-01T12:00:00Z', i: '' })) },
+  ])('refuses $reason', async ({ cursor }) => {
+    await expect(tx((db) => listExpenses(db, { principal: alice, groupId: shared.groupId, filter: {}, cursor, limit: 1 }))).rejects.toMatchObject({ _tag: 'Invalid', field: 'cursor' })
+  })
+
   it('orders by expense date or by last change, and filters', async () => {
     const h = await household()
     const [newer, older] = [`${h.groupId}-newer`, `${h.groupId}-older`]
