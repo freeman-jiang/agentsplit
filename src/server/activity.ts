@@ -42,7 +42,7 @@ export const actorDeleted = (alias: SQL) => sql`(EXISTS (SELECT 1 FROM deleted_a
  * that account was deleted since (actorDeleted). Rows are append-only, so the
  * readers replace the name; every read of `actor_name` goes through here.
  */
-export const recordedActorName = (alias: SQL) => sql`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
+export const recordedActorName = (alias: SQL) => sql<string | null>`CASE WHEN ${actorDeleted(alias)} THEN ${DELETED_PERSON}::text ELSE nullif(btrim(${alias}.actor_name), '') END`
 
 /** The name to show for the author of activity row `a`, as recorded. */
 export const actorName = sql`CASE WHEN a.source = 'system' AND a.actor_name IS NULL THEN ${SYSTEM_ACTOR} ELSE ${recordedActorName(sql`a`)} END`
@@ -377,6 +377,7 @@ export function groupSnapshot(data: {
  * Records one expense event in the write's transaction: its text, and for a
  * create or update the snapshot of the revision. `principal` null is the
  * system. A baseline (revision 0) is written once; a second one is skipped.
+ * Returns the recorded author name for the write response.
  */
 export async function recordExpenseEvent(
   tx: Db,
@@ -400,7 +401,8 @@ export async function recordExpenseEvent(
     snapshot: data.snapshot ? expenseSnapshot({ group: data.snapshot.group, expense: data.expense, names: data.snapshot.names }) : null,
     ...actorColumns(data.principal),
   })
-  await (data.revision === 0 ? insert.onConflictDoNothing() : insert)
+  const [event] = await (data.revision === 0 ? insert.onConflictDoNothing() : insert).returning({ by: recordedActorName(sql`activities`) })
+  return event?.by ?? null
 }
 
 /** Records one group event: a create, a settings change with its snapshot, or an access change with its text. */
