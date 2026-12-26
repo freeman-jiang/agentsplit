@@ -182,12 +182,13 @@ describe('ungrouped expenses', () => {
     await h.group({ id: 'receipt-home', people: ['p1', 'p2'], members: [[owner.id, 'p1', 'admin'], [friend.id, 'p2', 'member']] })
     const people = [{ kind: 'account', id: 'me', userId: owner.id }, { kind: 'account', id: 'friend', userId: friend.id }]
     const documents = [{ id: 'doc', url: 'r2://agentsplit-receipts/receipts/file.png', width: 10, height: 10 }]
-    const error = await h.mcp.failure({
-      name: 'create_expense',
-      headers: { 'x-api-key': await h.apiKey(owner.id) },
-      args: { people, expense: mcpExpense({ paidBy: 'me', people: ['me', 'friend'], documents }) },
-    })
+    const headers = { 'x-api-key': await h.apiKey(owner.id) }
+    const agentExpense = mcpExpense({ paidBy: 'me', people: ['me', 'friend'] })
+    const error = await h.mcp.failure({ name: 'create_expense', headers, args: { people, expense: { ...agentExpense, documents } } })
     expect(error).toMatchObject({ code: 'BAD_REQUEST', recovery: 'correct_arguments', message: expect.stringContaining('attach') })
+    const uploads = [{ filename: 'receipt.png', contentType: 'image/png', bytes: 64 }]
+    const uploadError = await h.mcp.failure({ name: 'create_expense', headers, args: { people, expense: agentExpense, uploads } })
+    expect(uploadError).toMatchObject({ code: error.code, recovery: error.recovery, message: error.message })
     const expenseId = newExpenseId()
     const expense = draft({ payer: 'me', people: ['me', 'friend'] })
     const save = (receipts: typeof documents) => webRpc(h, {
