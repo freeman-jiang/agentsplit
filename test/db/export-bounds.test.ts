@@ -123,11 +123,15 @@ describe('export rate limits across HTTP and MCP', () => {
 })
 
 describe('receipt ZIP bounds and concurrency limits', () => {
-  it('refuses receipt archives over maxEntries or maxBytes before touching storage', async () => {
+  // The size checks need three receipts. The concurrency check holds a storage read open.
+  beforeAll(async () => {
     for (let i = 0; i < 3; i++) {
       const uploaded = await h.fetch(await receiptUpload({ baseUrl: BASE, groupId: 'g-exp', file: png({ width: 40, height: 30, bytes: 1024 }), cookie: aliceCookie }))
       expect(uploaded.status).toBe(200)
     }
+  })
+
+  it('refuses receipt archives over maxEntries or maxBytes before touching storage', async () => {
     const p = principal('alice', { name: 'Alice' })
     await expect(h.withDb((db) => receiptArchive(db, { principal: p, groupId: 'g-exp', maxEntries: 2 }))).rejects.toMatchObject({
       _tag: 'Invalid',
