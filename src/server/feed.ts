@@ -75,7 +75,7 @@ export async function listFeed(db: Db, data: { principal: Principal; filter: Fee
       m.participant_id AS viewer_participant_id,
       ${order.keys},
       coalesce((SELECT json_agg(json_build_object('id', p.id, 'name', ${participantName}, 'deletedAt', ${iso(sql`p.deleted_at`)}) ORDER BY p.id) FROM participants p
-        WHERE p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
+        WHERE p.group_id = e.group_id AND p.id IN (SELECT participant_id FROM expense_payers WHERE expense_id = e.id
           UNION SELECT participant_id FROM expense_shares WHERE expense_id = e.id)), '[]') AS people
     FROM ${myMemberships(data.principal.userId)} m
     JOIN groups g ON ${sql.join(group, sql` AND `)}
