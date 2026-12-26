@@ -37,6 +37,8 @@ enum Entry: Equatable {
     private(set) var unconfirmed = false
     private(set) var failure: Failure?
     private var keys: [Data: String] = [:]
+    /// A delete always names the entry and revision this editor opened.
+    private let deleteKey = newIdempotencyKey()
 
     init(groupId: String, entry: Entry) {
         self.groupId = groupId
@@ -82,7 +84,7 @@ enum Entry: Equatable {
         guard case .edit(let expenseId, let revision) = entry else { return }
         writing = true
         defer { writing = false }
-        _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: groupId, expenseId: expenseId, expectedRevision: revision, idempotencyKey: newIdempotencyKey()))
+        _ = try await client.call(Api.Rpc.ExpensesDelete.self, .init(groupId: groupId, expenseId: expenseId, expectedRevision: revision, idempotencyKey: deleteKey), write: true)
     }
 
     /// Uploads the PDF that a person chose to the entry's group and returns it for the draft, which has

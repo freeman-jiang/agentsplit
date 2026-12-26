@@ -111,6 +111,28 @@ final class RecordedServer: URLProtocol {
         XCTAssertFalse(write.busy)
     }
 
+    /// A delete that reached the server leaves no entry to delete again. Only the same key
+    /// lets the server return the original success instead of a missing-entry error.
+    func testADeleteRetriesTheSameRequestAfterALostAnswer() async throws {
+        struct Call: Decodable { let payload: Api.Rpc.ExpensesDelete.Payload }
+        let write = EntryWrite(groupId: "group-1", entry: .edit(expenseId: "expense-1", revision: 1))
+        RecordedServer.answers["expenses.delete"] = "no-response"
+        do {
+            try await write.remove(client: client)
+            XCTFail("The delete had no answer")
+        } catch let failure as Failure {
+            XCTAssertEqual(failure, Failure.describe(nil, write: true))
+        }
+        XCTAssertFalse(write.busy)
+        RecordedServer.answers = [:]
+        try await write.remove(client: client)
+        let requests = try RecordedServer.requests.map { request in
+            try XCTUnwrap(JSONDecoder().decode([Call].self, from: XCTUnwrap(request.httpBody)).first?.payload)
+        }
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.first, requests.last)
+    }
+
     /// Each screen's procedure decodes the server's real answer with the generated types.
     func testEveryScreenDecodesTheServersAnswers() async throws {
         let me = try await client.call(Api.Rpc.SessionMe.self)
