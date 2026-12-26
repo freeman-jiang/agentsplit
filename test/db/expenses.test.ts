@@ -14,6 +14,7 @@ import type { StoredDocument } from '~/server/expense-read'
 import { locateExpense, getExpenseDetail, listCategories } from '~/server/expenses'
 import { getSavedExpense } from '~/server/history'
 import { createExpense, deleteExpense, getGroup, listExpenses, updateExpense } from '~/server/ledger'
+import { instrumentPool, withPerfCounters } from '~/server/perf'
 import { listRecurring, materializeDue, processGroup } from '~/server/recurring'
 import { testDatabase, type TestDatabase } from '../kit/database'
 import { draft } from '../kit/drafts'
@@ -72,6 +73,7 @@ let home: Household
 
 beforeAll(async () => {
   database = await testDatabase()
+  instrumentPool(database.pool)
   home = await household({ receipts: [doc1.url, doc2.url] })
   // Mallory's group, which Alice and Bob are not in.
   const groupId = nextGroup()
@@ -195,6 +197,19 @@ describe('expense writes', () => {
     expect(await conversion()).toBe('CAD')
     await home.update({ expenseId, expectedRevision: 1, expense: home.expense({ title: 'Renamed', vendor: null, amount: '60.00' }) })
     expect(await conversion()).toBeNull()
+  })
+
+  it('reads membership, the expense and its receipts in one statement, also by slug', async () => {
+    const expenseId = nextExpense()
+    await home.create({ expenseId, documents: [doc1] })
+    const read = () => database.withDb((db) => getExpenseDetail(db, { principal: bob, groupId: home.slug, expenseId }))
+    const counters = { queries: 0, dbMs: 0 }
+    const detail = await withPerfCounters(counters, read)
+    expect(detail.expense.groupId).toBe(home.groupId)
+    expect(detail.documents[0]?.downloadUrl).toBe(`/api/receipts?groupId=${home.groupId}&url=${encodeURIComponent(doc1.url)}`)
+    expect(counters.queries).toBe(1)
+    await home.remove({ expenseId, expectedRevision: 1 })
+    await expect(read()).rejects.toMatchObject({ _tag: 'NotFound', entity: 'expense', id: expenseId })
   })
 
   it('names who added and who last edited an expense', async () => {

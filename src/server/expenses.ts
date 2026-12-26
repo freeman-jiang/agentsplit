@@ -9,9 +9,10 @@ import { FAIR_USE, FAIR_USE_LIMITS, LIMITS } from '../shared/limits'
 import { receiptDownloadPath } from '../shared/paths'
 import { RECEIPT_CONTENT_TYPES, RECURRENCES, SPLIT_MODES, type ExpenseKind } from '../shared/vocabulary'
 import { attributionOf } from './activity'
-import { myMemberships, requireMember, type Principal } from './core/access'
+import { myMemberships, type Principal } from './core/access'
 import type { Db } from './core/db'
-import { expenseColumns, openLink, toExpense, type ExpenseRow } from './expense-read'
+import { openLink } from './expense-read'
+import { getExpense } from './ledger'
 
 /** Every category, ordered by ID (P-EXP-102: the current app has no order). */
 export async function listCategories(db: Db) {
@@ -23,14 +24,7 @@ export async function listCategories(db: Db) {
  * recurrence, for the edit screen (P-EXP-45, P-EXP-46).
  */
 export async function getExpenseDetail(db: Db, data: { principal: Principal; groupId: string; expenseId: string }) {
-  const { groupId } = await requireMember(db, data)
-  const result = await db.execute<ExpenseRow>(sql`
-    SELECT ${expenseColumns({ documents: true, attribution: true })}
-    FROM expenses e WHERE e.id = ${data.expenseId} AND e.group_id = ${groupId}
-  `)
-  const [row] = result.rows
-  if (!row || row.deleted) throw new NotFound({ entity: 'expense', id: data.expenseId })
-  const expense = toExpense(row)
+  const expense = await getExpense(db, { ...data, parts: { documents: true, attribution: true } })
   const open = openLink(expense)
   return {
     expense,
@@ -39,7 +33,7 @@ export async function getExpenseDetail(db: Db, data: { principal: Principal; gro
       url: d.url,
       width: d.width,
       height: d.height,
-      downloadUrl: receiptDownloadPath({ groupId, url: d.url }),
+      downloadUrl: receiptDownloadPath({ groupId: expense.groupId, url: d.url }),
       deleted: d.deleted,
     })),
     attribution: attributionOf({ events: expense.attributionEvents ?? [], viewer: data.principal.userId }),

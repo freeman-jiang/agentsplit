@@ -128,10 +128,15 @@ export async function listExpenses(
 }
 
 export async function getExpense(db: Db, data: { principal: Principal; groupId: string; expenseId: string; parts?: ExpenseParts }) {
-  const { groupId } = await requireMember(db, data)
-  const [expense] = await loadExpenses(db, { ids: [data.expenseId], groupId, ...(data.parts ? { parts: data.parts } : {}) })
-  if (!expense || expense.deleted) throw new NotFound({ entity: 'expense', id: data.expenseId })
-  return expense
+  type Row = { active: boolean } & (ExpenseRow | { id: null })
+  const result = await db.execute<Row>(sql`
+    WITH ${memberCte(data)}
+    SELECT g.active, ${expenseColumns(data.parts)}
+    FROM g LEFT JOIN expenses e ON g.active AND e.group_id = g.id AND e.id = ${data.expenseId} AND e.deleted_at IS NULL
+  `)
+  const row = requireActive(result.rows[0])
+  if (row.id === null) throw new NotFound({ entity: 'expense', id: data.expenseId })
+  return toExpense(row)
 }
 
 // ---------- writes ----------
