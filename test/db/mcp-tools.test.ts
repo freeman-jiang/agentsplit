@@ -160,8 +160,9 @@ describe('protocol', () => {
 
 describe('tool advertisement', () => {
   type AdvertisedAnnotations = { title?: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
-  type Advertised = { name: string; title?: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
+  type Advertised = { name: string; title?: string; description: string; annotations: AdvertisedAnnotations; securitySchemes: unknown; _meta: unknown; inputSchema: JsonNode; outputSchema: JsonNode }
   type JsonNode = {
+    description?: string
     type?: string | string[]
     properties?: Record<string, JsonNode>
     required?: string[]
@@ -263,6 +264,17 @@ describe('tool advertisement', () => {
           if (b.items) outputs(a.items, b.items, `${path}[]`)
         })
       outputs(now.outputSchema, before.outputSchema, now.name)
+    }
+  })
+
+  it('describes receipt downloads for both API key and OAuth clients', async () => {
+    const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
+    const tools = (r.body as { result: { tools: Advertised[] } }).result.tools
+    const detail = tools.find((t) => t.name === 'get_expense')
+    const url = detail?.outputSchema.properties?.['expense']?.properties?.['documents']?.items?.properties?.['downloadUrl']
+    for (const text of [detail?.description, url?.description]) {
+      expect(text).toContain('X-API-Key')
+      expect(text).toContain('OAuth')
     }
   })
 
