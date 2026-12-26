@@ -26,16 +26,18 @@ export type CallName = { readonly name: string; readonly requestId?: string | un
 
 /**
  * What the database refused in the request: a CHECK or invariant trigger
- * (23514), a missing referenced row (23503), a taken unique key (23505), or a
- * date or time that it cannot read, such as February 30 (22007, 22008). These
- * answer the request, so they are not outages; the text names no table.
+ * (23514), a missing referenced row (23503), a taken unique key (23505), or
+ * a number, date, time or character it cannot store. The text names no table.
  */
 const REFUSALS: Readonly<Record<string, () => Invalid>> = {
   '23514': () => new Invalid({ message: 'The change breaks a rule of the ledger. Check the amounts, the splits and the other fields.' }),
   '23503': () => new Invalid({ message: 'The change names a record that does not exist.' }),
   '23505': () => new Invalid({ message: 'A record with this ID or name already exists. Read it before retrying.', reason: 'state' }),
+  '22003': () => new Invalid({ message: 'A number in the request is out of range. Use a smaller value.' }),
   '22007': () => new Invalid({ message: 'A date or time in the request is not valid.' }),
   '22008': () => new Invalid({ message: 'A date or time in the request does not exist.' }),
+  '22009': () => new Invalid({ message: 'Use a valid time zone offset or UTC (Z).' }),
+  '22021': () => new Invalid({ message: 'Remove the NUL character from the request text.' }),
 }
 
 /** The answer for a thrown value. Anything that is not an answer is logged with `call` and becomes Unavailable. */
