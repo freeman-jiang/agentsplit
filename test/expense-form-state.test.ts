@@ -51,6 +51,13 @@ describe('expense form state', () => {
     expect(check(base({ payerMode: 'several', payerAmounts: { pa: '55', pb: '40' } }), people, '.').issues).toEqual([])
   })
 
+  it('says for a refund what is missing or too much by its size, as the hint does', () => {
+    const refund = (pa: string) => check(base({ amount: '-95', payerMode: 'several', payerAmounts: { pa, pb: '-40' } }), people, '.').issues.map((i) => i.message)
+    expect(refund('-45')).toEqual(['The payments add up to -85.00, 10.00 short of the expense amount (-95.00).'])
+    expect(refund('-65')).toEqual(['The payments add up to -105.00, 10.00 over the expense amount (-95.00).'])
+    expect(refund('-55')).toEqual([])
+  })
+
   it('reopens a saved amount split exactly, including a skipped person (P-MONEY-86, P-MONEY-95)', () => {
     const state = stateFromExpense({
       participants: people,
