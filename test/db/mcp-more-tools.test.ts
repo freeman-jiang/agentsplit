@@ -8,10 +8,10 @@ import type { ExpenseCreateArgument } from '~/server/mcp/tools/expenses'
 import { accountBalances } from '~/server/balances'
 import { exportCsv, exportJson } from '~/server/export'
 import { CURRENCY_CODES } from '~/shared/currencies'
-import { mcpExpense } from '../kit/drafts'
+import { draft, mcpExpense } from '../kit/drafts'
 import { principal } from '../kit/people'
 import { id21Counter } from '../kit/ids'
-import { checked as checkedCall, type Harness, startHarness } from './harness'
+import { checked as checkedCall, type Harness, startHarness, webRpc } from './harness'
 
 let h: Harness
 let alice: Record<string, string>
@@ -176,6 +176,30 @@ describe('feed and options', () => {
 })
 
 describe('ungrouped expenses', () => {
+  it('refuses receipts on both transports before creating a private expense and lets the caller correct the request', async () => {
+    const owner = await h.account('receipt-owner')
+    const friend = await h.account('receipt-friend')
+    await h.group({ id: 'receipt-home', people: ['p1', 'p2'], members: [[owner.id, 'p1', 'admin'], [friend.id, 'p2', 'member']] })
+    const people = [{ kind: 'account', id: 'me', userId: owner.id }, { kind: 'account', id: 'friend', userId: friend.id }]
+    const documents = [{ id: 'doc', url: 'r2://agentsplit-receipts/receipts/file.png', width: 10, height: 10 }]
+    const headers = { 'x-api-key': await h.apiKey(owner.id) }
+    const agentExpense = mcpExpense({ paidBy: 'me', people: ['me', 'friend'] })
+    const error = await h.mcp.failure({ name: 'create_expense', headers, args: { people, expense: { ...agentExpense, documents } } })
+    expect(error).toMatchObject({ code: 'BAD_REQUEST', recovery: 'correct_arguments', message: expect.stringContaining('attach') })
+    const uploads = [{ filename: 'receipt.png', contentType: 'image/png', bytes: 64 }]
+    const uploadError = await h.mcp.failure({ name: 'create_expense', headers, args: { people, expense: agentExpense, uploads } })
+    expect(uploadError).toMatchObject({ code: error.code, recovery: error.recovery, message: error.message })
+    const expenseId = newExpenseId()
+    const expense = draft({ payer: 'me', people: ['me', 'friend'] })
+    const save = (receipts: typeof documents) => webRpc(h, {
+      tag: 'expenses.createUngrouped',
+      cookie: owner.cookie,
+      payload: { people, expenseId, idempotencyKey: 'private-receipts', expense: { ...expense, documents: receipts } },
+    })
+    expect((await save(documents)).exit).toMatchObject({ _tag: 'Failure', cause: [{ error: { _tag: 'Invalid', message: error.message } }] })
+    expect((await save([])).exit).toMatchObject({ _tag: 'Success', value: { expenseId, revision: 1 } })
+  })
+
   it('creates a private expense with people and maps their labels to participants', async () => {
     const owner = await newAccount('private-alice', { name: 'Alice' })
     const { expenseId, email, created } = await privateExpense(owner)

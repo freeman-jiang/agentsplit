@@ -1,4 +1,5 @@
 import { Effect, Layer } from 'effect'
+import { checkUngroupedReceipts } from '../../shared/api/feed'
 import * as balances from '../balances'
 import * as feed from '../feed'
 import { Api, AppConfig, read, write } from '../rpc'
@@ -12,7 +13,10 @@ export const FeedHandlers = Layer.mergeAll(
   Api.toLayerHandler('expenses.createUngrouped', ({ expenseId, idempotencyKey, people, expense }) =>
     Effect.gen(function* () {
       const { baseUrl } = yield* AppConfig
-      return yield* write((db, principal) => ungrouped.createUngroupedExpense(db, { principal, baseUrl, expenseId, idempotencyKey, people, expense }))
+      return yield* write((db, principal) => {
+        checkUngroupedReceipts({ expense })
+        return ungrouped.createUngroupedExpense(db, { principal, baseUrl, expenseId, idempotencyKey, people, expense })
+      })
     }),
   ),
   Api.toLayerHandler('expenses.renewInvitation', ({ groupId, participantId }) =>

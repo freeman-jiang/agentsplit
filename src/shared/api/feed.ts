@@ -19,6 +19,7 @@ import {
   GroupKindSchema,
   Id,
   IdempotencyKey,
+  Invalid,
   NameInput,
   NewId,
   PageLimit,
@@ -158,6 +159,11 @@ export const PrivatePerson = Schema.Union([
 
 /** The people of a new ungrouped expense, the caller included. */
 export const PrivatePeople = Schema.Array(PrivatePerson).check(Schema.isBetweenLength(2, LIMITS.participantsPerGroup))
+
+/** Receipts need the private context that this request creates. */
+export function checkUngroupedReceipts(data: { expense: Pick<typeof ExpenseInput.Type, 'documents'>; uploads?: readonly object[] }) {
+  if (data.uploads?.length || data.expense.documents?.length) throw new Invalid({ message: 'Save an ungrouped expense first, then attach its receipts.' })
+}
 
 export const UngroupedResult = Schema.Struct({
   expenseId: Schema.String,
