@@ -4046,7 +4046,8 @@ enum Bridge {
                     var categoryId: Double
                     var recurrence: Api.Recurrence
                     var expenseDate: String
-                    private enum CodingKeys: String, CodingKey { case title = "title"; case vendor = "vendor"; case categoryId = "categoryId"; case recurrence = "recurrence"; case expenseDate = "expenseDate" }
+                    var amount: String
+                    private enum CodingKeys: String, CodingKey { case title = "title"; case vendor = "vendor"; case categoryId = "categoryId"; case recurrence = "recurrence"; case expenseDate = "expenseDate"; case amount = "amount" }
                     func encode(to encoder: any Encoder) throws {
                         var container = encoder.container(keyedBy: CodingKeys.self)
                         try container.encode(title, forKey: .title)
@@ -4054,6 +4055,7 @@ enum Bridge {
                         try container.encode(categoryId, forKey: .categoryId)
                         try container.encode(recurrence, forKey: .recurrence)
                         try container.encode(expenseDate, forKey: .expenseDate)
+                        try container.encode(amount, forKey: .amount)
                     }
                 }
             }

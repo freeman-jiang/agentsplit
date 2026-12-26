@@ -8,8 +8,12 @@ import { checkEntry } from './number-entry'
 /** What the payment form asks for. */
 export type PaymentFields = { readonly from: string; readonly to: string; readonly amount: string; readonly currency: CurrencyCode; readonly date: string; readonly note: string }
 
-/** The fields that an edit keeps, and the original date for validation. */
-export type SavedPayment = { readonly title: string; readonly vendor: string | null; readonly categoryId: number; readonly recurrence: Recurrence; readonly expenseDate: string }
+/** The fields that an edit keeps, and the original amount and date for validation. */
+export type SavedPayment = { readonly title: string; readonly vendor: string | null; readonly categoryId: number; readonly recurrence: Recurrence; readonly expenseDate: string; readonly amount: string }
+
+/** The ledger can contain negative payments. Only those edits accept a signed total. */
+export const paymentAmount = (data: { fields: PaymentFields; saved: SavedPayment | null; separator: string }) =>
+  checkEntry({ text: data.fields.amount, kind: data.saved?.amount.startsWith('-') ? 'total' : 'payment', currency: data.fields.currency, separator: data.separator })
 
 /** A payment the form can edit: one sender and one recipient (P-BAL-89). Any other entry opens in the expense form. */
 export const isSimplePayment = (expense: { readonly kind: ExpenseKind; readonly payers: readonly object[]; readonly shares: readonly object[] }) =>
@@ -31,7 +35,7 @@ export function paymentDraft(data: {
   | { readonly ok: true; readonly draft: ExpenseDraft; readonly resolved: ResolvedExpense }
   | { readonly ok: false; readonly message: string; readonly amount: AmountIssue | null } {
   const { from, to, currency, date, note } = data.fields
-  const entry = checkEntry({ text: data.fields.amount, kind: 'payment', currency, separator: data.separator })
+  const entry = paymentAmount(data)
   const amountIssue = entry.ok ? null : { message: entry.message, live: entry.live }
   if (!from || !to) return { ok: false, message: 'Choose a sender and recipient.', amount: amountIssue }
   if (from === to) return { ok: false, message: 'Sender and recipient must be different people.', amount: amountIssue }
