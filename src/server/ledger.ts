@@ -516,8 +516,10 @@ async function save(
     if (documents && (before || documents.length)) await writeDocuments(tx, { groupId, expenseId, documents, saved: before ? documentsOf(before) : [] })
     await syncRecurrence(tx, { groupId, expenseId, link: context.link, event: { kind: 'save', previous: before, current: expense } })
     const stored = await storedExpense(tx, expenseId)
-    await record(tx, { context, principal, type: plan.kind, expense: stored, revision })
-    return plan.kind === 'create_expense' && data.onCreate ? { ...stored, ...(await data.onCreate(stored)) } : stored
+    // The snapshot read precedes the event that names this revision's author.
+    const by = await record(tx, { context, principal, type: plan.kind, expense: stored, revision })
+    const result = revision === 1 ? { ...stored, addedBy: by } : { ...stored, editedBy: by }
+    return plan.kind === 'create_expense' && data.onCreate ? { ...result, ...(await data.onCreate(result)) } : result
   })
 }
 
