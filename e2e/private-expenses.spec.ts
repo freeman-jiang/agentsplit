@@ -69,6 +69,39 @@ test('an ungrouped expense uses the full expense form with the private options, 
   await expect(page.getByRole('region', { name: 'Payments for this expense' })).toContainText('Settled in USD.')
 })
 
+for (const { form, read } of [
+  { form: 'expense', read: 'expenses.context' },
+  { form: 'expense', read: 'expenses.detail' },
+  { form: 'repayment', read: 'expenses.context' },
+]) {
+  test(`a private ${form} keeps its draft when a refresh of ${read} fails`, async ({ page, context, baseURL }) => {
+    await seedHousehold(context, baseURL ?? '')
+    await startPrivateExpense(page)
+    await page.getByRole('button', { name: 'Add expense' }).click()
+    await page.getByRole('link', { name: 'View expense' }).click()
+    await expect(page.getByLabel('Description')).toHaveValue('Concert tickets')
+    if (form === 'repayment') await page.locator('a[href*="amount="]', { hasText: 'Record payment' }).click()
+    const field = page.getByLabel(form === 'repayment' ? 'Note (optional)' : 'Description')
+    await field.fill('Keep this draft')
+
+    await page.route('**/api/rpc', (route) =>
+      route.request().postData()?.includes(`"${read}"`) ? route.fulfill({ status: 503, body: 'offline' }) : route.continue(),
+    )
+    // A focus event during the initial read shares its response. Wait for a new read.
+    await expect.poll(async () => {
+      const failed = page.waitForResponse((r) => r.status() === 503 && !!r.request().postData()?.includes(`"${read}"`), { timeout: 500 })
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+      return failed.then(() => true, () => false)
+    }).toBe(true)
+    await expect(page.getByRole('alert').first()).toContainText('The server did not answer.')
+    await expect(field).toHaveValue('Keep this draft')
+    await page.unroute('**/api/rpc')
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(field).toHaveValue('Keep this draft')
+  })
+}
+
 test('a private create whose response is lost opens the saved expense instead of failing (P-UNGROUP-19)', async ({ page, context, baseURL }) => {
   await seedHousehold(context, baseURL ?? '')
   await startPrivateExpense(page)

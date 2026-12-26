@@ -1,8 +1,17 @@
 // The parts of the /expenses pages that show where an expense lives.
+import type { UseQueryResult } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { describeError } from '~/client/errors'
 import type { ExpenseContext } from '~/shared/api'
 import { Input } from '~/client/ui/input'
 import { groupRef } from '~/shared/groups'
+
+/** A failed background read must not unmount an open draft. A refusal still closes the editor. */
+export function expenseRead<T>({ data, error }: UseQueryResult<T>) {
+  const failure = error && describeError(error)
+  const status = failure ? <p role="alert">{failure.message}</p> : data ? null : <p role="status">Loading expense…</p>
+  return { data: failure && failure.kind !== 'unknown' ? undefined : data, status }
+}
 
 /**
  * The line above an expense or a repayment: back to the dashboard, and the

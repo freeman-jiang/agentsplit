@@ -3,12 +3,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 import { usePageTarget } from '~/client/components/entry-write'
 import { PaymentForm } from '~/client/components/payment-form'
-import { describeError } from '~/client/errors'
 import { expenseContextQuery } from '~/client/queries/feed'
 import { paymentPrefill, paymentSearch } from '~/client/search'
 import { randomId } from '~/shared/ids'
 import type { ExpenseContext } from '~/shared/api'
-import { PrivateContextHeader } from '../-private-context'
+import { expenseRead, PrivateContextHeader } from '../-private-context'
 
 export const Route = createFileRoute('/expenses/$expenseId/payments/create')({
   // "Record repayment" links prefill the suggested transfer.
@@ -19,10 +18,13 @@ export const Route = createFileRoute('/expenses/$expenseId/payments/create')({
 
 function RecordPayment() {
   const { expenseId } = Route.useParams()
-  const context = useQuery(expenseContextQuery(expenseId))
-  if (context.error) return <p role="alert">{describeError(context.error).message}</p>
-  if (!context.data) return <p role="status">Loading expense…</p>
-  return <Repayment data={context.data} />
+  const context = expenseRead(useQuery(expenseContextQuery(expenseId)))
+  return (
+    <>
+      {context.status}
+      {context.data && <Repayment data={context.data} />}
+    </>
+  )
 }
 
 function Repayment({ data }: { data: typeof ExpenseContext.Type }) {
