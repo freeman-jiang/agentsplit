@@ -13,7 +13,7 @@ import type { ActivityType, ExpenseKind } from '../shared/vocabulary'
 import { memberCte, requireActive, type Principal } from './core/access'
 import { activitySource, activityText, actorDeleted, attributionEvents, notBaseline, recordedActorName, savedTitle, type AttributionEvent } from './activity'
 import type { Db } from './core/db'
-import { passesFilter, tombstonesJson, type ExpenseFilter, type Tombstone } from './expense-read'
+import { expenseColumns, passesFilter, toExpense, tombstonesJson, type ExpenseFilter, type ExpenseRow, type Tombstone } from './expense-read'
 import { deletedParticipantsJson } from './people'
 import { iso } from './sql'
 
@@ -126,7 +126,7 @@ export type ActivityQuery = typeof ActivityQuerySchema.Type
  * none is given), with each event's saved state and the state before it, in
  * one statement.
  */
-export async function listActivities(db: Db, data: { principal: Principal; groupId: string; withActors?: boolean } & ActivityQuery) {
+export async function listActivities(db: Db, data: { principal: Principal; groupId: string; view?: 'log' | 'agent' } & ActivityQuery) {
   checkBoundary(data)
   if (data.recordedFrom && data.recordedTo && Date.parse(data.recordedFrom) > Date.parse(data.recordedTo))
     throw new Invalid({ message: 'recordedFrom must be on or before recordedTo', field: 'recordedFrom' })
@@ -142,7 +142,15 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   if (data.to) where.push(sql`a.time < ((${data.to}::date + 1)::timestamp AT TIME ZONE 'UTC')`)
   if (data.recordedFrom) where.push(sql`${ms(sql`a.time`)} >= ${data.recordedFrom}::timestamptz`)
   if (data.recordedTo) where.push(sql`${ms(sql`a.time`)} <= ${data.recordedTo}::timestamptz`)
-  const result = await db.execute<Head & { activities: ActivityRow[]; tombstones: Tombstones }>(sql`
+  // The Log needs only the kind. The agent gets each live expense once, from the page's snapshot.
+  const agent = data.view === 'agent'
+  const current = agent && !historical
+    ? sql`(SELECT json_agg(x) FROM (
+        SELECT ${expenseColumns()} FROM expenses e
+        WHERE e.group_id = g.id AND e.deleted_at IS NULL AND e.id IN (SELECT expense_id FROM page)
+      ) x)`
+    : sql`NULL::json`
+  const result = await db.execute<Head & { activities: ActivityRow[]; current_expenses: ExpenseRow[] | null; tombstones: Tombstones }>(sql`
     WITH ${memberCte(data)}, ${boundaryCte(data)},
     page AS (
       SELECT a.* FROM activities a, g WHERE ${sql.join(where, sql` AND `)}
@@ -157,12 +165,13 @@ export async function listActivities(db: Db, data: { principal: Principal; group
           'actorName', coalesce(${recordedActorName(sql`p`)}, who.name), 'actorDeleted', ${actorDeleted(sql`p`)}, 'actorUserId', p.actor_user_id, 'agentKeyId', p.agent_key_id, 'verified', p.actor_user_id IS NOT NULL,
           'agent', p.agent_key_id IS NOT NULL OR ${activitySource(sql`p`)} = 'agent',
           'snapshot', p.snapshot, 'previous', prev.snapshot,
-          'live', ${historical ? sql`NULL` : sql`(SELECT json_build_object('kind', e.kind) FROM expenses e WHERE e.id = p.expense_id AND e.group_id = p.group_id AND e.deleted_at IS NULL)`}
+          'live', ${historical || agent ? sql`NULL` : sql`(SELECT json_build_object('kind', e.kind) FROM expenses e WHERE e.id = p.expense_id AND e.group_id = p.group_id AND e.deleted_at IS NULL)`}
         ) ORDER BY p.sequence ${order})
         FROM page p
         LEFT JOIN activities prev ON prev.group_id = p.group_id AND prev.expense_id = p.expense_id AND prev.expense_revision = p.expense_revision - 1
         LEFT JOIN participants who ON who.id = p.participant_id AND who.group_id = p.group_id
       ), '[]') AS activities,
+      ${current} AS current_expenses,
       ${tombstonesJson(sql`g.id`)} AS tombstones,
       ${categoriesColumn},
       ${deletedPeopleColumn}
@@ -175,6 +184,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
   const deletedPeople = new Set(head.deleted_people)
   return {
     groupId: head.group_id,
+    ...(head.current_expenses ? { currentExpenses: head.current_expenses.map(toExpense) } : {}),
     atActivityId: head.boundary_id,
     asOf: boundaryTime({ selection: data, head }),
     activities: rows.slice(0, limit).map((a) => ({
@@ -193,7 +203,7 @@ export async function listActivities(db: Db, data: { principal: Principal; group
       previousSnapshot: marked(read(a.previous, categories, head), head.tombstones),
       expense: a.live,
       // Only on request (MCP list_activity): the Log never shows user or key IDs (P-ACCESS-30, P-EXPORT-14).
-      ...(data.withActors ? { actor: { userId: a.actorUserId, agentKeyId: a.agentKeyId } } : {}),
+      ...(agent ? { actor: { userId: a.actorUserId, agentKeyId: a.agentKeyId } } : {}),
     })),
     hasMore: rows.length > limit,
     nextCursor: cursor + limit,
