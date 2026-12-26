@@ -72,6 +72,7 @@ describe('protocol', () => {
       // v1's money and naming rules stay in the text (P-MCP-06).
       expect(result.instructions).toContain('decimal strings')
       expect(result.instructions).toContain('global')
+      expect(result.instructions).toMatch(/same credential.*access.*7 days/)
       expect(result.instructions).not.toContain('minor units')
       expect(r.headers.get('cache-control')).toBe('no-store')
     }

@@ -18,6 +18,7 @@ import { requestKey } from '../../idempotency'
 import { renewPrivateInvitation } from '../../ungrouped'
 import { defineTool } from './registry'
 import { PageLimit, trimmed } from './inputs'
+import { createRetryRules } from './instructions'
 import { DateTime, DeletedParticipant, GroupFields, groupFields, GroupParticipant, Id, NonNegativeInt, NullableString, optional, repeatNotice } from './wire'
 
 export const listGroups = defineTool({
@@ -160,8 +161,8 @@ export const createGroup = defineTool({
   kind: 'write',
   destructive: false,
   description:
-    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. Pass idempotencyKey (or a 21-character groupId) so retries return the original group instead of duplicating. ' +
-    `Without either, an equal call within ${LIMITS.repeatMinutes} minutes counts as a retry and says so in notice.`,
+    'Create a group. The authenticated creator is automatically added as a participant using their account name and becomes admin. Supply name, optional unique slug, currency/default currencyCode, and OTHER participant names in group.participants (empty array allowed); do not include the creator. currencyCode must be a supported code (get_reference_data); custom currency symbols are not supported. All keys inherit the fixed membership. ' +
+    createRetryRules('groupId'),
   input: Schema.Struct({
     group: Schema.Struct({
       name: GroupInputFields.name,
