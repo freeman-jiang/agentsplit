@@ -218,6 +218,16 @@ describe('dates and times that do not exist', () => {
     expect(outages).toEqual([])
   })
 
+  it('checks the whole feed cursor date, including the time in a legacy timestamp', async () => {
+    const call = (date: string) => ({ name: 'list_all_expenses', headers: key, args: { cursor: { date, createdAt: '2026-01-01T00:00:00.123456Z', id: 'e1' } } })
+    const first = await h.mcp.ok(call('2026-01-01'))
+    expect(await h.mcp.ok(call('2026-01-01T00:00:00.000Z'))).toEqual(first)
+    for (const date of ['2026-01-01T25:00:00Z', '2026-01-01T00:00:60Z']) {
+      const error = await h.mcp.failure(call(date))
+      expect(error).toMatchObject({ message: expect.stringContaining('date'), recovery: 'correct_arguments', outcomeUnknown: false })
+    }
+  })
+
   it('answers a value that the database cannot read as Invalid, also on a read', async () => {
     const read = h.withDb((db) => runRead({ db, call, work: (d) => d.execute(sql`SELECT ${day}::date`) }))
     await expect(read).rejects.toMatchObject({ _tag: 'Invalid' })
