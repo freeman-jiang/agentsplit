@@ -1,8 +1,8 @@
 // Idempotency for every creating MCP tool (create_expense grouped/payment/ungrouped,
 // create_group, and manage_group_access invite/renew_invitation). Retries with the
-// same idempotencyKey never duplicate records and never store secret URLs in
-// idempotency_keys. A create without a key is safe to retry too: an equal one soon
-// after it answers with the first result and a notice. A fresh key always creates.
+// same credential and idempotencyKey replay the result while the caller has access.
+// Stored results never include secret URLs.
+// A recent equal create without a key or ID replays with a notice if still unchanged.
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { activities, expenses, groups, invitations, receiptUploads, writeRateLimits } from '../../db/schema/app'
@@ -145,7 +145,7 @@ describe('MCP creates without an idempotencyKey', () => {
     expect(second['groupId']).not.toBe(first['groupId'])
   })
 
-  it('describes the conflict on an ID-only retry after an edit', async () => {
+  it('describes when a create can replay and how to save a second expense', async () => {
     const args = { groupId: newId(), group: { name: 'Named trip', currency: 'USD', participants: [] } }
     const first = await checked('create_group', args)
     expect(await checked('create_group', args)).toEqual(first)
@@ -155,11 +155,26 @@ describe('MCP creates without an idempotencyKey', () => {
 
     const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
     const tools = (r.body as { result: { tools: { name: string; description: string }[] } }).result.tools
-    for (const name of ['create_group', 'create_expense']) expect(tools.find((t) => t.name === name)?.description, name).toContain(edited.code)
+    for (const name of ['create_group', 'create_expense']) {
+      const description = tools.find((t) => t.name === name)?.description
+      expect(description, name).toContain(edited.code)
+      expect.soft(description, name).toMatch(/same credential.*access/)
+      if (name === 'create_expense') expect(description).toMatch(/new idempotencyKey.*omit or change expenseId/)
+    }
   })
 })
 
 describe('MCP create_expense idempotency', () => {
+  it('keeps create keys separate for two credentials of one account', async () => {
+    const otherKey = { 'x-api-key': await h.apiKey('alice') }
+    const group = { group: { name: 'Separate trips', currency: 'USD', participants: [] }, idempotencyKey: newId() }
+    const trip = await checked('create_group', group)
+    expect((await checked('create_group', group, otherKey))['groupId']).not.toBe(trip['groupId'])
+    const expense = { groupId: 'g1', expense: groupedExpense('Second ticket'), idempotencyKey: newId() }
+    const ticket = await checked('create_expense', expense)
+    expect((await checked('create_expense', expense, otherKey))['expenseId']).not.toBe(ticket['expenseId'])
+  })
+
   it('replays a grouped expense without expenseId and creates only one row', async () => {
     const args = { groupId: 'g1', idempotencyKey: 'mcp-exp-grouped-01', expense: groupedExpense('Idempotent dinner') }
     const first = await checked('create_expense', args)
@@ -184,6 +199,10 @@ describe('MCP create_expense idempotency', () => {
     expect(first['expenseId']).toBe(expenseId)
     const rows = await h.withDb((db) => db.select().from(expenses).where(eq(expenses.id, expenseId)))
     expect(rows).toHaveLength(1)
+    const another = { groupId: args.groupId, expense: args.expense, idempotencyKey: newId() }
+    const reused = await h.mcp.failure({ name: 'create_expense', args: { ...another, expenseId }, headers: alice })
+    expect(reused.code).toBe('CONFLICT')
+    expect((await checked('create_expense', another))['expenseId']).not.toBe(expenseId)
   })
 
   it('refuses a reused idempotencyKey with a different create_expense payload', async () => {
