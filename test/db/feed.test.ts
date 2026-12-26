@@ -114,6 +114,29 @@ describe('feed', () => {
     expect(() => Schema.encodeSync(FeedPage)(first)).not.toThrow()
   })
 
+  it('applies the filter and cursor within each group before merging the newest matches', async () => {
+    const h = await flat('pages')
+    await tx(async (db) => {
+      await seedHousehold(db, {
+        groupId: 'second', slug: 'second-flat', name: 'Other',
+        people: [{ id: 'second-pa', name: 'Alice', userId: h.alice.userId }],
+      })
+      for (const day of ['01', '02', '03', '04', '05', '06', '07', '08']) {
+        const first = Number(day) % 2 === 1
+        const payer = first ? h.pa : 'second-pa'
+        const expense = draft({ payer, people: [payer], title: day < '06' ? 'Match' : 'Skip', expenseDate: `2026-10-${day}` })
+        await createExpense(db, { principal: h.alice, groupId: first ? h.groupId : 'second', expenseId: `page-${day}`, idempotencyKey: key(), expense })
+      }
+    })
+    const page = (cursor: typeof FeedPage.Type['nextCursor']) =>
+      tx((db) => listFeed(db, { principal: h.alice, filter: { search: 'Match' }, cursor, limit: 2 }))
+    const first = await page(null)
+    const second = await page(first.nextCursor)
+    const last = await page(second.nextCursor)
+    expect([...first.expenses, ...second.expenses, ...last.expenses].map((e) => e.id)).toEqual(['page-05', 'page-04', 'page-03', 'page-02', 'page-01'])
+    expect(last.nextCursor).toBeNull()
+  })
+
   it('shows current account names and the viewer participant', async () => {
     const h = await flat('names')
     await h.create(h.alice, 'names-groceries', { vendor: 'Costco' })
