@@ -304,6 +304,7 @@ describe('seeding, authentication, rate limits, body cap, and blast-radius conta
     }
   })
 
+  // Each attempt hashes a password, which is slow by design. On a busy machine 20 of them pass the default 5 seconds.
   it('enforces per-IP limit (5 / 15 min) and global attempt cap (20 / 15 min across IPs) with 429', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -339,7 +340,7 @@ describe('seeding, authentication, rate limits, body cap, and blast-radius conta
     } finally {
       warn.mockRestore()
     }
-  })
+  }, 30_000)
 
   it('signs in the seeded reviewer, issues a real Better Auth session cookie, honors safeNextPath, and isolates Demo Trip from real users', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
