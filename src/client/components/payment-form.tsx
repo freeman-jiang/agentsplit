@@ -22,8 +22,8 @@ import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { useEntryWrite, type GroupEntryTarget } from './entry-write'
 import { toInput } from './expense-form-state'
-import { browserSeparator, checkEntry, entryText, keypad } from './number-entry'
-import { paymentDraft } from './payment-draft'
+import { browserSeparator, entryText, keypad } from './number-entry'
+import { paymentAmount, paymentDraft } from './payment-draft'
 import { labelsOf, personLabel, selectable } from '~/client/components/people'
 
 type DetailData = typeof ExpenseDetail.Type
@@ -67,16 +67,12 @@ export function PaymentForm(
   const [opening] = useState(() => [from, to])
   const offered = selectable({ people: participants, keep: [...opening, ...(balances?.currencies.flatMap((c) => c.balances.map((b) => b.participantId)) ?? [])] })
 
-  const checked = paymentDraft({
-    fields: { from, to, amount, currency, date, note },
-    saved,
-    participantIds: new Set(participants.map((p) => p.id)),
-    separator,
-  })
+  const fields = { from, to, amount, currency, date, note }
+  const checked = paymentDraft({ fields, saved, participantIds: new Set(participants.map((p) => p.id)), separator })
   // The amount's text that is wrong as typed shows at once; an empty or unfinished one after a save.
   const amountIssue = !checked.ok && checked.amount && (checked.amount.live || submitted) ? checked.amount.message : null
   // The summary shows the money only for a valid amount, in its canonical text.
-  const entry = checkEntry({ text: amount, kind: 'payment', currency, separator })
+  const entry = paymentAmount({ fields, saved, separator })
   // After a save, any other problem shows under the form, and goes as soon as it is fixed.
   const error = submitted && !checked.ok && checked.message !== checked.amount?.message ? checked.message : null
 
