@@ -144,6 +144,19 @@ describe('MCP creates without an idempotencyKey', () => {
     const second = await checked('create_group', args)
     expect(second['groupId']).not.toBe(first['groupId'])
   })
+
+  it('describes the conflict on an ID-only retry after an edit', async () => {
+    const args = { groupId: newId(), group: { name: 'Named trip', currency: 'USD', participants: [] } }
+    const first = await checked('create_group', args)
+    expect(await checked('create_group', args)).toEqual(first)
+    await checked('update_group', { groupId: args.groupId, expectedRevision: 1, changes: { information: 'Booked' } })
+    const edited = await h.mcp.failure({ name: 'create_group', args, headers: alice })
+    expect(edited.code).toBe('CONFLICT')
+
+    const r = await h.mcp.rpc({ method: 'tools/list', headers: alice })
+    const tools = (r.body as { result: { tools: { name: string; description: string }[] } }).result.tools
+    for (const name of ['create_group', 'create_expense']) expect(tools.find((t) => t.name === name)?.description, name).toContain(edited.code)
+  })
 })
 
 describe('MCP create_expense idempotency', () => {

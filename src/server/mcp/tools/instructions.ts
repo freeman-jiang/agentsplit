@@ -2,6 +2,12 @@
 // (src/lib/mcp/server.ts) with the v2 rules for recording an expense and a
 // payment (docs/history/v2/PLAN.md, "New features"; docs/history/v2/DECISIONS.md, P-BAL-93) and
 // multiple payers added.
+import { LIMITS } from '../../../shared/limits'
+import { IDEMPOTENCY_KEY_DAYS } from '../../idempotency'
+
+/** The three retry rules for create_expense and create_group. */
+export const createRetryRules = (id: 'expenseId' | 'groupId') =>
+  `Pass idempotencyKey to replay for ${IDEMPOTENCY_KEY_DAYS} days. A 21-character ${id} alone replays an unchanged record or returns CONFLICT. Without either, equal calls replay with notice for ${LIMITS.repeatMinutes} minutes unless edited or deleted.`
 
 /** How an agent records one expense. The create and update field descriptions repeat it. */
 export const RECORDING_RULES =
