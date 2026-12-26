@@ -57,6 +57,11 @@ export type ExportOptions = {
   readonly batchSize?: number
 }
 
+/** Keep the header, every expense page and the history at one point in time, even when an edit moves a row past the cursor. */
+function inSnapshot<A>(read: (db: Db, data: ExportOptions) => Promise<A>) {
+  return (db: Db, data: ExportOptions) => db.transaction((tx) => read(tx, data), { isolationLevel: 'repeatable read', accessMode: 'read only' })
+}
+
 /** Group metadata and participant lists (at most LIMITS.participantsPerGroup), with membership check. */
 async function loadHeader(db: Db, data: { principal: Principal; groupId: string }) {
   const result = await db.execute<Header>(sql`
@@ -153,7 +158,7 @@ const exportFileName = (data: { group: string; format: FileExportFormat; date: s
 
 // ---------- JSON ----------
 
-export async function exportJson(db: Db, data: ExportOptions) {
+export const exportJson = inSnapshot(async (db, data) => {
   const maxBytes = data.maxBytes ?? EXPORT_MAX_BYTES
   const batchSize = data.batchSize ?? EXPORT_BATCH
   const g = await loadHeader(db, data)
@@ -223,7 +228,7 @@ export async function exportJson(db: Db, data: ExportOptions) {
   })
   out.push(']}')
   return { groupId: g.id, filename: exportFileName({ group: g.name, format: 'json', date: todayUtc() }), contentType: 'application/json', content: out.finish() }
-}
+})
 
 // ---------- CSV ----------
 
@@ -232,7 +237,7 @@ const escapeFormula = (value: string) => (/^[=+\-@\t\r]/.test(value) ? `'${value
 /** json2csv's default: every value quoted, quotes doubled, empty for null. */
 const cell = (value: string | null) => (value === null ? '' : `"${value.replace(/"/g, '""')}"`)
 
-export async function exportCsv(db: Db, data: ExportOptions) {
+export const exportCsv = inSnapshot(async (db, data) => {
   const maxBytes = data.maxBytes ?? EXPORT_MAX_BYTES
   const batchSize = data.batchSize ?? EXPORT_BATCH
   const g = await loadHeader(db, data)
@@ -281,7 +286,7 @@ export async function exportCsv(db: Db, data: ExportOptions) {
     contentType: 'text/csv; charset=utf-8',
     content: out.finish(),
   }
-}
+})
 
 /**
  * The file of the export.group RPC and the export_group MCP tool. Its name and
