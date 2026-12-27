@@ -4002,6 +4002,36 @@ enum Bridge {
             }
         }
 
+        enum SuggestedPayment: BridgeCall {
+            static let tag = "suggestedPayment"
+
+            struct Input: Codable, Hashable, Sendable {
+                var debt: String
+                var currency: Api.CurrencyCode
+                var amountText: String? = nil
+                private enum CodingKeys: String, CodingKey { case debt = "debt"; case currency = "currency"; case amountText = "amountText" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(debt, forKey: .debt)
+                    try container.encode(currency, forKey: .currency)
+                    try container.encode(amountText, forKey: .amountText)
+                }
+            }
+
+            struct Output: Codable, Hashable, Sendable {
+                var amount: String
+                var limited: Bool
+                var remaining: String? = nil
+                private enum CodingKeys: String, CodingKey { case amount = "amount"; case limited = "limited"; case remaining = "remaining" }
+                func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(amount, forKey: .amount)
+                    try container.encode(limited, forKey: .limited)
+                    try container.encode(remaining, forKey: .remaining)
+                }
+            }
+        }
+
         enum Payment: BridgeCall {
             static let tag = "payment"
 

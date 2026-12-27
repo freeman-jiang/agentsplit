@@ -136,6 +136,10 @@ export const BRIDGE = {
     }),
   ),
   saveDefaults: call(Schema.Struct({ groupId: Schema.String, state: FormState, people: People }), Schema.Boolean),
+  suggestedPayment: call(
+    Schema.Struct({ debt: Schema.String, currency: CurrencyCodeSchema, amountText: Schema.NullOr(Schema.String) }),
+    Schema.Struct({ amount: Schema.String, limited: Schema.Boolean, remaining: Schema.NullOr(Schema.String) }),
+  ),
   payment: call(
     Schema.Struct({
       fields: Schema.Struct({ from: Schema.String, to: Schema.String, amount: Schema.String, currency: CurrencyCodeSchema, date: Schema.String, note: Schema.String }),

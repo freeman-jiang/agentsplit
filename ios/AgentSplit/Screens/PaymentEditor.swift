@@ -34,8 +34,9 @@ struct PaymentEditor: View {
         let end = saved?.shares.first?.participantId ?? transfer?.to ?? ""
         _from = State(initialValue: start)
         _to = State(initialValue: end)
-        _amount = State(initialValue: saved?.amount ?? transfer?.amount ?? "")
-        _currency = State(initialValue: saved?.currency ?? currency ?? group.defaultCurrency)
+        let code = saved?.currency ?? currency ?? group.defaultCurrency
+        _amount = State(initialValue: saved?.amount ?? transfer.map { Self.suggestedPayment($0, currency: code).amount } ?? "")
+        _currency = State(initialValue: code)
         // Today where the person recording the payment is (P-BAL-73).
         _date = State(initialValue: saved?.expenseDate ?? Words.today().local)
         _note = State(initialValue: saved?.notes ?? "")
@@ -49,8 +50,20 @@ struct PaymentEditor: View {
         return group.participants.filter { ids.contains($0.id) }
     }
 
-    private var suggestion: Api.Transfer? {
+    private static func suggestedPayment(_ transfer: Api.Transfer, currency: Api.CurrencyCode, amountText: String? = nil) -> Bridge.Calls.SuggestedPayment.Output {
+        Ledger.must(Bridge.Calls.SuggestedPayment.self, .init(debt: transfer.amount, currency: currency, amountText: amountText))
+    }
+
+    private var transfer: Api.Transfer? {
         balances.first { $0.currency == currency }?.settlements.first { $0.from == from && $0.to == to }
+    }
+
+    private func limitNotice(_ suggestion: Bridge.Calls.SuggestedPayment.Output, debt: String) -> Text {
+        func figure(_ value: String) -> Text { Text(Words.money(value, currency)).figure() }
+        guard let remaining = suggestion.remaining else {
+            return Text("One payment can be at most \(figure(suggestion.amount)).")
+        }
+        return Text("The limit is \(figure(suggestion.amount)) per payment, and this payment leaves \(figure(remaining)) of \(figure(debt)) to record later.")
     }
 
     /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
@@ -91,12 +104,18 @@ struct PaymentEditor: View {
                     if let amountIssue {
                         Text(amountIssue).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-amount")
                     }
-                    if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
-                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
-                            amount = suggestion.amount
-                            app.feel(.choice)
+                    if let transfer {
+                        let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: checked.amountText)
+                        if suggestion.limited {
+                            limitNotice(suggestion, debt: transfer.amount).font(.sans(.subheadline)).foregroundStyle(Color.muted)
                         }
-                            .figure().accessibilityIdentifier("useSuggestion")
+                        if suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
+                            Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
+                                amount = suggestion.amount
+                                app.feel(.choice)
+                            }
+                                .figure().accessibilityIdentifier("useSuggestion")
+                        }
                     }
                 } footer: {
                     Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")

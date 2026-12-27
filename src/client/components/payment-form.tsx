@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { cn } from '~/client/cn'
 import { money } from '~/client/components/money'
 import { localDate } from '~/client/dates'
 import { balancesQuery } from '~/client/queries/expenses'
@@ -18,6 +19,7 @@ import { NativeSelect } from '~/client/ui/native-select'
 import { Textarea } from '~/client/ui/textarea'
 import type { ExpenseDetail, Participant } from '~/shared/api'
 import type { CurrencyCode } from '~/shared/currencies'
+import { suggestedPayment } from '~/shared/suggested-payment'
 import { EntryAttribution } from './attribution'
 import { DeleteDialog } from './delete-dialog'
 import { useEntryWrite, type GroupEntryTarget } from './entry-write'
@@ -62,7 +64,7 @@ export function PaymentForm(
   const shownText = (text: string) => entryText({ text, separator })
   const { busy, failure } = write
   const { data: balances } = useQuery(balancesQuery(target.groupId))
-  const suggestion = balances?.currencies.find((c) => c.currency === currency)?.settlements.find((s) => s.from === from && s.to === to)
+  const transfer = balances?.currencies.find((c) => c.currency === currency)?.settlements.find((s) => s.from === from && s.to === to)
   // A payment may settle a deleted person's balance: the balances list a deleted person only while that balance is open.
   const [opening] = useState(() => [from, to])
   const offered = selectable({ people: participants, keep: [...opening, ...(balances?.currencies.flatMap((c) => c.balances.map((b) => b.participantId)) ?? [])] })
@@ -73,6 +75,7 @@ export function PaymentForm(
   const amountIssue = !checked.ok && checked.amount && (checked.amount.live || submitted) ? checked.amount.message : null
   // The summary shows the money only for a valid amount, in its canonical text.
   const entry = paymentAmount({ fields, saved, separator })
+  const suggestion = transfer && suggestedPayment({ debt: transfer.amount, currency, amountText: entry.ok ? entry.text : null })
   // After a save, any other problem shows under the form, and goes as soon as it is fixed.
   const error = submitted && !checked.ok && checked.message !== checked.amount?.message ? checked.message : null
 
@@ -135,9 +138,21 @@ export function PaymentForm(
             {amountIssue}
           </p>
         )}
+        {transfer && suggestion?.limited && (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {suggestion.remaining === null ? (
+              <>One payment can be at most <span className="num">{money(suggestion.amount, currency)}</span>.</>
+            ) : (
+              <>
+                The limit is <span className="num">{money(suggestion.amount, currency)}</span> per payment, and this payment leaves{' '}
+                <span className="num">{money(suggestion.remaining, currency)}</span> of <span className="num">{money(transfer.amount, currency)}</span> to record later.
+              </>
+            )}
+          </p>
+        )}
         {suggestion && suggestion.amount !== amount.trim() && (
-          <Button type="button" variant="link" className="h-auto p-0 num" onClick={() => setAmount(suggestion.amount)}>
-            Use suggested amount: {suggestion.amount} {currency}
+          <Button type="button" variant="link" className={cn('h-auto p-0', suggestion.limited && 'max-w-full whitespace-normal text-left')} onClick={() => setAmount(suggestion.amount)}>
+            <span>Use suggested amount: <span className="num">{suggestion.amount} {currency}</span></span>
           </Button>
         )}
         <p className="text-xs text-muted-foreground">Updates balances in {currency} only. Other currencies stay separate.</p>

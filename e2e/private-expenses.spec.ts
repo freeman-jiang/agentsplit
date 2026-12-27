@@ -70,6 +70,25 @@ test('an ungrouped expense uses the full expense form with the private options, 
   await expect(page.getByRole('region', { name: 'Payments for this expense' })).toContainText('Settled in USD.')
 })
 
+test('a private repayment offers one payment when the full debt is larger', async ({ page, context, baseURL }) => {
+  await seedHousehold(context, baseURL ?? '')
+  await startPrivateExpense(page)
+  await page.getByRole('button', { name: 'Add expense' }).click()
+  await page.getByRole('link', { name: 'View expense' }).click()
+  const payments = page.getByRole('region', { name: 'Payments for this expense' })
+  const record = payments.locator('a[href*="amount="]')
+  // The owner sends the guest another payment on top of the $15.00 already owed.
+  await record.click()
+  await page.locator('#from').selectOption({ label: 'Alice Example' })
+  await page.locator('#to').selectOption({ label: 'Dana Guest' })
+  await page.locator('#amount').fill('10000000')
+  await page.getByRole('button', { name: 'Record payment' }).click()
+  await expect(payments).toContainText('$10,000,015.00')
+  await record.click()
+  await expect(page.locator('#amount')).toHaveValue('10000000.00')
+  await expect(page.getByText(/leaves \$15\.00 of \$10,000,015\.00/)).toBeVisible()
+})
+
 for (const { form, read } of [
   { form: 'expense', read: 'expenses.context' },
   { form: 'expense', read: 'expenses.detail' },

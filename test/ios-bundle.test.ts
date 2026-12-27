@@ -67,6 +67,13 @@ it('opens only a payment with one sender and one recipient in the payment form',
   expect(call('simplePayment', { kind: 'expense', payers: one, shares: one })).toBe(false)
 })
 
+it('caps a suggested payment and uses the checked field for the remainder', async () => {
+  const call = await bundle()
+  const suggest = (amountText: string | null) => call('suggestedPayment', { currency: 'INR', debt: '25000000.01', amountText })
+  expect(suggest(null)).toEqual({ amount: '10000000.00', limited: true, remaining: null })
+  expect(suggest('4000000')).toEqual({ amount: '10000000.00', limited: true, remaining: '21000000.01' })
+})
+
 it('keeps a saved date outside the entry range only while the date has not changed', async () => {
   const call = await bundle()
   const common = { people, documents: [], separator: '.' }
