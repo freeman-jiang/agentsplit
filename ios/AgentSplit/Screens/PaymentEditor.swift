@@ -106,12 +106,12 @@ struct PaymentEditor: View {
                     if let amountIssue {
                         Text(amountIssue).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-amount")
                     }
-                    if let transfer {
+                    // The balances already include a saved payment, so only suggest an amount for a new one.
+                    if opened == nil, let transfer {
                         // The balances can already include this payment while its save runs or stays unanswered.
                         let restKnown = balancesRead && !write.busy && !write.unconfirmed
                         let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: restKnown ? checked.amountText : nil)
-                        // The balances already include a saved payment, so only a new one can name the rest.
-                        if opened == nil, suggestion.limited {
+                        if suggestion.limited {
                             limitNotice(suggestion, debt: transfer.amount).font(.sans(.subheadline)).foregroundStyle(Color.muted)
                         }
                         if suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {

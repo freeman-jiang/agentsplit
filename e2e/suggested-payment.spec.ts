@@ -4,6 +4,27 @@ import { draft } from '../test/kit/drafts'
 import { addExpense, seedHousehold, withDb } from './fixtures'
 import { refocusUntil } from './refocus'
 
+test('only a new payment suggests the remaining debt', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  const payer = h.people[0]!.id
+  const debtor = h.people[1]!.id
+  const paymentId = `${h.groupId}-payment`
+  await addExpense(h, `${h.groupId}-bill`, draft({ payer, people: [debtor], amount: '10.00' }))
+  await addExpense(h, paymentId, draft({ kind: 'payment', title: 'Payment', payer: debtor, people: [payer], amount: '4.00' }))
+
+  await page.goto(`/${h.slug}/payments/${paymentId}/edit`)
+  const amount = page.locator('#amount')
+  await expect(amount).toHaveValue('4.00')
+  await expect(page.getByTestId('group-balance-summary')).toContainText('$6.00')
+  await expect(page.getByRole('button', { name: /Use suggested amount/ })).toHaveCount(0)
+
+  await page.goto(`/${h.slug}/payments`)
+  await page.getByTestId('suggestion').getByRole('link', { name: 'Record payment' }).click()
+  await expect(amount).toHaveValue('6.00')
+  await amount.fill('1')
+  await expect(page.getByRole('button', { name: 'Use suggested amount: 6.00 USD' })).toBeVisible()
+})
+
 for (const { currency, symbol, limit, above, last, cents, zero } of [
   { currency: 'IDR', symbol: 'Rp', limit: '10000000', above: '10000001', last: '5000000', cents: '', zero: '0' },
   { currency: 'INR', symbol: 'Rs', limit: '10000000.00', above: '10000000.01', last: '5000000.01', cents: '.01', zero: '0.00' },
@@ -67,7 +88,7 @@ for (const { currency, symbol, limit, above, last, cents, zero } of [
         // The balances already include a saved payment, so its editor names no rest.
         await payments.click()
         await amount.fill('4000000')
-        await expect(page.getByRole('button', { name: `Use suggested amount: ${limit} ${currency}` })).toBeVisible()
+        await expect(page.getByRole('button', { name: /Use suggested amount/ })).toHaveCount(0)
         await expect(hint).toHaveCount(0)
         await page.goto(`/${h.slug}/payments`)
       }
