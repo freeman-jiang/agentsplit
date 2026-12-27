@@ -90,15 +90,15 @@ export function resolveShares(input: ShareInput): ReadonlyMap<string, Minor> {
 export const weightText = (data: { splitMode: SplitMode; currency: CurrencyCode; weight: string }) =>
   data.splitMode === 'amount' ? formatMinor({ amount: minor(BigInt(data.weight)), currency: data.currency }) : data.weight
 
-/** The payer who receives the first leftover unit: the largest payment, then the smallest ID. */
+/** The largest payment by absolute value gets the first leftover unit. The smallest payer ID breaks ties. */
 export function preferredPayer(payers: ReadonlyArray<{ readonly participantId: string; readonly amount: Minor }>): string {
-  const [first] = [...payers].sort(
-    (a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : 0) || compareIds(a.participantId, b.participantId),
-  )
+  const [first] = payers
+    .map(({ participantId, amount }) => ({ participantId, size: amount < 0n ? -amount : amount }))
+    .sort((a, b) => (b.size > a.size ? 1 : b.size < a.size ? -1 : 0) || compareIds(a.participantId, b.participantId))
   if (!first) throw new Error('Split failed: no-participants')
   return first.participantId
 }
 
-/** The payer an expense names when it shows one payer: the one who paid the most (preferredPayer), or null without payers. */
+/** When an expense shows one payer, use the same rule for bills and refunds. Return null without payers. */
 export const mainPayer = (expense: { readonly currency: CurrencyCode; readonly payers: ReadonlyArray<{ readonly participantId: string; readonly amount: string }> }) =>
   expense.payers.length ? preferredPayer(expense.payers.map((p) => ({ participantId: p.participantId, amount: minorOf(p.amount, expense.currency) }))) : null
