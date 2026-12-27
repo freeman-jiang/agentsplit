@@ -451,10 +451,10 @@ final class SuggestionJourney: Journey {
         wait(text("$25,000,000.01"))
         tap(app.buttons["pay-" + me + "-" + ben])
         let amount = app.textFields["amount"]
-        wait(text("leaves $15,000,000.01"))
+        wait(text("$15,000,000.01 of $25,000,000.01 is left"))
         XCTAssertEqual(amount.value as? String, "10000000.00")
         enter(amount, "4000000")
-        wait(text("leaves $21,000,000.01"))
+        wait(text("$21,000,000.01 of $25,000,000.01 is left"))
         tap(app.buttons["useSuggestion"])
         XCTAssertEqual(amount.value as? String, "10000000.00")
     }

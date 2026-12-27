@@ -138,21 +138,21 @@ export function PaymentForm(
             {amountIssue}
           </p>
         )}
-        {transfer && suggestion?.limited && (
+        {/* The balances already include a saved payment, so only a new one can name the rest. */}
+        {props.mode === 'create' && transfer && suggestion?.limited && (
           <p className="text-sm text-muted-foreground" aria-live="polite">
-            {suggestion.remaining === null ? (
-              <>One payment can be at most <span className="num">{money(suggestion.amount, currency)}</span>.</>
-            ) : (
+            One payment can be at most <span className="num">{money(suggestion.amount, currency)}</span>.
+            {suggestion.remaining !== null && (
               <>
-                The limit is <span className="num">{money(suggestion.amount, currency)}</span> per payment, and this payment leaves{' '}
-                <span className="num">{money(suggestion.remaining, currency)}</span> of <span className="num">{money(transfer.amount, currency)}</span> to record later.
+                {' '}
+                After this payment, <span className="num">{money(suggestion.remaining, currency)}</span> of <span className="num">{money(transfer.amount, currency)}</span> is left to record.
               </>
             )}
           </p>
         )}
         {suggestion && suggestion.amount !== amount.trim() && (
-          <Button type="button" variant="link" className={cn('h-auto p-0', suggestion.limited && 'max-w-full whitespace-normal text-left')} onClick={() => setAmount(suggestion.amount)}>
-            <span>Use suggested amount: <span className="num">{suggestion.amount} {currency}</span></span>
+          <Button type="button" variant="link" className={cn('h-auto p-0 num', suggestion.limited && 'max-w-full whitespace-normal text-left')} onClick={() => setAmount(suggestion.amount)}>
+            Use suggested amount: {suggestion.amount} {currency}
           </Button>
         )}
         <p className="text-xs text-muted-foreground">Updates balances in {currency} only. Other currencies stay separate.</p>

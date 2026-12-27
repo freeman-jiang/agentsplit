@@ -60,10 +60,9 @@ struct PaymentEditor: View {
 
     private func limitNotice(_ suggestion: Bridge.Calls.SuggestedPayment.Output, debt: String) -> Text {
         func figure(_ value: String) -> Text { Text(Words.money(value, currency)).figure() }
-        guard let remaining = suggestion.remaining else {
-            return Text("One payment can be at most \(figure(suggestion.amount)).")
-        }
-        return Text("The limit is \(figure(suggestion.amount)) per payment, and this payment leaves \(figure(remaining)) of \(figure(debt)) to record later.")
+        let limit = Text("One payment can be at most \(figure(suggestion.amount)).")
+        guard let remaining = suggestion.remaining else { return limit }
+        return Text("\(limit) After this payment, \(figure(remaining)) of \(figure(debt)) is left to record.")
     }
 
     /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
@@ -106,7 +105,8 @@ struct PaymentEditor: View {
                     }
                     if let transfer {
                         let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: checked.amountText)
-                        if suggestion.limited {
+                        // The balances already include a saved payment, so only a new one can name the rest.
+                        if opened == nil, suggestion.limited {
                             limitNotice(suggestion, debt: transfer.amount).font(.sans(.subheadline)).foregroundStyle(Color.muted)
                         }
                         if suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {

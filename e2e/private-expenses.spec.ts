@@ -86,7 +86,7 @@ test('a private repayment offers one payment when the full debt is larger', asyn
   await expect(payments).toContainText('$10,000,015.00')
   await record.click()
   await expect(page.locator('#amount')).toHaveValue('10000000.00')
-  await expect(page.getByText(/leaves \$15\.00 of \$10,000,015\.00/)).toBeVisible()
+  await expect(page.getByText('$15.00 of $10,000,015.00 is left to record.')).toBeVisible()
 })
 
 for (const { form, read } of [
