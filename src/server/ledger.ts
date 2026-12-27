@@ -83,7 +83,9 @@ const decodeCursor = (data: { text: string; order: (typeof EXPENSE_ORDERS)[keyof
     const value = JSON.parse(atob(data.text)) as Cursor
     if (typeof value.k === 'string' && typeof value.c === 'string' && typeof value.i === 'string' && value.i !== '') {
       const keys = { a: value.k, b: value.c, id: value.i }
-      if (data.order.valid(keys)) return keys
+      // PostgreSQL has no year 0 and no NUL.
+      const storable = !keys.a.startsWith('0000') && !keys.b.startsWith('0000') && !keys.id.includes('\0')
+      if (storable && data.order.valid(keys)) return keys
     }
   } catch {}
   throw new Invalid({ message: 'Use the previous page’s nextCursor or null for the first page.', field: 'cursor' })
@@ -96,7 +98,7 @@ export async function listExpenses(
     groupId: string
     filter: ExpenseFilter
     cursor: string | null
-    /** Rows to skip after the cursor. MCP's list_expenses pages by offset, as the current app did, and sends no cursor. */
+    /** Rows to skip after the cursor. MCP's list_expenses pages by offset, as the current app did, or by the cursor. */
     offset?: number
     limit: number
     parts?: ExpenseParts

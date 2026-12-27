@@ -11,7 +11,7 @@ let headers: Record<string, string>
 const owner = principal('owner')
 const name = 'list_expenses'
 const filters = { vendor: 'Market', currencyCode: 'USD' }
-type Page = { history?: object; expenses: { id: string }[]; hasMore: boolean; nextCursor: number; nextPageToken?: string }
+type Page = { history?: object; expenses: { id: string; vendor?: string | null }[]; hasMore: boolean; nextCursor: number; nextPageToken?: string }
 
 beforeAll(async () => {
   h = await startHarness()
@@ -113,7 +113,7 @@ it('refuses unreadable and conflicting markers', async () => {
   const { nextPageToken: pageToken } = await list({ limit: 2 })
   if (!pageToken) throw new Error('Missing nextPageToken')
   const refuse = (args: object) => h.mcp.failure({ name, args: { groupId, ...filters, pageToken, ...args }, headers })
-  expect(await refuse({ cursor: 0 })).toMatchObject({ code: 'BAD_REQUEST', message: /cursor.*pageToken|pageToken.*cursor/ })
+  expect(await refuse({ cursor: 0 })).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringMatching(/cursor.*pageToken|pageToken.*cursor/) })
   const feed = await checked(h, { name: 'list_all_expenses', args: { groupId, limit: 1 }, headers })
   expect(feed['nextCursor']).toBeTruthy()
   const [count, cursor] = pageToken.split('.')
@@ -126,20 +126,25 @@ it('refuses unreadable and conflicting markers', async () => {
     `${2 ** 53}.${cursor}`,
     pageToken.slice(0, -12),
     pageToken.slice(0, 12) + '!' + pageToken.slice(13),
-    `2.${btoa(JSON.stringify({ k: '2026-02-30', c: 'noon', i: 'x' }))}`,
+    // The last three are well formed, but PostgreSQL has no year 0 and no NUL.
+    ...[{ k: '2026-02-30' }, { c: 'noon' }, { k: '0000-01-01' }, { c: '0000-01-01T00:00:00Z' }, { i: 'x\0' }].map(
+      (wrong) => `2.${btoa(JSON.stringify({ k: '2026-02-01', c: '2026-02-01T12:00:00Z', i: 'x', ...wrong }))}`,
+    ),
     JSON.stringify(feed['nextCursor']),
-  ]) expect(await refuse({ pageToken: unreadable }), unreadable).toMatchObject({ code: 'BAD_REQUEST', message: /pageToken.*nextPageToken/ })
+  ]) expect(await refuse({ pageToken: unreadable }), unreadable).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringMatching(/pageToken.*nextPageToken/) })
   for (const invalid of [feed['nextCursor'], 'x'.repeat(EXPENSE_PAGE_TOKEN_MAX + 1)])
     expect((await refuse({ pageToken: invalid })).message).toMatch(/pageToken.*nextPageToken/)
 })
 
 it('takes only a position from the marker: membership, group and filters come from each call', async () => {
-  const { list, all, group: { groupId } } = await fixture('position')
+  const { list, group: { groupId } } = await fixture('position')
   const { nextPageToken: pageToken } = await list({ limit: 2 })
   const here = async (args: object) => (await checked(h, { name, args: { groupId, pageToken, limit: 100, ...args }, headers })) as Page
-  const bakery = (await here({ vendor: 'Bakery' })).expenses.map((row) => row.id)
+  const rest = (await here({})).expenses
+  const bakery = rest.filter((row) => row.vendor === 'Bakery')
   expect(bakery.length).toBeGreaterThan(0)
-  expect(all.map((row) => row.id)).not.toEqual(expect.arrayContaining(bakery))
+  expect(bakery.length).toBeLessThan(rest.length)
+  expect((await here({ vendor: 'Bakery' })).expenses).toEqual(bakery)
   const other = await fixture('position-other')
   const rows = (await here({ groupId: other.group.groupId })).expenses.map((row) => row.id)
   expect(rows.length).toBeGreaterThan(0)
@@ -160,6 +165,6 @@ it('uses only offsets for both historical boundaries', async () => {
     expect(first).toEqual({ history: all.history, expenses: all.expenses.slice(0, 2), nextCursor: 2, hasMore: true })
     expect((await list({ ...boundary, limit: 2, cursor: first.nextCursor })).expenses).toEqual(all.expenses.slice(2, 4))
     const error = await h.mcp.failure({ name, args: { groupId, ...boundary, ...filters, pageToken }, headers })
-    expect(error).toMatchObject({ code: 'BAD_REQUEST', message: /pageToken.*cursor/ })
+    expect(error).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringMatching(/pageToken.*cursor/) })
   }
 })
