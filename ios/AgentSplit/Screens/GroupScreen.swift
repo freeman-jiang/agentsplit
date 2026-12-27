@@ -81,7 +81,7 @@ struct GroupScreen: View {
         }
         .haptic(.start, trigger: editor != nil) { _, new in new }
         .sheet(item: $editor) { target in
-            if let group { EntryEditor(start: target, group: group, balances: balances) }
+            if let group { EntryEditor(start: target, group: group, balances: balances, balancesRead: shown == started) }
         }
         .sheet(isPresented: $settings) { if let group { GroupSettings(groupId: group.id) } }
         .sheet(isPresented: $stats) { if let group { StatsScreen(group: group) } }

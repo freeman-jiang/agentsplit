@@ -21,6 +21,7 @@ import { titleWithVendor } from '../src/shared/history'
 import { updatePrompt } from '../src/shared/clients'
 import { CURRENCIES, type CurrencyCode } from '../src/shared/currencies'
 import { todayUtc } from '../src/shared/dates'
+import { suggestedPayment } from '../src/shared/suggested-payment'
 import { ACTIVITY_TYPES, EXPENSE_KINDS, RECURRENCE_LABELS, RECURRENCES, SPLIT_MODE_LABELS, SPLIT_MODES } from '../src/shared/vocabulary'
 import type { Bridge, BridgeCalls } from './ios-bridge'
 
@@ -71,6 +72,7 @@ const calls: BridgeCalls = {
     saveSplitDefaults({ groupId: data.groupId, state: toWeb(data.state), participants: ids(data.people) })
     return true
   },
+  suggestedPayment,
   payment: (data) => {
     const checked = paymentDraft({ fields: data.fields, saved: data.saved, participantIds: new Set(ids(data.people)), separator: data.separator })
     const { currency } = data.fields

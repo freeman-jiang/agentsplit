@@ -443,6 +443,20 @@ final class SuggestionJourney: Journey {
         wait(text("No payments needed."))
         XCTAssertFalse(app.buttons["pay-" + me + "-" + ben].exists)
         capture("23 Payments tab reads the balances")
+
+        for amount in ["10000000.00", "10000000.00", "5000000.01"] {
+            try await record("expense", payer: ben, amount: amount, shares: [me])
+        }
+        app.segmentedControls.buttons["Balances"].tap()
+        wait(text("$25,000,000.01"))
+        tap(app.buttons["pay-" + me + "-" + ben])
+        let amount = app.textFields["amount"]
+        wait(text("$15,000,000.01 of $25,000,000.01 is left"))
+        XCTAssertEqual(amount.value as? String, "10000000.00")
+        enter(amount, "4000000")
+        wait(text("$21,000,000.01 of $25,000,000.01 is left"))
+        tap(app.buttons["useSuggestion"])
+        XCTAssertEqual(amount.value as? String, "10000000.00")
     }
 }
 

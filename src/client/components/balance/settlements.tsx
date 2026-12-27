@@ -8,10 +8,18 @@ import { money } from '~/client/components/money'
 import { Button } from '~/client/ui/button'
 import type { CurrencyBalances } from '~/shared/api'
 import type { CurrencyCode } from '~/shared/currencies'
+import { suggestedPayment } from '~/shared/suggested-payment'
 
 type Currencies = ReadonlyArray<typeof CurrencyBalances.Type>
 type Settlement = { readonly from: string; readonly to: string; readonly amount: string }
 type People = { readonly names: ReadonlyMap<string, string>; readonly viewer: string | null }
+
+const paymentSearch = ({ transfer, currency }: { transfer: Settlement; currency: CurrencyCode }) => ({
+  from: transfer.from,
+  to: transfer.to,
+  amount: suggestedPayment({ debt: transfer.amount, currency, amountText: null }).amount,
+  currencyCode: currency,
+})
 
 /** A person in a settlement: "You" for the viewer. */
 const nameOf = (id: string, people: People) => (id === people.viewer ? 'You' : (people.names.get(id) ?? 'Unknown'))
@@ -42,8 +50,8 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
                   <span className="flex w-full items-center justify-between gap-3 max-sm:flex-wrap sm:w-auto">
                     <span className={cn('text-lg font-semibold num', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
                     <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36 max-sm:max-w-max max-sm:grow max-sm:basis-36" asChild>
-                      <Link to="/$group/payments/create" params={{ group: props.group }} search={{ from: s.from, to: s.to, amount: s.amount, currencyCode: c.currency }}>
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      <Link to="/$group/payments/create" params={{ group: props.group }} search={paymentSearch({ transfer: s, currency: c.currency })}>
+                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Record payment
                       </Link>
                     </Button>
@@ -91,7 +99,7 @@ export function RepaymentSettlements(props: { names: ReadonlyMap<string, string>
             <span>
               {nameOf(t.from, people)} owes {nameOf(t.to, people)} <strong className="num">{money(t.amount, currency)}</strong>
             </span>
-            <Link className="underline" to="/expenses/$expenseId/payments/create" params={{ expenseId: props.expenseId }} search={{ from: t.from, to: t.to, amount: t.amount, currencyCode: currency }}>
+            <Link className="underline" to="/expenses/$expenseId/payments/create" params={{ expenseId: props.expenseId }} search={paymentSearch({ transfer: t, currency })}>
               Record payment
             </Link>
           </div>

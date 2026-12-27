@@ -21,6 +21,8 @@ struct EditorHost {
 struct EntryEditor: View {
     let start: EditorTarget
     let balances: [Api.CurrencyBalances]
+    /// False while the group reads the balances again, and after that failed.
+    let balancesRead: Bool
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var group: Api.Group
@@ -38,9 +40,10 @@ struct EntryEditor: View {
         let leave: Bool
     }
 
-    init(start: EditorTarget, group: Api.Group, balances: [Api.CurrencyBalances]) {
+    init(start: EditorTarget, group: Api.Group, balances: [Api.CurrencyBalances], balancesRead: Bool) {
         self.start = start
         self.balances = balances
+        self.balancesRead = balancesRead
         _group = State(initialValue: group)
         if case .edit(let detail) = start { _opened = State(initialValue: detail) }
     }
@@ -92,14 +95,14 @@ struct EntryEditor: View {
             } else if !Self.knowsEveryone(opened, in: group) {
                 ProgressView("Loading…")
             } else if Self.isSimplePayment(opened.expense) {
-                PaymentEditor(group: group, balances: balances, detail: opened, transfer: nil, currency: nil, host: host).id(key)
+                PaymentEditor(group: group, balances: balances, balancesRead: balancesRead, detail: opened, transfer: nil, currency: nil, host: host).id(key)
             } else {
                 ExpenseEditor(group: group, detail: opened, host: host).id(key)
             }
         } else {
             switch start {
             case .newPayment(let transfer, let currency):
-                PaymentEditor(group: group, balances: balances, detail: nil, transfer: transfer, currency: currency, host: host)
+                PaymentEditor(group: group, balances: balances, balancesRead: balancesRead, detail: nil, transfer: transfer, currency: currency, host: host)
             case .newExpense, .edit:
                 ExpenseEditor(group: group, detail: nil, host: host)
             }

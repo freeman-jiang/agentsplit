@@ -6,6 +6,8 @@ import SwiftUI
 struct PaymentEditor: View {
     let group: Api.Group
     let balances: [Api.CurrencyBalances]
+    /// False while the group reads the balances again, and after that failed.
+    let balancesRead: Bool
     /// The saved payment this form edits, or nil for a new one. The sheet opens a new form for another revision.
     let opened: Api.ExpenseDetail?
     let host: EditorHost
@@ -24,9 +26,10 @@ struct PaymentEditor: View {
     /// A payment may settle a deleted person's balance, so the people it opened with stay offered.
     private let opening: [String]
 
-    init(group: Api.Group, balances: [Api.CurrencyBalances], detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?, host: EditorHost) {
+    init(group: Api.Group, balances: [Api.CurrencyBalances], balancesRead: Bool, detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?, host: EditorHost) {
         self.group = group
         self.balances = balances
+        self.balancesRead = balancesRead
         self.opened = detail
         self.host = host
         let saved = detail?.expense
@@ -34,8 +37,9 @@ struct PaymentEditor: View {
         let end = saved?.shares.first?.participantId ?? transfer?.to ?? ""
         _from = State(initialValue: start)
         _to = State(initialValue: end)
-        _amount = State(initialValue: saved?.amount ?? transfer?.amount ?? "")
-        _currency = State(initialValue: saved?.currency ?? currency ?? group.defaultCurrency)
+        let code = saved?.currency ?? currency ?? group.defaultCurrency
+        _amount = State(initialValue: saved?.amount ?? transfer.map { Self.suggestedPayment($0, currency: code).amount } ?? "")
+        _currency = State(initialValue: code)
         // Today where the person recording the payment is (P-BAL-73).
         _date = State(initialValue: saved?.expenseDate ?? Words.today().local)
         _note = State(initialValue: saved?.notes ?? "")
@@ -49,8 +53,19 @@ struct PaymentEditor: View {
         return group.participants.filter { ids.contains($0.id) }
     }
 
-    private var suggestion: Api.Transfer? {
+    private static func suggestedPayment(_ transfer: Api.Transfer, currency: Api.CurrencyCode, amountText: String? = nil) -> Bridge.Calls.SuggestedPayment.Output {
+        Ledger.must(Bridge.Calls.SuggestedPayment.self, .init(debt: transfer.amount, currency: currency, amountText: amountText))
+    }
+
+    private var transfer: Api.Transfer? {
         balances.first { $0.currency == currency }?.settlements.first { $0.from == from && $0.to == to }
+    }
+
+    private func limitNotice(_ suggestion: Bridge.Calls.SuggestedPayment.Output, debt: String) -> Text {
+        func figure(_ value: String) -> Text { Text(Words.money(value, currency)).figure() }
+        let limit = Text("One payment can be at most \(figure(suggestion.amount)).")
+        guard let remaining = suggestion.remaining else { return limit }
+        return Text("\(limit) After this payment, \(figure(remaining)) of \(figure(debt)) is left to record.")
     }
 
     /// While a save, a delete or a reload of the entry runs, the editor takes no input and stays open:
@@ -91,12 +106,21 @@ struct PaymentEditor: View {
                     if let amountIssue {
                         Text(amountIssue).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-amount")
                     }
-                    if let suggestion, suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
-                        Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
-                            amount = suggestion.amount
-                            app.feel(.choice)
+                    if let transfer {
+                        // The balances can already include this payment while its save runs or stays unanswered.
+                        let restKnown = balancesRead && !write.busy && !write.unconfirmed
+                        let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: restKnown ? checked.amountText : nil)
+                        // The balances already include a saved payment, so only a new one can name the rest.
+                        if opened == nil, suggestion.limited {
+                            limitNotice(suggestion, debt: transfer.amount).font(.sans(.subheadline)).foregroundStyle(Color.muted)
                         }
-                            .figure().accessibilityIdentifier("useSuggestion")
+                        if suggestion.amount != amount.trimmingCharacters(in: .whitespaces) {
+                            Button("Use suggested amount: \(suggestion.amount) \(currency.rawValue)") {
+                                amount = suggestion.amount
+                                app.feel(.choice)
+                            }
+                                .figure().accessibilityIdentifier("useSuggestion")
+                        }
                     }
                 } footer: {
                     Text("Updates balances in \(currency.rawValue) only. Other currencies stay separate.")
