@@ -63,7 +63,7 @@ export function PaymentForm(
   const pad = keypad({ kind: 'payment', currency })
   const shownText = (text: string) => entryText({ text, separator })
   const { busy, failure } = write
-  const { data: balances } = useQuery(balancesQuery(target.groupId))
+  const { data: balances, isError: balancesFailed } = useQuery(balancesQuery(target.groupId))
   const transfer = balances?.currencies.find((c) => c.currency === currency)?.settlements.find((s) => s.from === from && s.to === to)
   // A payment may settle a deleted person's balance: the balances list a deleted person only while that balance is open.
   const [opening] = useState(() => [from, to])
@@ -75,7 +75,9 @@ export function PaymentForm(
   const amountIssue = !checked.ok && checked.amount && (checked.amount.live || submitted) ? checked.amount.message : null
   // The summary shows the money only for a valid amount, in its canonical text.
   const entry = paymentAmount({ fields, saved, separator })
-  const suggestion = transfer && suggestedPayment({ debt: transfer.amount, currency, amountText: entry.ok ? entry.text : null })
+  // The balances can already include this payment while its save runs or stays unanswered, and a failed read leaves old ones.
+  const restKnown = !busy && !write.unconfirmed && !balancesFailed
+  const suggestion = transfer && suggestedPayment({ debt: transfer.amount, currency, amountText: restKnown && entry.ok ? entry.text : null })
   // After a save, any other problem shows under the form, and goes as soon as it is fixed.
   const error = submitted && !checked.ok && checked.message !== checked.amount?.message ? checked.message : null
 

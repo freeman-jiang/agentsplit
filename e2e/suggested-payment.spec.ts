@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Response } from '@playwright/test'
 import { listBalances } from '../src/server/balances'
 import { draft } from '../test/kit/drafts'
 import { addExpense, seedHousehold, withDb } from './fixtures'
@@ -77,3 +77,66 @@ for (const { currency, symbol, limit, above, last, cents, zero } of [
     expect(result.currencies[0]?.balances.map((b) => b.net)).toEqual([zero, zero, zero])
   })
 }
+
+test.describe('the rest of a large debt', () => {
+  const LEFT = /After this payment/
+  const reads = (name: string) => (body: string | null) => !!body?.includes(`"${name}"`)
+  const balancesAnswer = (status: number) => (r: Response) => r.status() === status && reads('balances.list')(r.request().postData())
+
+  test.beforeEach(async ({ page, context, baseURL }) => {
+    const h = await seedHousehold(context, baseURL ?? '')
+    for (const i of [0, 1, 2]) {
+      await addExpense(h, `${h.groupId}-bill-${i}`, draft({ payer: h.people[0]!.id, people: [h.people[1]!.id], amount: '10000000.00' }))
+    }
+    await page.goto(`/${h.slug}/payments`)
+    await page.getByTestId('suggestion').getByRole('link', { name: 'Record payment' }).click()
+    await expect(page.getByText(LEFT)).toContainText('$20,000,000.00 of $30,000,000.00 is left')
+  })
+
+  test('is not named while a save runs or stays unanswered', async ({ page }) => {
+    const save = page.getByRole('button', { name: 'Record payment' })
+    const limit = page.getByText('One payment can be at most $10,000,000.00.')
+    let lose = () => {}
+    const lost = new Promise<void>((resolve) => (lose = resolve))
+    // The server saves the payment, but the browser gets neither that answer nor the check that follows.
+    await page.route('**/api/rpc', async (route) => {
+      const body = route.request().postData()
+      if (reads('expenses.detail')(body)) return route.fulfill({ status: 503, body: 'offline' })
+      if (!reads('expenses.create')(body)) return route.continue()
+      await route.fetch()
+      await lost
+      await route.fulfill({ status: 500, body: 'lost response' })
+    })
+    const sent = page.waitForRequest((r) => reads('expenses.create')(r.postData()))
+    await save.click()
+    await sent
+    await refocusUntil(page, balancesAnswer(200))
+    await expect(limit).toBeVisible()
+    await expect(page.getByText(LEFT)).toHaveCount(0)
+
+    lose()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await refocusUntil(page, balancesAnswer(200))
+    await expect(limit).toBeVisible()
+    await expect(page.getByText(LEFT)).toHaveCount(0)
+
+    await page.unroute('**/api/rpc')
+    await save.click()
+    await expect(page.getByTestId('payment-list').getByRole('link')).toHaveCount(1)
+    await expect(page.getByTestId('suggestion')).toContainText('$20,000,000.00')
+  })
+
+  test('is not named from balances that failed to load again', async ({ page }) => {
+    await page.locator('#amount').fill('1.50')
+    await expect(page.getByText(LEFT)).toContainText('$29,999,998.50 of')
+    await page.route('**/api/rpc', (route) => (reads('balances.list')(route.request().postData()) ? route.fulfill({ status: 503, body: 'offline' }) : route.continue()))
+    await refocusUntil(page, balancesAnswer(503))
+    await expect(page.getByText(LEFT)).toHaveCount(0)
+    await expect(page.locator('#amount')).toHaveValue('1.50')
+
+    await page.unroute('**/api/rpc')
+    await refocusUntil(page, balancesAnswer(200))
+    await expect(page.getByText(LEFT)).toContainText('$29,999,998.50 of')
+    await expect(page.locator('#amount')).toHaveValue('1.50')
+  })
+})

@@ -6,6 +6,8 @@ import SwiftUI
 struct PaymentEditor: View {
     let group: Api.Group
     let balances: [Api.CurrencyBalances]
+    /// False while the group reads the balances again, and after that failed.
+    let balancesRead: Bool
     /// The saved payment this form edits, or nil for a new one. The sheet opens a new form for another revision.
     let opened: Api.ExpenseDetail?
     let host: EditorHost
@@ -24,9 +26,10 @@ struct PaymentEditor: View {
     /// A payment may settle a deleted person's balance, so the people it opened with stay offered.
     private let opening: [String]
 
-    init(group: Api.Group, balances: [Api.CurrencyBalances], detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?, host: EditorHost) {
+    init(group: Api.Group, balances: [Api.CurrencyBalances], balancesRead: Bool, detail: Api.ExpenseDetail?, transfer: Api.Transfer?, currency: Api.CurrencyCode?, host: EditorHost) {
         self.group = group
         self.balances = balances
+        self.balancesRead = balancesRead
         self.opened = detail
         self.host = host
         let saved = detail?.expense
@@ -104,7 +107,9 @@ struct PaymentEditor: View {
                         Text(amountIssue).font(.sans(.caption)).foregroundStyle(Color.owe).accessibilityIdentifier("error-amount")
                     }
                     if let transfer {
-                        let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: checked.amountText)
+                        // The balances can already include this payment while its save runs or stays unanswered.
+                        let restKnown = balancesRead && !write.busy && !write.unconfirmed
+                        let suggestion = Self.suggestedPayment(transfer, currency: currency, amountText: restKnown ? checked.amountText : nil)
                         // The balances already include a saved payment, so only a new one can name the rest.
                         if opened == nil, suggestion.limited {
                             limitNotice(suggestion, debt: transfer.amount).font(.sans(.subheadline)).foregroundStyle(Color.muted)
