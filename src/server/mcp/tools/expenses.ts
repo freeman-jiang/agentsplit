@@ -3,12 +3,13 @@
 // (src/trpc/routers/groups/expenses/*). They call the ledger and history
 // services, which check membership, validate, record history and check
 // revisions. Multiple payers are new: `payers` beside the current single `paidBy`.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Schema } from 'effect'
 import { nextOffset } from '../../../shared/api/core'
 import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, IdempotencyKey, Invalid, NewId, SearchText } from '../../../shared/api'
 import { checkUngroupedReceipts, PrivatePeople } from '../../../shared/api/feed'
 import type { ExpenseDraft } from '../../../shared/expense-rules'
-import { LIMITS, mebibytes } from '../../../shared/limits'
+import { EXPENSE_PAGE_TOKEN_MAX, LIMITS, mebibytes } from '../../../shared/limits'
 import { formatMinor, minorOf } from '../../../shared/minor'
 import { CATEGORY, RECEIPT_CONTENT_TYPES, RECURRENCE_BY_NAME, RECURRENCE_LIST, RECURRENCE_NAMES, SPLIT_MODE_BY_NAME, SPLIT_MODE_NAMES } from '../../../shared/vocabulary'
 import { attributionOf } from '../../activity'
@@ -150,21 +151,40 @@ const ExpenseWrite = {
 
 // ---------- reading ----------
 
-/**
- * The page is the current app's offset page: `cursor` is the offset, and
- * nextCursor is the offset of the next page. The live list pages by offset
- * through ledger.listExpenses; the historical one through listSavedExpenses.
- */
+// A restart invalidates open pages. The ledger still checks membership on every call.
+const pageKey = randomBytes(32)
+const tokenHelp = 'Invalid pageToken. Use nextPageToken from the same group and filters or omit pageToken to start again.'
+type ExpenseList = { groupId: string; filter: ExpenseFilter }
+
+/** Only the ledger reads the cursor. The count lets a caller switch back to offsets. */
+function expensePageToken(data: ExpenseList & { cursor: string; offset: number }) {
+  const { groupId, filter, cursor, offset } = data
+  const signature = createHmac('sha256', pageKey).update(JSON.stringify([groupId, filter, cursor, offset])).digest('base64url')
+  return `${offset}.${cursor}.${signature}`
+}
+
+function readExpensePageToken(data: ExpenseList & { pageToken: string }) {
+  const [count, cursor] = data.pageToken.split('.')
+  const offset = Number(count)
+  if (cursor && Number.isSafeInteger(offset) && offset >= 0) {
+    const expected = Buffer.from(expensePageToken({ ...data, cursor, offset }))
+    const actual = Buffer.from(data.pageToken)
+    if (actual.length === expected.length && timingSafeEqual(actual, expected)) return { cursor, offset }
+  }
+  throw new Invalid({ field: 'pageToken', message: tokenHelp })
+}
+
 export const listExpenses = defineTool({
   name: 'list_expenses',
   title: 'List expenses',
   kind: 'read',
   description:
-    'Review all expenses with pagination and optional inclusive from/to calendar dates, currencyCode, title/vendor/notes text filter, exact case-insensitive vendor, categoryId, paidById, participantId, isReimbursement, or recurrenceRule. Include reimbursements by default. Follow nextCursor with the same filters while hasMore is true. Current rows include attribution.createdBy and updatedBy from the immutable audit log, independently of paidBy. Null means the original actor is not known. Amounts are exact face-value decimal strings. paidBy is the payer who paid the most; payers lists every payer when several people paid. Optional asOf (timestamp) or atActivityId reconstructs saved historical state before applying filters. Reuse history.atActivityId for stable pages; history.complete=false identifies missing legacy snapshots. This read does not process recurrence.',
+    'List expenses, including reimbursements by default. Filter by inclusive from/to calendar dates, currencyCode, title/vendor/notes text filter, exact case-insensitive vendor, categoryId, paidById, participantId, isReimbursement, or recurrenceRule. While hasMore is true, pass nextPageToken as pageToken with the same filters. For historical pages, pass nextCursor as cursor. Current rows include attribution.createdBy and updatedBy from the immutable audit log, independent of paidBy. Null means an unknown actor. Amounts are exact face-value decimal strings. paidBy names the person who paid the most. payers lists every payer. asOf (timestamp) or atActivityId selects saved history before filtering. Reuse history.atActivityId for stable pages. history.complete=false indicates missing legacy snapshots. This read does not process recurrence.',
   input: Schema.Struct({
     ...HistoryFields,
     groupId: IdInput,
     cursor: optional(NonNegativeInt.annotate({ default: 0, description: 'The offset of the page: nextCursor of the previous page.' })),
+    pageToken: optional(Schema.String.annotate({ message: tokenHelp }).check(Schema.isMaxLength(EXPENSE_PAGE_TOKEN_MAX, { message: tokenHelp }))),
     limit: optional(PageLimit(LIMITS.agentExpensePage)),
     filter: optional(SearchText),
     vendor: optional(SearchText.annotate({ description: 'Exact merchant name, case-insensitive.' })),
@@ -178,8 +198,10 @@ export const listExpenses = defineTool({
     to: optional(CalendarDate.annotate({ description: 'Inclusive expense date, YYYY-MM-DD' })),
   }).check(Schema.makeFilter((i) => !i.from || !i.to || i.from <= i.to || 'from must be on or before to')),
   strict: [''],
-  output: Schema.Struct({ history: optional(HistoryView), expenses: Schema.Array(ExpenseSummary), hasMore: Schema.Boolean, nextCursor: NonNegativeInt }),
+  output: Schema.Struct({ history: optional(HistoryView), expenses: Schema.Array(ExpenseSummary), hasMore: Schema.Boolean, nextCursor: NonNegativeInt, nextPageToken: optional(Schema.String) }),
   run: async ({ db, principal }, input) => {
+    if (input.pageToken !== undefined && input.cursor !== undefined)
+      throw new Invalid({ field: 'pageToken', message: 'Choose either cursor or pageToken.' })
     const offset = input.cursor ?? 0
     const limit = input.limit ?? LIMITS.agentExpensePage
     const filter: ExpenseFilter = {
@@ -195,6 +217,8 @@ export const listExpenses = defineTool({
       ...(input.to === undefined ? {} : { to: input.to }),
     }
     if (input.asOf !== undefined || input.atActivityId !== undefined) {
+      if (input.pageToken !== undefined)
+        throw new Invalid({ field: 'pageToken', message: 'Historical pages do not accept pageToken. Use cursor with asOf or atActivityId.' })
       const saved = await history.listSavedExpenses(db, { principal, groupId: input.groupId, ...boundaryOf(input), cursor: offset, limit, filter })
       return {
         history: saved.history,
@@ -203,11 +227,15 @@ export const listExpenses = defineTool({
         nextCursor: saved.nextCursor,
       }
     }
-    const page = await ledger.listExpenses(db, { principal, groupId: input.groupId, filter, cursor: null, offset, limit, parts: { names: true, attribution: true } })
+    const list = { groupId: input.groupId, filter }
+    const token = input.pageToken === undefined ? null : readExpensePageToken({ ...list, pageToken: input.pageToken })
+    const page = await ledger.listExpenses(db, { principal, ...list, cursor: token?.cursor ?? null, offset, limit, parts: { names: true, attribution: true } })
+    const nextCursor = nextOffset({ cursor: token?.offset ?? offset, limit })
     return {
       expenses: page.expenses.map((e) => expenseSummary(liveSource(e), { attribution: attributionOf({ events: e.attributionEvents ?? [], viewer: principal.userId }) })),
       hasMore: page.nextCursor !== null,
-      nextCursor: nextOffset({ cursor: offset, limit }),
+      nextCursor,
+      ...(page.nextCursor === null ? {} : { nextPageToken: expensePageToken({ ...list, cursor: page.nextCursor, offset: nextCursor }) }),
     }
   },
 })

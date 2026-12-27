@@ -245,7 +245,9 @@ describe('tool advertisement', () => {
                 ? ['payers']
                 : path === 'create_expense' || path === 'create_group' || path === 'manage_group_access'
                   ? ['idempotencyKey']
-                  : []
+                  : path === 'list_expenses'
+                    ? ['pageToken']
+                    : []
             expect({ path, added }).toEqual({ path, added: expectedAdded })
             // paidBy became optional because payers can replace it; nothing else changed.
             const required = (b.required ?? []).filter((k) => k !== 'paidBy')
