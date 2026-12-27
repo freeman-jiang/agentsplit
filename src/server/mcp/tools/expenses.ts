@@ -3,7 +3,6 @@
 // (src/trpc/routers/groups/expenses/*). They call the ledger and history
 // services, which check membership, validate, record history and check
 // revisions. Multiple payers are new: `payers` beside the current single `paidBy`.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Schema } from 'effect'
 import { nextOffset } from '../../../shared/api/core'
 import { CategoryId, Conflict, Documents, ExpenseInput, Id as IdInput, IdempotencyKey, Invalid, NewId, SearchText } from '../../../shared/api'
@@ -151,27 +150,21 @@ const ExpenseWrite = {
 
 // ---------- reading ----------
 
-// A restart invalidates open pages. The ledger still checks membership on every call.
-const pageKey = randomBytes(32)
-const tokenHelp = 'Invalid pageToken. Use nextPageToken from the same group and filters or omit pageToken to start again.'
-type ExpenseList = { groupId: string; filter: ExpenseFilter }
+const tokenHelp = 'Invalid pageToken. Use nextPageToken from the previous page or omit pageToken to start again.'
+const invalidPageToken = () => new Invalid({ field: 'pageToken', message: tokenHelp })
 
-/** Only the ledger reads the cursor. The count lets a caller switch back to offsets. */
-function expensePageToken(data: ExpenseList & { cursor: string; offset: number }) {
-  const { groupId, filter, cursor, offset } = data
-  const signature = createHmac('sha256', pageKey).update(JSON.stringify([groupId, filter, cursor, offset])).digest('base64url')
-  return `${offset}.${cursor}.${signature}`
-}
+/**
+ * The marker of a live page: the ledger's own cursor of its last row, after the
+ * number of rows up to there, which lets a caller switch back to offsets. It is
+ * only a position. The ledger checks membership and filters on every call.
+ */
+const pageTokenOf = (data: { offset: number; cursor: string }) => `${data.offset}.${data.cursor}`
 
-function readExpensePageToken(data: ExpenseList & { pageToken: string }) {
-  const [count, cursor] = data.pageToken.split('.')
+function readPageToken(pageToken: string) {
+  const [, count, cursor] = /^(\d+)\.([A-Za-z0-9+/=]+)$/.exec(pageToken) ?? []
   const offset = Number(count)
-  if (cursor && Number.isSafeInteger(offset) && offset >= 0) {
-    const expected = Buffer.from(expensePageToken({ ...data, cursor, offset }))
-    const actual = Buffer.from(data.pageToken)
-    if (actual.length === expected.length && timingSafeEqual(actual, expected)) return { cursor, offset }
-  }
-  throw new Invalid({ field: 'pageToken', message: tokenHelp })
+  if (!cursor || !Number.isSafeInteger(offset)) throw invalidPageToken()
+  return { offset, cursor }
 }
 
 export const listExpenses = defineTool({
@@ -179,7 +172,7 @@ export const listExpenses = defineTool({
   title: 'List expenses',
   kind: 'read',
   description:
-    'List expenses, including reimbursements by default. Filter by inclusive from/to calendar dates, currencyCode, title/vendor/notes text filter, exact case-insensitive vendor, categoryId, paidById, participantId, isReimbursement, or recurrenceRule. While hasMore is true, pass nextPageToken as pageToken with the same filters. For historical pages, pass nextCursor as cursor. Current rows include attribution.createdBy and updatedBy from the immutable audit log, independent of paidBy. Null means an unknown actor. Amounts are exact face-value decimal strings. paidBy names the person who paid the most. payers lists every payer. asOf (timestamp) or atActivityId selects saved history before filtering. Reuse history.atActivityId for stable pages. history.complete=false indicates missing legacy snapshots. This read does not process recurrence.',
+    'Review all expenses with pagination and optional inclusive from/to calendar dates, currencyCode, title/vendor/notes text filter, exact case-insensitive vendor, categoryId, paidById, participantId, isReimbursement, or recurrenceRule. Include reimbursements by default. While hasMore is true, pass nextPageToken as pageToken with the same filters. Historical pages have no nextPageToken: pass nextCursor as cursor. Current rows include attribution.createdBy and updatedBy from the immutable audit log, independently of paidBy. Null means the original actor is not known. Amounts are exact face-value decimal strings. paidBy is the payer who paid the most; payers lists every payer when several people paid. Optional asOf (timestamp) or atActivityId reconstructs saved historical state before applying filters. Reuse history.atActivityId for stable pages; history.complete=false identifies missing legacy snapshots. This read does not process recurrence.',
   input: Schema.Struct({
     ...HistoryFields,
     groupId: IdInput,
@@ -227,15 +220,19 @@ export const listExpenses = defineTool({
         nextCursor: saved.nextCursor,
       }
     }
-    const list = { groupId: input.groupId, filter }
-    const token = input.pageToken === undefined ? null : readExpensePageToken({ ...list, pageToken: input.pageToken })
-    const page = await ledger.listExpenses(db, { principal, ...list, cursor: token?.cursor ?? null, offset, limit, parts: { names: true, attribution: true } })
+    const token = input.pageToken === undefined ? null : readPageToken(input.pageToken)
+    const page = await ledger
+      .listExpenses(db, { principal, groupId: input.groupId, filter, cursor: token?.cursor ?? null, offset, limit, parts: { names: true, attribution: true } })
+      .catch((cause: unknown) => {
+        // The ledger names its own cursor, which came in pageToken.
+        throw token && cause instanceof Invalid && cause.field === 'cursor' ? invalidPageToken() : cause
+      })
     const nextCursor = nextOffset({ cursor: token?.offset ?? offset, limit })
     return {
       expenses: page.expenses.map((e) => expenseSummary(liveSource(e), { attribution: attributionOf({ events: e.attributionEvents ?? [], viewer: principal.userId }) })),
       hasMore: page.nextCursor !== null,
       nextCursor,
-      ...(page.nextCursor === null ? {} : { nextPageToken: expensePageToken({ ...list, cursor: page.nextCursor, offset: nextCursor }) }),
+      ...(page.nextCursor === null ? {} : { nextPageToken: pageTokenOf({ offset: nextCursor, cursor: page.nextCursor }) }),
     }
   },
 })

@@ -108,7 +108,7 @@ it('can switch markers in either direction and change the page size', async () =
   expect(await list({ cursor: second.nextCursor, limit })).toEqual({ expenses: all.slice(12), hasMore: false, nextCursor: 16 })
 })
 
-it('refuses damaged, foreign and conflicting markers and checks membership again', async () => {
+it('refuses unreadable and conflicting markers', async () => {
   const { list, group: { groupId } } = await fixture('tokens')
   const { nextPageToken: pageToken } = await list({ limit: 2 })
   if (!pageToken) throw new Error('Missing nextPageToken')
@@ -116,19 +116,34 @@ it('refuses damaged, foreign and conflicting markers and checks membership again
   expect(await refuse({ cursor: 0 })).toMatchObject({ code: 'BAD_REQUEST', message: /cursor.*pageToken|pageToken.*cursor/ })
   const feed = await checked(h, { name: 'list_all_expenses', args: { groupId, limit: 1 }, headers })
   expect(feed['nextCursor']).toBeTruthy()
-  await h.group({ id: 'another', people: ['other'], members: [[owner.userId, 'other', 'admin']] })
-  for (const args of [
-    { pageToken: '' },
-    { pageToken: pageToken.slice(0, -1) },
-    { pageToken: `3${pageToken.slice(1)}` },
-    { pageToken: pageToken.slice(0, 12) + '!' + pageToken.slice(13) },
-    { pageToken: JSON.stringify(feed['nextCursor']) },
-    { groupId: 'another' },
-    { vendor: 'Bakery' },
-    { filter: 'Coffee' },
-  ]) expect(await refuse(args)).toMatchObject({ code: 'BAD_REQUEST', message: /pageToken.*nextPageToken/ })
+  const [count, cursor] = pageToken.split('.')
+  for (const unreadable of [
+    '',
+    '2',
+    cursor,
+    `${count}.`,
+    `-1.${cursor}`,
+    `${2 ** 53}.${cursor}`,
+    pageToken.slice(0, -12),
+    pageToken.slice(0, 12) + '!' + pageToken.slice(13),
+    `2.${btoa(JSON.stringify({ k: '2026-02-30', c: 'noon', i: 'x' }))}`,
+    JSON.stringify(feed['nextCursor']),
+  ]) expect(await refuse({ pageToken: unreadable }), unreadable).toMatchObject({ code: 'BAD_REQUEST', message: /pageToken.*nextPageToken/ })
   for (const invalid of [feed['nextCursor'], 'x'.repeat(EXPENSE_PAGE_TOKEN_MAX + 1)])
     expect((await refuse({ pageToken: invalid })).message).toMatch(/pageToken.*nextPageToken/)
+})
+
+it('takes only a position from the marker: membership, group and filters come from each call', async () => {
+  const { list, all, group: { groupId } } = await fixture('position')
+  const { nextPageToken: pageToken } = await list({ limit: 2 })
+  const here = async (args: object) => (await checked(h, { name, args: { groupId, pageToken, limit: 100, ...args }, headers })) as Page
+  const bakery = (await here({ vendor: 'Bakery' })).expenses.map((row) => row.id)
+  expect(bakery.length).toBeGreaterThan(0)
+  expect(all.map((row) => row.id)).not.toEqual(expect.arrayContaining(bakery))
+  const other = await fixture('position-other')
+  const rows = (await here({ groupId: other.group.groupId })).expenses.map((row) => row.id)
+  expect(rows.length).toBeGreaterThan(0)
+  expect(rows.every((id) => id.startsWith('position-other-'))).toBe(true)
   await h.account('outsider')
   const outsider = { 'x-api-key': await h.apiKey('outsider') }
   expect(await h.mcp.failure({ name, args: { groupId, ...filters, pageToken }, headers: outsider })).toMatchObject({ code: 'FORBIDDEN' })
