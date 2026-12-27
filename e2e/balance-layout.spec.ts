@@ -120,7 +120,7 @@ test('large figures fit the stats, balances and payment suggestions at 320 px', 
 // The link shrinks to its least width before it goes below the amount: three-digit amounts fit beside it.
 test('an ordinary payment suggestion stays on one line at 320 px', async ({ page, context, baseURL }) => {
   const h = await seedHousehold(context, baseURL ?? '')
-  await addExpense(h, `${h.groupId}-cabin`, draft(h, { title: 'Cabin', amount: '300.00', date: '2026-11-02' }))
+  await addExpense(h, `${h.groupId}-cabin`, draft(h, { title: 'Cabin', amount: '1284.33', date: '2026-11-02' }))
   await page.setViewportSize(SIZES[0])
   for (const tab of ['balances', 'payments']) {
     await page.goto(`/${h.slug}/${tab}`)
@@ -128,14 +128,48 @@ test('an ordinary payment suggestion stays on one line at 320 px', async ({ page
     await expect(suggestions).toHaveCount(2)
     await page.evaluate(() => document.fonts.ready)
     for (const suggestion of await suggestions.all()) {
-      const amount = await suggestion.getByText('$100.00').boundingBox()
-      const link = await suggestion.getByRole('link', { name: 'Record payment' }).boundingBox()
-      if (!amount || !link) throw new Error('a suggestion lacks its amount or its link')
+      const amount = await suggestion.getByText('$428.11').boundingBox()
+      const payment = suggestion.getByRole('link', { name: 'Record payment' })
+      const link = await payment.boundingBox()
+      const plus = await payment.locator('svg').boundingBox()
+      if (!amount || !link || !plus) throw new Error('a suggestion lacks its amount, link or plus sign')
+      const label = await payment.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element.lastChild!)
+        return range.getBoundingClientRect().right
+      })
+      expect.soft(plus).toMatchObject({ width: 16, height: 16 })
+      expect.soft(plus.x).toBeGreaterThanOrEqual(link.x)
+      expect.soft(label).toBeLessThanOrEqual(link.x + link.width)
       expect.soft(link.x).toBeGreaterThanOrEqual(amount.x + amount.width)
       expect.soft(link.y).toBeLessThan(amount.y + amount.height)
     }
     await expectNoSideScroll(page)
   }
+})
+
+test('a nine-digit balance fits the group summary at 320 px', async ({ page, context, baseURL }) => {
+  const h = await seedHousehold(context, baseURL ?? '')
+  const expense = draft(h, { title: 'House', amount: '10000000.00', date: '2026-11-02' })
+  for (let i = 0; i < 12; i++) {
+    await addExpense(h, `${h.groupId}-mkd-${i}`, { ...expense, currency: 'MKD', shares: expense.shares.slice(1, 2) })
+  }
+  await page.setViewportSize(SIZES[0])
+  await page.goto(`/${h.slug}/expenses`)
+  const summary = page.getByTestId('group-balance-summary').locator('summary')
+  const amount = summary.getByTestId('summary-personal-net')
+  await expect(amount).toHaveText('MKD120,000,000.00')
+  await expect(amount).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await expectNoSideScroll(page)
+  const fits = await amount.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const text = range.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    return text.left >= box.left && text.right <= box.right && range.getClientRects().length === 1
+  })
+  expect.soft(fits).toBe(true)
 })
 
 // Two expenses at the largest amount that one expense allows, in a three-character symbol, at the

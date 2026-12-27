@@ -51,7 +51,7 @@ export function SuggestedPayments(props: People & { currencies: Currencies; grou
                     <span className={cn('text-lg font-semibold num', s.from === props.viewer && 'text-owe')}>{money(s.amount, c.currency)}</span>
                     <Button variant={s.from === props.viewer ? 'default' : 'outline'} size="sm" className="min-w-36 max-sm:max-w-max max-sm:grow max-sm:basis-36" asChild>
                       <Link to="/$group/payments/create" params={{ group: props.group }} search={paymentSearch({ transfer: s, currency: c.currency })}>
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Record payment
                       </Link>
                     </Button>

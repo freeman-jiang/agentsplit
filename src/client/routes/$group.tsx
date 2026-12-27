@@ -193,7 +193,7 @@ function BalanceRail({ groupId, group, hideOnMobile, summaryOnly }: { groupId: s
             const ownTotal = participantId === null ? null : (entry.balances.find((b) => b.participantId === participantId)?.net ?? '0')
             const summary = (
               <div className="min-w-0 max-md:flex max-md:flex-wrap max-md:items-baseline max-md:gap-2">
-                <div className="text-xs text-muted-foreground max-md:grow max-md:basis-[min-content]">
+                <div className="text-xs text-muted-foreground max-md:grow max-md:basis-1/3">
                   {ownTotal === null ? 'Group balances' : netLabel(ownTotal, 'you')} · {entry.currency}
                 </div>
                 {ownTotal !== null && (
@@ -207,7 +207,8 @@ function BalanceRail({ groupId, group, hideOnMobile, summaryOnly }: { groupId: s
             return (
               <section key={entry.currency} aria-label={`${entry.currency} balances`}>
                 <details className="pe-9 md:hidden">
-                  <DisclosureSummary hint="Details" className="min-h-7 gap-3 font-normal">
+                  {/* Keep Details beside the summary until even the amount alone needs the full row. */}
+                  <DisclosureSummary hint="Details" className="min-h-7 flex-wrap gap-x-3 gap-y-1 font-normal *:max-w-max *:flex-[1_1_min-content]">
                     {summary}
                   </DisclosureSummary>
                   <div className="mt-4 max-h-[55dvh] overflow-y-auto">{details}</div>
