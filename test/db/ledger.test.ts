@@ -2,6 +2,7 @@
 // and the membership check. Each test that writes works in its own group.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ExpenseDraft } from '~/shared/expense-rules'
+import { mainPayer } from '~/shared/split'
 import { listBalances } from '~/server/balances'
 import { createExpense, deleteExpense, getGroup, listExpenses, updateExpense } from '~/server/ledger'
 import { instrumentPool, withPerfCounters } from '~/server/perf'
@@ -46,6 +47,23 @@ describe('ledger', () => {
     expect(e.revision).toBe(1)
     expect(e.shares.map((s) => [s.participantId, s.amount])).toEqual([[h.pa, '33.34'], [h.pb, '33.33'], [h.pc, '33.33']])
     expect((await h.nets()).find(([id]) => id === h.pa)?.[1]).toBe('66.66')
+  })
+
+  it.each([
+    { name: 'two payers', total: '240.25', payments: [['pa', '200.25'], ['pb', '40.00']], preferred: 'pa', shares: ['120.13', '120.12'] },
+    { name: 'three payers', total: '100.00', payments: [['pa', '30.00'], ['pb', '20.00'], ['pc', '50.00']], preferred: 'pc', shares: ['33.33', '33.33', '33.34'] },
+    { name: 'equal payments in reverse ID order', total: '100.00', payments: [['pc', '50.00'], ['pb', '50.00']], preferred: 'pb', shares: ['33.33', '33.34', '33.33'] },
+  ] as const)('a full refund clears every balance with $name', async ({ total, payments, preferred, shares }) => {
+    const h = await household()
+    const people = [h.pa, h.pb, h.pc].slice(0, shares.length)
+    for (const sign of ['', '-']) {
+      const payers = payments.map(([id, amount]) => ({ participantId: h[id], amount: sign + amount }))
+      const expense = draft({ payer: h.pa, people, amount: sign + total, payers })
+      const entry = await tx((db) => createExpense(db, { principal: alice, groupId: h.groupId, expenseId: key(), idempotencyKey: key(), expense }))
+      expect.soft(entry.shares.map((s) => [s.participantId, s.amount])).toEqual(shares.map((amount, i) => [people[i], sign + amount]))
+      expect.soft(mainPayer(entry)).toBe(h[preferred])
+    }
+    expect(await h.nets()).toEqual([[h.pa, '0.00'], [h.pb, '0.00'], [h.pc, '0.00']])
   })
 
   it('returns the stored result when a write is retried with the same key', async () => {
