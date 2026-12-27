@@ -109,7 +109,7 @@ The 24 tools, in the order that `tools/list` gives them. Read tools need `agents
 
 A `groupId` argument takes the group's ID or its current slug in any case. A slug the group gave up names no group, and any group can claim it. Every result names the group by its ID.
 
-`list_groups`, `list_expenses`, `list_activity` and `list_receipts` page by offset, as the current app did: `cursor` is the number of rows to skip (0 by default), and the next page starts at the returned `nextCursor` while `hasMore` is true. `list_all_expenses` pages by key instead: give back its `nextCursor` object unchanged, so a new expense never shifts a later page.
+`list_groups`, `list_expenses`, `list_activity` and `list_receipts` page by offset, as the current app did: `cursor` is the number of rows to skip (0 by default), and the next page starts at the returned `nextCursor` while `hasMore` is true. A live page of `list_expenses` also returns `nextPageToken`: give it back as `pageToken` instead of `cursor`, and an expense that is added, deleted or moved between two pages neither repeats nor skips another one. `list_all_expenses` pages by key instead: give back its `nextCursor` object unchanged, so a new expense never shifts a later page.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |

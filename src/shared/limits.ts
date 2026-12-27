@@ -112,6 +112,9 @@ export const LIMITS = {
   sessionDays: 7,
 } as const
 
+/** Maximum length of a live list_expenses token, including the ledger cursor. */
+export const EXPENSE_PAGE_TOKEN_MAX = 1024
+
 /** What each fair-use limit limits, as get_reference_data's description and MCP.md's table name it. */
 export const FAIR_USE_LABELS = {
   receiptStorageBytes: 'Receipt storage per uploader',
