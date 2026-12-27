@@ -457,6 +457,15 @@ final class SuggestionJourney: Journey {
         wait(text("$21,000,000.01 of $25,000,000.01 is left"))
         tap(app.buttons["useSuggestion"])
         XCTAssertEqual(amount.value as? String, "10000000.00")
+
+        // The same debt must not supply an amount for the earlier payment.
+        tap(app.buttons["Cancel"])
+        tap(app.segmentedControls.buttons["Payments"])
+        tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'entry-'")).firstMatch)
+        tap(app.buttons["editEntry"])
+        wait(app.navigationBars["Edit payment"])
+        XCTAssertEqual(amount.value as? String, "6.00")
+        XCTAssertFalse(app.buttons["useSuggestion"].exists)
     }
 }
 

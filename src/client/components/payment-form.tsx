@@ -77,7 +77,8 @@ export function PaymentForm(
   const entry = paymentAmount({ fields, saved, separator })
   // The balances can already include this payment while its save runs or stays unanswered, and a failed read leaves old ones.
   const restKnown = !busy && !write.unconfirmed && !balancesFailed
-  const suggestion = transfer && suggestedPayment({ debt: transfer.amount, currency, amountText: restKnown && entry.ok ? entry.text : null })
+  // The balances already include a saved payment, so only suggest an amount for a new one.
+  const suggestion = created && transfer && suggestedPayment({ debt: transfer.amount, currency, amountText: restKnown && entry.ok ? entry.text : null })
   // After a save, any other problem shows under the form, and goes as soon as it is fixed.
   const error = submitted && !checked.ok && checked.message !== checked.amount?.message ? checked.message : null
 
@@ -140,8 +141,7 @@ export function PaymentForm(
             {amountIssue}
           </p>
         )}
-        {/* The balances already include a saved payment, so only a new one can name the rest. */}
-        {props.mode === 'create' && transfer && suggestion?.limited && (
+        {transfer && suggestion?.limited && (
           <p className="text-sm text-muted-foreground" aria-live="polite">
             One payment can be at most <span className="num">{money(suggestion.amount, currency)}</span>.
             {suggestion.remaining !== null && (
