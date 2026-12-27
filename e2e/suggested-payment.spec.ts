@@ -96,6 +96,8 @@ test.describe('the rest of a large debt', () => {
   test('is not named while a save runs or stays unanswered', async ({ page }) => {
     const save = page.getByRole('button', { name: 'Record payment' })
     const limit = page.getByText('One payment can be at most $10,000,000.00.')
+    let commit = () => {}
+    const committed = new Promise<void>((resolve) => (commit = resolve))
     let lose = () => {}
     const lost = new Promise<void>((resolve) => (lose = resolve))
     // The server saves the payment, but the browser gets neither that answer nor the check that follows.
@@ -104,13 +106,16 @@ test.describe('the rest of a large debt', () => {
       if (reads('expenses.detail')(body)) return route.fulfill({ status: 503, body: 'offline' })
       if (!reads('expenses.create')(body)) return route.continue()
       await route.fetch()
+      commit()
       await lost
       await route.fulfill({ status: 500, body: 'lost response' })
     })
-    const sent = page.waitForRequest((r) => reads('expenses.create')(r.postData()))
     await save.click()
-    await sent
+    await committed
+    // These balances already include the payment.
+    const included = page.waitForResponse(async (r) => balancesAnswer(200)(r) && (await r.text()).includes('"20000000.00"'))
     await refocusUntil(page, balancesAnswer(200))
+    await included
     await expect(limit).toBeVisible()
     await expect(page.getByText(LEFT)).toHaveCount(0)
 
