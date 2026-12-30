@@ -19,13 +19,13 @@ async function scan(client: pg.Client) {
       AND current_setting('transaction_isolation') = 'repeatable read' AS safe`)
   if (!mode.rows[0]?.safe) throw new Error('Expected a read-only snapshot')
 
-  // Old revisions can still determine a balance, even after deletion. A
-  // missing snapshot already blocks historical balances at that boundary.
+  // A deletion needs no snapshot. Keep earlier revisions, including SQL
+  // NULL, so the decoder refuses gaps even if a later revision is complete.
   await client.query(`
     DECLARE saved NO SCROLL CURSOR FOR
     SELECT snapshot FROM activities
     WHERE expense_id IS NOT NULL AND expense_revision IS NOT NULL
-      AND type <> 'delete_expense' AND snapshot IS NOT NULL`)
+      AND type <> 'delete_expense'`)
   let fetched: number
   do {
     const { rows } = await client.query<{ snapshot: Schema.Json }>(`FETCH FORWARD ${batchSize} FROM saved`)

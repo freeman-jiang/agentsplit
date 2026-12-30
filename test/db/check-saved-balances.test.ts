@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { sql, type SQL } from 'drizzle-orm'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { Db } from '~/server/core/db'
+import { historicalLedger } from '~/server/history'
 import { createExpense, deleteExpense } from '~/server/ledger'
 import { testDatabase, type TestDatabase } from '../kit/database'
 import { draft } from '../kit/drafts'
@@ -9,10 +10,10 @@ import { seedHousehold } from '../kit/seed'
 import { insertImportedExpense } from './history-fixtures'
 
 let database: TestDatabase
-beforeAll(async () => {
+beforeEach(async () => {
   database = await testDatabase()
 })
-afterAll(() => database.close())
+afterEach(() => database.close())
 
 function check() {
   const url = database.pool.options.connectionString
@@ -51,6 +52,7 @@ async function seed(db: Db) {
     principal: owner, groupId, expenseId: 'refund', idempotencyKey: 'create-refund',
     expense: draft({ people: ['a', 'b'], payer: 'a', amount: '-10.01' }),
   })
+  await db.execute(sql`INSERT INTO activities (id, group_id, type) VALUES ('joined', ${groupId}, 'join_group')`)
   return owner
 }
 
@@ -91,6 +93,39 @@ it('counts every saved revision by version and size without exposing any row', a
 
   // The decoder includes the bad field in its error. The CLI must not.
   await append({ id: 'import', snapshot: sql`jsonb_set(a.snapshot, '{expense,amount}', '"invalid-decimal"')` })
+  expect(check()).toEqual({
+    code: 2, output: '', error: 'Could not check every saved expense revision. No counts were reported.\n',
+  })
+})
+
+it('refuses partial counts when an earlier revision has no snapshot', async () => {
+  const principal = await database.tx(seed)
+  // An import writes the current revision and its history together. The
+  // deferred trigger requires a snapshot for revision 2, but not for 1.
+  await database.tx(async (db) => {
+    await db.execute(sql`
+      INSERT INTO expenses (id, group_id, revision, kind, title, expense_date, currency, amount, split_mode, created_at)
+      SELECT 'legacy', group_id, 2, kind, title, expense_date, currency, amount, split_mode, created_at
+      FROM expenses WHERE id = 'import'`)
+    await db.execute(sql`
+      INSERT INTO expense_payers (expense_id, group_id, participant_id, amount, weight, currency, live)
+      SELECT 'legacy', group_id, participant_id, amount, weight, currency, live
+      FROM expense_payers WHERE expense_id = 'import'`)
+    await db.execute(sql`
+      INSERT INTO expense_shares (expense_id, group_id, participant_id, amount, weight, currency, live)
+      SELECT 'legacy', group_id, participant_id, amount, weight, currency, live
+      FROM expense_shares WHERE expense_id = 'import'`)
+    await db.execute(sql`
+      INSERT INTO activities (id, group_id, expense_id, type, expense_revision, snapshot)
+      VALUES ('gap', ${groupId}, 'legacy', 'create_expense', 1, NULL)`)
+    await db.execute(sql`
+      INSERT INTO activities (id, group_id, expense_id, type, expense_revision, snapshot)
+      SELECT 'later', group_id, 'legacy', 'update_expense', 2, jsonb_set(snapshot, '{expense,id}', '"legacy"')
+      FROM activities WHERE expense_id = 'import' AND expense_revision = 2`)
+  })
+  const at = (atActivityId: string) => database.withDb((db) => historicalLedger(db, { principal, groupId, atActivityId }))
+  expect((await at('gap')).history).toMatchObject({ complete: false, unavailableExpenseIds: ['legacy'] })
+  expect((await at('later')).history).toMatchObject({ complete: true, unavailableExpenseIds: [] })
   expect(check()).toEqual({
     code: 2, output: '', error: 'Could not check every saved expense revision. No counts were reported.\n',
   })
