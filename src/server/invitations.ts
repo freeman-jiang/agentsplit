@@ -33,10 +33,11 @@ export const listedInvitation = (data: { i: SQL; kind: SQL }) => sql`${pending(d
  * `closed` when it is revoked, expired or addressed to another email, and
  * `no-participant` for an older invitation without a participant identity.
  * An accepted invitation stays usable by its member, whom a join leaves as is.
+ * A join passes the instant it will record. A preview checks the current time.
  */
-export function invitationProblem(data: { invitation: Invitation; email: string }): 'closed' | 'no-participant' | null {
+export function invitationProblem(data: { invitation: Invitation; email: string; now?: Date }): 'closed' | 'no-participant' | null {
   const { invitation } = data
-  if (invitation.revokedAt || invitation.expiresAt <= new Date() || invitation.email !== normalizeEmail(data.email)) return 'closed'
+  if (invitation.revokedAt || invitation.expiresAt <= (data.now ?? new Date()) || invitation.email !== normalizeEmail(data.email)) return 'closed'
   return invitation.participantId ? null : 'no-participant'
 }
 

@@ -612,8 +612,8 @@ async function applyAccess(
 ): Promise<{ result: AccessResult; url: string | null }> {
   const input = data.request
   const me = data.principal
-  const pendingInvitation = input.action === 'join' ? await invitationOfLink(tx, { shareUrl: input.shareUrl, baseUrl: data.baseUrl }) : null
-  const groupId = pendingInvitation?.groupId ?? (input.action === 'join' ? null : (await resolveGroup(tx, input.groupId)))
+  const invitation = input.action === 'join' ? await invitationOfLink(tx, { shareUrl: input.shareUrl, baseUrl: data.baseUrl }) : null
+  const groupId = invitation?.groupId ?? (input.action === 'join' ? null : (await resolveGroup(tx, input.groupId)))
   if (!groupId) throw groupAccessDenied()
   const group = await lockGroup(tx, groupId)
   const [groupDeleted] = await tx.select({ groupId: deletedGroups.groupId }).from(deletedGroups).where(eq(deletedGroups.groupId, groupId))
@@ -623,9 +623,9 @@ async function applyAccess(
     recordGroupEvent(tx, { groupId, principal: me, ...entry })
 
   if (input.action === 'join') {
-    const invitation = pendingInvitation
     if (!invitation) throw groupAccessDenied()
-    const problem = invitationProblem({ invitation, email: me.email })
+    const acceptedAt = new Date()
+    const problem = invitationProblem({ invitation, email: me.email, now: acceptedAt })
     if (problem === 'closed') throw new Forbidden({ message: 'This invitation is expired, revoked, or addressed to a different email' })
     if (groupDeleted) throw groupAccessDenied()
     if (problem === 'no-participant' || !invitation.participantId)
@@ -641,7 +641,7 @@ async function applyAccess(
       if (membership?.active) return done()
       throw new Invalid({ message: 'Invitation already used', reason: 'state' })
     }
-    await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, invitation.id))
+    await tx.update(invitations).set({ acceptedAt }).where(eq(invitations.id, invitation.id))
     if (membership)
       await tx
         .update(memberships)
