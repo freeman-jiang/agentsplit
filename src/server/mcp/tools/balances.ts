@@ -77,7 +77,7 @@ export const getBalances = defineTool({
       return { currencies: [...current.balances].map(bucket) }
     }
     const saved = await balances.historicalBalances(db, { ...scope, ...boundaryOf(input) }).catch((error: unknown) => {
-      // The only precondition of historicalBalances is a history without saved states at the boundary.
+      // The list shows gaps in coverage and keeps inconsistent splits available for inspection.
       throw error instanceof Invalid && error.reason === 'precondition'
         ? new Invalid({ ...error, message: `${error.message} Read list_expenses at the same boundary to inspect history coverage.` })
         : error

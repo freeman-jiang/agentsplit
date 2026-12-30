@@ -8,7 +8,7 @@ import { GROUP_DENIED } from '~/shared/errors'
 import { activities, expensePayers, expenses, expenseShares, groups, memberships, participants } from '../../db/schema/app'
 import { user } from '../../db/schema/auth'
 import { recordGroupEvent } from '~/server/activity'
-import { savedBalances } from '~/server/balances'
+import { historicalBalances, savedBalances } from '~/server/balances'
 import { getSavedExpense, historicalLedger, listActivities, listSavedExpenses } from '~/server/history'
 import { createExpense, deleteExpense, getExpense, updateExpense } from '~/server/ledger'
 import { RecordedTime } from '~/shared/api'
@@ -531,6 +531,88 @@ describe('imported expenses and v1 snapshots', () => {
       ['qb', '-40.00'],
       ['qc', '-40.00'],
     ])
+  })
+
+  it('uses the v1 allocation when the imported amount weights are a cent short', async () => {
+    const { id: groupId, alice: a, bob: b } = await newGroup()
+    await tx((db) => insertImportedExpense(db, {
+      revisions: [{
+        type: 'create_expense', time: v1.createdAt,
+        snapshot: {
+          ...v1, groupId, id: next(), revision: 1, documents: [], amount: '10.01', splitMode: 'BY_AMOUNT',
+          paidBy: { id: a, name: 'Alice' },
+          paidFor: [{ participantId: a, name: 'Alice', shares: '5' }, { participantId: b, name: 'Bob', shares: '5' }],
+        },
+      }],
+      current: {
+        kind: 'expense', amount: 1001n, splitMode: 'amount',
+        payers: [{ participantId: a, amount: 1001n }],
+        shares: [{ participantId: a, amount: 501n, weight: '501' }, { participantId: b, amount: 500n, weight: '500' }],
+      },
+    }))
+    const { balances } = await tx((db) => savedBalances(db, { principal: alice, groupId, asOf: v1.createdAt }))
+    expect(balances.map((row) => [row.participantId, row.owed, row.net])).toEqual([
+      [a, '5.01', '5.00'],
+      [b, '5.00', '-5.00'],
+    ])
+  })
+})
+
+describe('saved allocations', () => {
+  it('keeps the signed shares of a refund with two payers', async () => {
+    const group = await newGroup()
+    await create({
+      group, expenseId: next(), amount: '-10.01',
+      payers: [{ participantId: group.alice, amount: '-4.00' }, { participantId: group.bob, amount: '-6.01' }],
+    })
+    const { id: atActivityId } = await latestEvent(group.id)
+    const { balances } = await tx((db) => savedBalances(db, { principal: alice, groupId: group.id, atActivityId }))
+    expect(balances.map((row) => [row.participantId, row.paid, row.owed, row.net])).toEqual([
+      [group.alice, '-4.00', '-5.00', '1.00'],
+      [group.bob, '-6.01', '-5.01', '-1.00'],
+    ])
+  })
+
+  it.each([
+    { paid: '60.01', owed: '30.01' },
+    { paid: '60.01', owed: '30.00' },
+    { paid: '60.00', owed: '30.01' },
+  ])('refuses only the affected balance (payer $paid, second share $owed)', async ({ paid, owed }) => {
+    const group = await newGroup()
+    const groupId = group.id
+    const expenseId = next()
+    await create({ group, expenseId: next(), amount: '10.01' })
+    await create({ group, expenseId, currency: 'EUR' })
+    const good = await latestEvent(groupId)
+    const atActivityId = next()
+    // Only this synthetic snapshot is inconsistent. The live rows still balance.
+    await tx(async (db) => {
+      await db.update(expenses).set({ revision: 2 }).where(eq(expenses.id, expenseId))
+      await db.execute(sql`
+        INSERT INTO activities (id, group_id, expense_id, type, expense_revision, snapshot)
+        SELECT ${atActivityId}, group_id, expense_id, 'update_expense', 2,
+          jsonb_set(jsonb_set(jsonb_set(snapshot, '{expense,revision}', '2'),
+            '{expense,payers,0,amount}', to_jsonb(${paid}::text)),
+            '{expense,shares,1,amount}', to_jsonb(${owed}::text))
+        FROM activities WHERE id = ${good.id}`)
+    })
+    const at = { principal: alice, groupId, atActivityId }
+    const saved = await tx((db) => getSavedExpense(db, { ...at, expenseId }))
+    expect(saved.expense).toMatchObject({ amount: '60.00', payers: [{ amount: paid }] })
+    const list = await tx((db) => listSavedExpenses(db, { ...at, limit: 10, filter: {} }))
+    expect(list.history).toMatchObject({ complete: true, unavailableExpenseIds: [] })
+    expect(list.expenses.map((e) => e.id)).toContain(expenseId)
+    const usd = await tx((db) => historicalBalances(db, { ...at, currency: 'USD' }))
+    expect([...usd.balances.keys()]).toEqual(['USD'])
+    expect(usd.balances.get('USD')?.get(group.alice)).toEqual({ paid: 1001n, owed: 501n, net: 500n })
+    const earlier = await tx((db) => savedBalances(db, { ...at, atActivityId: good.id }))
+    expect(earlier.balances).toHaveLength(4)
+    const refusal = {
+      _tag: 'Invalid', reason: 'precondition',
+      message: `The saved payments or shares for expense ${expenseId} do not add up to its amount.`,
+    }
+    await expect(tx((db) => savedBalances(db, at))).rejects.toMatchObject(refusal)
+    await expect(tx((db) => historicalBalances(db, { ...at, currency: 'EUR' }))).rejects.toMatchObject(refusal)
   })
 })
 

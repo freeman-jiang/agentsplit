@@ -2,6 +2,7 @@
 // database: the feed, profile, group and access writes, balances, history,
 // stats, export, reference data, recurrence and ungrouped creates. Parity
 // items are named in docs/history/v2/parity/mcp.md.
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SDK_INPUT_REFUSED } from '../kit/mcp'
 import type { ExpenseCreateArgument } from '~/server/mcp/tools/expenses'
@@ -395,6 +396,31 @@ describe('balances', () => {
     expect(precise.code).toBe(SDK_INPUT_REFUSED)
     const future = await h.mcp.failure({ name: 'get_balances', args: { groupId, asOf: '2999-01-01T00:00:00Z' }, headers })
     expect(future).toMatchObject({ code: 'BAD_REQUEST', message: 'asOf cannot be in the future' })
+  })
+
+  it('names the inconsistent expense and leaves its saved revision readable', async () => {
+    const hh = await household('saved-split')
+    const { groupId, pa, pb } = hh
+    const { headers } = hh.owner
+    const { expenseId } = await create({ groupId, headers, expense: mcpExpense({ paidBy: pa, people: [pa, pb] }) })
+    const atActivityId = 'saved-split-event'
+    // Simulate a saved amount that differs from both the payer and the split.
+    await h.tx(async (db) => {
+      await db.execute(sql`UPDATE expenses SET revision = 2 WHERE id = ${expenseId}`)
+      await db.execute(sql`
+        INSERT INTO activities (id, group_id, expense_id, type, expense_revision, snapshot)
+        SELECT ${atActivityId}, group_id, expense_id, 'update_expense', 2,
+          jsonb_set(jsonb_set(snapshot, '{expense,revision}', '2'), '{expense,amount}', '"31.00"')
+        FROM activities WHERE expense_id = ${expenseId} AND expense_revision = 1`)
+    })
+    const args = { groupId, atActivityId }
+    const error = await h.mcp.failure({ name: 'get_balances', args, headers })
+    expect(error).toMatchObject({ code: 'PRECONDITION_FAILED', outcomeUnknown: false })
+    expect(error.message).toContain(expenseId)
+    expect(error.message).toContain('list_expenses')
+    const list = await checked('list_expenses', args, headers)
+    expect(list['history']).toMatchObject({ complete: true, unavailableExpenseIds: [] })
+    expect(list['expenses']).toMatchObject([{ id: expenseId, amount: '31.00' }])
   })
 
   it('sums account balances per currency, restricts the scope, and refuses a foreign group or participant', async () => {

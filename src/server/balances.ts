@@ -217,14 +217,24 @@ const INCOMPLETE_HISTORY = 'Historical balances are unavailable because some exp
 
 /**
  * Balances from the saved splits at a boundary, per currency and participant.
- * When some expenses have no saved state at the boundary, it refuses with a
- * precondition Invalid, so a partial total is never shown as a balance.
+ * A missing state blocks every currency. A split that disagrees with the
+ * saved amount blocks only balances that include that expense.
  */
 export async function historicalBalances(db: Db, data: { principal: Principal; groupId: string; currency?: CurrencyCode | undefined } & Boundary) {
   const ledger = await historicalLedger(db, data)
   if (!ledger.history.complete) throw new Invalid({ message: INCOMPLETE_HISTORY, reason: 'precondition' })
   const saved = ledger.expenses.filter((e) => data.currency === undefined || e.currency === data.currency)
-  return { history: ledger.history, balances: computeBalances(saved.map(savedEntry)) }
+  const entries = saved.map((expense) => {
+    const entry = savedEntry(expense)
+    if (entry.maxDifference !== 0n) {
+      throw new Invalid({
+        message: `The saved payments or shares for expense ${expense.id} do not add up to its amount.`,
+        reason: 'precondition',
+      })
+    }
+    return entry
+  })
+  return { history: ledger.history, balances: computeBalances(entries) }
 }
 
 /** historicalBalances for the web: one row per participant and currency. */

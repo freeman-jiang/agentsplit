@@ -316,7 +316,7 @@ export function renameStoredPeople(data: { raw: unknown; deleted: ReadonlySet<st
   }
 }
 
-/** The ledger entry of a saved expense, for historical balances. */
+/** Compare both decoded allocations to the saved amount, after v1 rounding. */
 export function savedEntry(expense: SavedExpense) {
   const m = (amount: string) => toMinor(amount, expense.currency)
   const sum = (list: ReadonlyArray<{ participantId: string; amount: string }>) => {
@@ -324,6 +324,16 @@ export function savedEntry(expense: SavedExpense) {
     for (const p of list) map.set(p.participantId, minor((map.get(p.participantId) ?? 0n) + m(p.amount)))
     return map
   }
-  return { currency: expense.currency, payers: sum(expense.payers), shares: sum(expense.shares) }
+  const amount = m(expense.amount)
+  const difference = (parts: ReadonlyMap<string, Minor>) => {
+    const total = sumMinor(parts.values())
+    return total > amount ? total - amount : amount - total
+  }
+  const payers = sum(expense.payers)
+  const shares = sum(expense.shares)
+  const payerDifference = difference(payers)
+  const shareDifference = difference(shares)
+  const maxDifference = minor(payerDifference > shareDifference ? payerDifference : shareDifference)
+  return { currency: expense.currency, payers, shares, maxDifference }
 }
 
