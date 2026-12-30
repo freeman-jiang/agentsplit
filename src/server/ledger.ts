@@ -87,7 +87,9 @@ const decodeCursor = (data: { text: string; order: (typeof EXPENSE_ORDERS)[keyof
       const storable = !keys.a.startsWith('0000') && !keys.b.startsWith('0000') && !keys.id.includes('\0')
       if (storable && data.order.valid(keys)) return keys
     }
-  } catch {}
+  } catch {
+    // Bad Base64 or JSON gets the same cursor error as invalid keys.
+  }
   throw new Invalid({ message: 'Use the previous page’s nextCursor or null for the first page.', field: 'cursor' })
 }
 
@@ -466,6 +468,7 @@ type Save =
   | { op: 'create'; groupId: string; expenseId: string | null; expense: ExpenseDraft; documents: readonly StoredDocument[] }
   | { op: 'update'; groupId: string; expenseId: string; expectedRevision: number; expense: ExpenseDraft; documents: readonly StoredDocument[] | null }
 type Remove = { op: 'delete'; groupId: string; expenseId: string; expectedRevision: number }
+type SaveEvent = Save & { expenseId: string }
 type SavePlan =
   | { kind: 'unchanged'; before: ReadExpense }
   | { kind: 'create_expense'; before: null; expenseId: string; expense: ResolvedExpense; revision: 1 }
@@ -473,19 +476,19 @@ type SavePlan =
 type DeletePlan = { kind: 'delete_expense'; before: ReadExpense; revision: number }
 
 /** Decide from the locked snapshot after access and replay checks, before any writes. */
-function planExpense(context: WriteContext, event: Save): SavePlan
+function planExpense(context: WriteContext, event: SaveEvent): SavePlan
 function planExpense(context: WriteContext, event: Remove): DeletePlan
-function planExpense(context: WriteContext, event: Save | Remove): SavePlan | DeletePlan {
+function planExpense(context: WriteContext, event: SaveEvent | Remove): SavePlan | DeletePlan {
   const { existing, privateContext, people } = context
   // Another group's expense does not reveal its revision.
-  if (event.op === 'create' && existing && event.expenseId !== null)
+  if (event.op === 'create' && existing && context.expenseId !== null)
     throw new Conflict({ entity: 'expense', id: event.expenseId, currentRevision: existing.groupId === event.groupId ? existing.revision : 0 })
   if (event.op === 'delete') {
     const before = currentExpense(context, event.expectedRevision)
     assertPrivateWrite(privateContext, { expenseId: event.expenseId, op: event.op })
     return { kind: 'delete_expense', before, revision: before.revision + 1 }
   }
-  const expenseId = event.expenseId ?? randomId()
+  const { expenseId } = event
   const before = event.op === 'create' ? null : currentExpense(context, event.expectedRevision)
   assertPrivateWrite(privateContext, { expenseId, op: event.op, draft: event.expense })
   const expense = resolve({ people, draft: event.expense, saved: before })
@@ -505,7 +508,9 @@ async function save(
   const { context, principal, request } = data
   const { groupId, documents } = request
   return idempotent(tx, { principal, key: context.idempotencyKey, request, previous: context.previous }, async () => {
-    const plan = planExpense(context, request)
+    // Hash the caller's original request. Only a fresh create can need a new ID.
+    const event = request.op === 'create' ? { ...request, expenseId: request.expenseId ?? randomId() } : request
+    const plan = planExpense(context, event)
     if (plan.kind === 'unchanged') return plan.before
     const { before, expenseId, expense, revision } = plan
     if (before) await ensureBaseline(tx, { context, principal })
