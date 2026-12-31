@@ -8,6 +8,7 @@
     "dev": "vite",
     "dev:server": "bun --watch src/server/main/server.ts",
     "build": "vite build && bun scripts/build-server.ts",
+    "compile": "bun build --compile --aot --no-compile-runtime --external pg-native --outfile dist/server/server.aot src/server/main/server.ts",
     "check-types": "bun check --no-script -p tsconfig.json",
     "test": "vitest run"
   },

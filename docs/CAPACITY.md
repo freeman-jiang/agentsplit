@@ -24,6 +24,17 @@ The runs of 2026-12-19 on `d22fc277` (the commit line shows the base) with Brotl
 - **Backups:** to count the production host's backups, pass `--backup-pulls 30 --dumps-kept 72 --dumps-per-month 720`.
 - **Before the capacity PRs #23–#26** (`f03236d`), the page cache bound first: at about 8,500 typical or 1,800 heavy people after a year of data.
 
+### The compiled server
+
+Production runs the server compiled ahead of time (`bun run compile`) instead of its bundle. Four runs on 2026-12-24 on Bun 1.5.0 compared the two (`--users 12 --concurrency 4 --idle-settle 10 --idle-seconds 20`, two runs each, in turns, on a busy dev box):
+
+| Server | Peak memory of the server | CPU of the server per heavy person-month |
+| --- | ---: | ---: |
+| Bundle | 200 MB, 207 MB | 828 ms, 788 ms |
+| Compiled | 106 MB, 80 MB | 565 ms, 559 ms |
+
+The results above are of the bundle on Bun 1.4.4. PostgreSQL's share does not change, so the CPU limit rises by less than the server's saving. The disk and data out limits stay the same.
+
 ### By expenses per person per day
 
 Each expense costs about the same, so the heavy run's measured costs give the limits for other rates. An agent's new expense costs 18.7 ms of target CPU and 2.9 KB of permanent disk (the expense, its payers and shares, and its history row with the snapshot). The rows below are the heavy month with more agent expenses; they are computed from the measurements, not measured as runs.
@@ -250,7 +261,7 @@ The benchmark runs the production build on the dev box, replays a month of use f
 ### What runs
 
 - **PostgreSQL**: a private PostgreSQL 18 instance in a temporary directory, with the settings of `nixosConfigurations.agentsplit` (`nix/host/default.nix`), which the script reads with `nix eval`. It listens only on a Unix socket, as on the host, and keeps `fsync` on. The database is `agentsplit_capacity`, made with `db-reset` and migrated with `db/migrate.ts`. The dev box's shared PostgreSQL is not used: it runs with `fsync` off and serves other checkouts, so its CPU time cannot be counted.
-- **Server**: `bun --no-install dist/server/server.js` from `bun run build`, with the environment of the host's systemd unit and of the launcher in `nix/package.nix` (`NODE_ENV=production`, the pool size of the host). The auth secrets are random and the Google client is a dummy. Receipts use `RECEIPT_DOWNLOADS=redirect` with an address where nothing listens: the month is text only, so no receipt request is made.
+- **Server**: `bun --aot-program-file dist/server/server.aot` from `bun run compile`, as in production, with the environment of the host's systemd unit and of the launcher in `nix/package.nix` (`NODE_ENV=production`, the pool size of the host). The auth secrets are random and the Google client is a dummy. Receipts use `RECEIPT_DOWNLOADS=redirect` with an address where nothing listens: the month is text only, so no receipt request is made.
 - **Edge**: a small proxy (`scripts/capacity/edge.ts`) between the clients and the server stands in for Cloudflare and `cloudflared`. It serves the files of the client build itself, as Cloudflare's cache does. It sends everything else (the API and the SPA page) to the server with `Accept-Encoding: br, gzip`, as `cloudflared` asks the origin. It counts the bytes of each answer: the status line, the headers as HTTP/1.1 text, and the body as the server sent it.
 - **Clients**: Chromium from the dev shell (through Playwright) for app opens, and `fetch` for the agent's MCP requests. Each person has a browser context with a signed session cookie (the test kit's `signIn`) and an API key from Better Auth's `createApiKey`. Each person sends its own `X-Forwarded-For` address, as `cloudflared` does, so Better Auth's per-address limits apply per person.
 

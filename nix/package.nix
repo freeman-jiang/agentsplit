@@ -1,7 +1,13 @@
 # The production build: the client build, the
-# server bundle and the SQL migrations, plus a launcher that runs the bundle on
-# the flake's Bun (nix/bun.nix). The output holds only dist/, because the
-# server bundle needs no node_modules at run time.
+# server and the SQL migrations, plus a launcher that runs the server on the
+# flake's Bun (nix/bun.nix). The output holds only dist/, because the server
+# needs no node_modules at run time.
+#
+# The server is compiled ahead of time (`bun run compile`). It then needs about
+# half the memory and 30% less CPU than its bundle (docs/CAPACITY.md). A compiled
+# file runs only on the same Bun and the same kind of processor, so each system
+# compiles its own. An x86_64 build on the aarch64 dev box does that under
+# emulation, in about two minutes.
 #
 # Dependencies: node_modules is a fixed-output derivation (FOD) that runs
 # `bun install --frozen-lockfile` with network access, and Nix checks its
@@ -124,6 +130,9 @@ stdenvNoCC.mkDerivation {
       patchShebangs "$(readlink -f "$launcher")"
     done
     bun run build
+    bun run compile
+    # The bundle of the server is only for profiles and comparisons (docs/CAPACITY.md).
+    rm dist/server/server.js dist/server/server.js.map
     runHook postBuild
   '';
   installPhase = ''
@@ -131,17 +140,17 @@ stdenvNoCC.mkDerivation {
     mkdir -p "$out/share/agentsplit" "$out/bin"
     cp -R dist/server dist/client dist/migrations "$out/share/agentsplit/"
     # The settings of every run; the service adds the rest.
-    # --no-install: the bundle leaves optional imports to runtime, such as Better
-    # Auth's import("@opentelemetry/api") in a try/catch. With no node_modules,
-    # Bun would install them, and on the service's read-only file system that
-    # stops the process ("bun is unable to write files: ReadOnlyFileSystem").
     makeWrapper ${lib.getExe bun} "$out/bin/agentsplit-server" \
-      --add-flags "--no-install $out/share/agentsplit/server/server.js" \
+      --add-flags "--aot-program-file $out/share/agentsplit/server/server.aot" \
       --set-default NODE_ENV production \
       --set-default TZ UTC \
       --set-default CLIENT_DIR "$out/share/agentsplit/client" \
       --set-default MIGRATIONS_DIR "$out/share/agentsplit/migrations"
     # The operator commands (src/server/main/admin.ts), which agentsplit-delete-account runs.
+    # --no-install: the bundle leaves optional imports to runtime, such as Better
+    # Auth's import("@opentelemetry/api") in a try/catch. With no node_modules,
+    # Bun would install them, and on a read-only file system that stops the
+    # process ("bun is unable to write files: ReadOnlyFileSystem").
     makeWrapper ${lib.getExe bun} "$out/bin/agentsplit-admin" \
       --add-flags "--no-install $out/share/agentsplit/server/admin.js" \
       --set-default NODE_ENV production \
