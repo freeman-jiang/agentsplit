@@ -1,6 +1,8 @@
 // Every setting of the server process, read and checked once at start
 // (server.ts). A missing or malformed setting stops the server with its name.
 // DEPLOYMENT.md lists them.
+import { isIPv4 } from 'node:net'
+import { isAbsolute } from 'node:path'
 import { createPrivateKey } from 'node:crypto'
 import { EMAIL, normalizeEmail } from '../../shared/groups'
 import { parseReviewerPasswordHash, type ReviewerLoginSettings } from './reviewer'
@@ -77,7 +79,10 @@ export type AppSettings = AuthSettings & {
   readonly reviewerLogin: ReviewerLoginSettings | undefined
 }
 
+export type DecoySettings = { directory: string; listen: string; reader: string }
+
 export type ServerSettings = {
+  readonly decoys: DecoySettings | undefined
   readonly app: AppSettings
   readonly databaseUrl: string
   readonly poolSize: number
@@ -218,6 +223,23 @@ export function readOperatorSettings(env: Env): {
   return { secret: secret === undefined ? undefined : checkedSecret({ secret, optional }), apple, s3, reviewerLoginEmail }
 }
 
+function privateAddress(value: string) {
+  return isIPv4(value) && /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(value)
+}
+
+export function decoySettings(env: Env): DecoySettings | undefined {
+  const optional = optionalIn(env)
+  if (optional('AGENTSPLIT_DECOYS') !== '1') return undefined
+  const directory = optional('STATE_DIRECTORY') ?? ''
+  const listen = optional('DECOY_LISTEN_IP') ?? ''
+  const reader = optional('DECOY_READER_IP') ?? ''
+  if (!isAbsolute(directory) || !privateAddress(listen) || !privateAddress(reader) || listen === reader) {
+    console.error('Decoys disabled: check STATE_DIRECTORY, DECOY_LISTEN_IP and DECOY_READER_IP')
+    return undefined
+  }
+  return { directory, listen, reader }
+}
+
 /** The settings in `env`. Throws on the first missing or malformed one. */
 export function readSettings(env: Env): ServerSettings {
   const optional = optionalIn(env)
@@ -244,6 +266,7 @@ export function readSettings(env: Env): ServerSettings {
   if (downloads !== 'stream' && downloads !== 'redirect') throw new Error('Set RECEIPT_DOWNLOADS to stream or redirect')
   if (downloads === 'redirect' && !URL.canParse(endpoint)) throw new Error('Set S3_UPLOAD_ENDPOINT to the URL of the S3 API, such as https://<account ID>.r2.cloudflarestorage.com')
   return {
+    decoys: decoySettings(env),
     app: {
       baseUrl,
       secret,

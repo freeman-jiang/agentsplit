@@ -361,7 +361,9 @@ in
             Type = "exec";
             User = cfg.database;
             # The settings of the file override `environment` above.
-            EnvironmentFile = cfg.environmentFile;
+            EnvironmentFile = [ cfg.environmentFile "-/etc/agentsplit/decoys.env" ];
+            StateDirectory = "agentsplit-decoys";
+            StateDirectoryMode = "0700";
             ExecStart = lib.getExe cfg.package;
             # A clean exit too.
             Restart = "always";

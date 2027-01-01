@@ -4,6 +4,7 @@
 //   bun dist/server/server.js   (after bun run build)
 import pg from 'pg'
 import { runMigrations } from '../../../db/migrate'
+import { startDecoys } from './decoy-service'
 import { createApp } from './app'
 import { startAppleSignIn } from '../auth/apple'
 import { clientFiles } from '../assets'
@@ -70,13 +71,16 @@ function atPublicOrigin(request: Request): Request {
   return new Request(`${publicOrigin}${url.pathname}${url.search}`, request)
 }
 
+const decoys = startDecoys(config.maintenance ? undefined : settings.decoys)
 const server = Bun.serve({
   hostname: settings.host,
   port: settings.port,
   // The largest body is a receipt (LIMITS.receiptBytes) in its multipart envelope.
   maxRequestBodySize: 8 * 1024 * 1024,
   idleTimeout: 60,
-  fetch: (request) => app.fetch(atPublicOrigin(request)),
+  fetch(request, listener) {
+    return decoys?.handle({ request, peer: () => listener.requestIP(request)?.address }) ?? app.fetch(atPublicOrigin(request))
+  },
   error(error) {
     console.error('Request failed', error)
     return jsonError({ status: 500, message: 'Internal server error' })
@@ -101,6 +105,7 @@ async function shutdown(signal: string) {
   }, SHUTDOWN_MS)
   try {
     await Promise.all([server.stop(), hourly.stop()])
+    await decoys?.stop()
     await pool.end()
   } catch (error) {
     console.error('Shutdown failed', error)
