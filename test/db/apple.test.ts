@@ -543,6 +543,20 @@ describe('notifications', () => {
   })
 })
 
+describe('tokens with made-up key IDs', () => {
+  it("cost at most one request for Apple's keys, and a real sign-in still works between them", async () => {
+    const iat = Math.floor(Date.now() / 1000)
+    const claims = { iss: APPLE_ISSUER, aud: BUNDLE_ID, sub: 'apple-made-up', iat, exp: iat + 600, nonce: await sha256Hex(RAW_NONCE) }
+    const madeUp = (kid: string) => jwt({ keys: forgerKey, kid, claims })
+    for (const n of [1, 2, 3, 4]) {
+      expect((await postNotification(await madeUp(`made-up-${n}`))).status).toBe(400)
+      expect((await signInWith({ provider: 'apple', token: await madeUp(`made-up-too-${n}`) })).cookie).toBeNull()
+    }
+    expect((await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-between', email: 'between@example.com' }) })).status).toBe(200)
+    expect(outbound.length).toBeLessThanOrEqual(1)
+  })
+})
+
 describe('old and replayed notifications', () => {
   it('refuses a notification older than Apple retries, and never lets an old event remove a newer sign-in', async () => {
     const stale = await signInWith({ provider: 'apple', token: await appleIdToken({ sub: 'apple-stale', email: 'stale@example.com' }) })
