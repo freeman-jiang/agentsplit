@@ -9,7 +9,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 
 rmSync('dist/server', { recursive: true, force: true })
 const result = await Bun.build({
-  entrypoints: ['src/server/main/server.ts', 'src/server/main/admin.ts'],
+  entrypoints: ['src/server/main/server.ts', 'src/server/main/decoy-worker.ts', 'src/server/main/admin.ts'],
   outdir: 'dist/server',
   target: 'bun',
   minify: true,

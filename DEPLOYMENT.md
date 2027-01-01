@@ -143,6 +143,16 @@ On the host, these settings are in `/etc/agentsplit/agentsplit.env` ("Secrets on
 
 Do not set `DATABASE_URL`, `DATABASE_POOL_SIZE`, `HOST` or `PORT` in `agentsplit.env`: `nix/module.nix` sets them, and the file would override them. The package sets `CLIENT_DIR` and `MIGRATIONS_DIR`. `PERF_INSTRUMENTATION` is optional: `1`, `true`, `yes` or `on` adds the `x-perf-db-queries` and `server-timing` headers to every response (P-PWA-49); leave it empty in production. Outside the module, `DATABASE_POOL_SIZE` defaults to 10 and `HOST` to `0.0.0.0`. The server reads and checks every setting once at start (`src/server/core/config.ts`). A missing or malformed setting stops the start with its name, as does a `CLIENT_DIR` without a client build. At start the server also writes `BASE_URL`'s origin into the SPA page's `og:image`, `og:url` and `twitter:image`, which link previews need as absolute URLs.
 
+## Optional decoy responses
+
+The default is off. To enable them, set `AGENTSPLIT_DECOYS=1`, `DECOY_LISTEN_IP` and `DECOY_READER_IP` in the optional root-owned file `/etc/agentsplit/decoys.env`. Restart the app. Use two distinct IPv4 addresses on an authenticated private overlay in 100.64.0.0/10. Limit access to TCP port 18443 to the reader. Do not proxy it. Only a direct connection from the reader can get `/v1/summary`. The response contains a log generation, lifetime counts and the last marker's sequence, time and path. No raw events leave through this route.
+
+The app answers GET and HEAD on `/.env`, `/.git/config` and `/.aws/credentials` with fixed examples. It never opens a requested file. It returns 404 after 30 responses per UTC minute, for other methods or if the write fails. It keeps at most 64 writes in flight. A write that takes over two seconds can finish after the 404. Check the service journal for log failures. Maintenance takes precedence. Other routes never wait on the log.
+
+The service stores up to 10,000 events in `decoy.sqlite` under its private systemd state directory. It removes events aged seven days on open, write and summary reads. Each event records the time, path, unverified source address (the connecting IP header or socket peer), filtered user agent, request flags and marker match. Treat all source data as untrusted. The app compares the example only on these three routes, in a Bearer header or X-API-Key. Anyone can copy the public example. A match does not prove access to an account or use at another service. The app takes no action on a match.
+
+To disable the feature, set `AGENTSPLIT_DECOYS=0` and restart the app. This stops the listener and restores normal routing. The previous release ignores the separate settings file. The log has no dependency on the application database.
+
 ## Deploy
 
 1. Get the owner's approval for the deploy.

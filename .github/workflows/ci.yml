@@ -40,6 +40,10 @@ jobs:
         run: |
           nix develop --command bun scripts/gen-auth-schema.ts
           git diff --exit-code -- db/schema/auth.ts
+      - name: Decoy responses and private log
+        run: |
+          nix develop --command bun --no-env-file scripts/test-decoy-log.ts
+          nix develop --command bun --no-env-file scripts/test-decoys.ts
       - name: Tests
         run: nix develop --command bun run test
       # Ubuntu 24 runners block unprivileged user namespaces, which the Chromium sandbox needs.
